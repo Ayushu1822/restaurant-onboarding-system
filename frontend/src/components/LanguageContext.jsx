@@ -2370,7 +2370,7 @@ const LanguageContext = createContext(null);
 export function LanguageProvider({ children }) {
   const [language, setLanguage] = useState(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
-    return saved && T[saved] ? saved : 'Telugu';
+    return saved && T[saved] ? saved : 'English';
   });
 
   useEffect(() => {
