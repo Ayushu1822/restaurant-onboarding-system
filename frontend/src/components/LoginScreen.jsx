@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import './LoginScreen.css';
 
-
 const API_BASE_URL = (
   import.meta.env?.VITE_API_BASE_URL ||
   import.meta.env?.VITE_API_URL ||
@@ -40,18 +39,46 @@ function GoogleIcon() {
 function FeatureIcon({ type }) {
   const iconPaths = {
     sync: <path d="m13.2 2-9 11h6.1L9.8 22l9-12h-6.1L13.2 2Z" />,
-    kitchen: <><path d="M3 11 12 4l9 7v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-8Z" /><path d="M8 20v-5a4 4 0 0 1 8 0v5M9 8l3 2 3-2" /></>,
-    secure: <><path d="M12 3 20 6v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6l8-3Z" /><path d="m8.5 12 2.2 2.2 4.8-4.8" /></>
+    kitchen: (
+      <>
+        <path d="M3 11 12 4l9 7v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-8Z" />
+        <path d="M8 20v-5a4 4 0 0 1 8 0v5M9 8l3 2 3-2" />
+      </>
+    ),
+    secure: (
+      <>
+        <path d="M12 3 20 6v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6l8-3Z" />
+        <path d="m8.5 12 2.2 2.2 4.8-4.8" />
+      </>
+    )
   };
 
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       {iconPaths[type]}
     </svg>
   );
 }
 
-function FormField({ label, name, value, onChange, type = 'text', required = false, placeholder = '', className = '', ...props }) {
+function FormField({
+  label,
+  name,
+  value,
+  onChange,
+  type = 'text',
+  required = false,
+  placeholder = '',
+  className = '',
+  ...props
+}) {
   return (
     <label className={`authField lg-field ${className}`.trim()}>
       <span>{label}{required && <i> *</i>}</span>
@@ -68,7 +95,15 @@ function FormField({ label, name, value, onChange, type = 'text', required = fal
   );
 }
 
-function PasswordField({ label, name, value, onChange, required = false, placeholder = '', ...props }) {
+function PasswordField({
+  label,
+  name,
+  value,
+  onChange,
+  required = false,
+  placeholder = '',
+  ...props
+}) {
   const [isVisible, setIsVisible] = useState(false);
 
   return (
@@ -93,10 +128,28 @@ function PasswordField({ label, name, value, onChange, required = false, placeho
           aria-pressed={isVisible}
           onClick={() => setIsVisible(visible => !visible)}
         >
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            {isVisible
-              ? <><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5 0 8.5 4.2 9.5 7-.3.9-1 2-2 3" /><path d="M6.2 6.2C4.2 7.5 3 9.6 2.5 12c.8 2.4 3.8 7 9.5 7 1.1 0 2.1-.2 3-.5" /></>
-              : <><path d="M2.5 12s3.2-7 9.5-7 9.5 7 9.5 7 -3.2 7-9.5 7-9.5-7Z" /><circle cx="12" cy="12" r="2.5" /></> }
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {isVisible ? (
+              <>
+                <path d="M3 3l18 18" />
+                <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+                <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5 0 8.5 4.2 9.5 7-.3.9-1 2-2 3" />
+                <path d="M6.2 6.2C4.2 7.5 3 9.6 2.5 12c.8 2.4 3.8 7 9.5 7 1.1 0 2.1-.2 3-.5" />
+              </>
+            ) : (
+              <>
+                <path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z" />
+                <circle cx="12" cy="12" r="2.5" />
+              </>
+            )}
           </svg>
         </button>
       </span>
@@ -105,13 +158,11 @@ function PasswordField({ label, name, value, onChange, required = false, placeho
 }
 
 export default function LoginScreen({ onLoginSuccess }) {
-  // CHANGED: open on the forgot-password form when Settings left the flag behind
   const [currentView, setCurrentView] = useState(() =>
     localStorage.getItem('open_forgot_password') === 'true' ? 'forgot' : 'signin'
   );
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  // CHANGED: prefill the saved email when coming from Settings
   const [forgotEmail, setForgotEmail] = useState(() =>
     localStorage.getItem('open_forgot_password') === 'true'
       ? localStorage.getItem('user_email') || ''
@@ -125,7 +176,6 @@ export default function LoginScreen({ onLoginSuccess }) {
   const [loading, setLoading] = useState(false);
   const [rememberStation, setRememberStation] = useState(true);
 
-  // CHANGED: clear the one-time flag (and #forgot) so a later refresh opens sign in
   useEffect(() => {
     localStorage.removeItem('open_forgot_password');
     if (window.location.hash === '#forgot') {
@@ -160,12 +210,12 @@ export default function LoginScreen({ onLoginSuccess }) {
         return;
       }
       await new Promise(resolve => window.setTimeout(resolve, 800));
-      
+
       const storage = rememberStation ? localStorage : sessionStorage;
       storage.setItem('auth_token', data.token || data.userId);
       storage.setItem('user_email', loginEmail);
-      storage.setItem('userEmail', loginEmail); 
-      
+      storage.setItem('userEmail', loginEmail);
+
       onLoginSuccess();
     } catch {
       setMessage('Could not connect to the server. Please try again.');
@@ -282,8 +332,6 @@ export default function LoginScreen({ onLoginSuccess }) {
   return (
     <main className={`authPage lg-auth-page ${currentView === 'signup' ? 'signup-active' : ''}`}>
       <section className={`authPortal lg-auth-portal${currentView === 'signup' ? ' signupMode lg-signup-mode' : ''}`} aria-label="Orders24 restaurant portal">
-        
-        {/* Left Intro Banner Panel */}
         <aside className="portalIntro lg-portal-intro">
           <div className="portalIntroContent lg-portal-intro-content">
             <div className="portalBrand lg-portal-brand">
@@ -310,17 +358,16 @@ export default function LoginScreen({ onLoginSuccess }) {
               </li>
               <li>
                 <span className="featureIcon"><FeatureIcon type="kitchen" /></span>
-                <span><strong>Kitchen &amp; Bar Precision</strong><small>Smart ticket routing and prep timing</small></span>
+                <span><strong>Kitchen & Bar Precision</strong><small>Smart ticket routing and prep timing</small></span>
               </li>
               <li>
                 <span className="featureIcon"><FeatureIcon type="secure" /></span>
-                <span><strong>Safe &amp; Secure Payments</strong><small>Protected transactions and secure payment processing</small></span>
+                <span><strong>Safe & Secure Payments</strong><small>Protected transactions and secure payment processing</small></span>
               </li>
             </ul>
           </div>
         </aside>
 
-        {/* Right Form Panel */}
         <section className="portalFormPanel signinPanel lg-portal-form-panel">
           {currentView !== 'signup' && (
             <div className="portalPromise">
@@ -338,19 +385,19 @@ export default function LoginScreen({ onLoginSuccess }) {
 
             <header className="portalFormHeading">
               <h2>
-                {currentView === 'signup' 
-                  ? 'Restaurant Onboarding' 
-                  : currentView === 'forgot' 
-                  ? 'Reset password' 
+                {currentView === 'signup'
+                  ? 'Restaurant Onboarding'
+                  : currentView === 'forgot'
+                  ? 'Reset password'
                   : currentView === 'verify-otp'
                   ? 'Enter 6-digit code'
                   : <>Sign In to Orders<span>24</span></>}
               </h2>
               <p>
-                {currentView === 'signup' 
-                  ? 'Register your restaurant and configure your administrative profile.' 
-                  : currentView === 'forgot' 
-                  ? 'Enter your email to receive a 6-digit verification code.' 
+                {currentView === 'signup'
+                  ? 'Register your restaurant and configure your administrative profile.'
+                  : currentView === 'forgot'
+                  ? 'Enter your email to receive a 6-digit verification code.'
                   : currentView === 'verify-otp'
                   ? 'Enter the OTP sent to your email and your new password.'
                   : 'Log in to your restaurant portal and management console'}
@@ -376,14 +423,17 @@ export default function LoginScreen({ onLoginSuccess }) {
                   <input type="checkbox" checked={rememberStation} onChange={(event) => setRememberStation(event.target.checked)} />
                   <span>Remember this station / Keep me signed in</span>
                 </label>
-                <button className="portalSubmit lg-portal-submit" type="submit" disabled={loading}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M10 17l5-5-5-5m5 5H3" /></svg>{loading ? 'Signing in…' : 'SIGN IN TO PORTAL'}</button>
+                <button className="portalSubmit lg-portal-submit" type="submit" disabled={loading}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M10 17l5-5-5-5m5 5H3" /></svg>
+                  {loading ? 'Signing in…' : 'SIGN IN TO PORTAL'}
+                </button>
               </form>
             )}
 
             {currentView === 'signup' && (
               <form className="portalAuthForm signupForm lg-portal-auth-form lg-signup-form" onSubmit={handleRegister}>
                 <div className="signupSection">
-                  <h3>Business &amp; Owner Information</h3>
+                  <h3>Business & Owner Information</h3>
                   <div className="signupFields lg-signup-fields">
                     <FormField label="Business Name" name="businessName" value={formData.businessName} onChange={handleInputChange} placeholder="e.g. Spice Garden" required />
                     <FormField label="Owner Name" name="ownerName" value={formData.ownerName} onChange={handleInputChange} placeholder="e.g. John Doe" required />
@@ -394,7 +444,7 @@ export default function LoginScreen({ onLoginSuccess }) {
                   </div>
                 </div>
                 <div className="signupSection">
-                  <h3>Address &amp; GPS Location</h3>
+                  <h3>Address & GPS Location</h3>
                   <div className="signupFields lg-signup-fields">
                     <FormField className="signupWideField" label="Address Line 1" name="line1" value={formData.line1} onChange={handleInputChange} placeholder="Street address or building name" required />
                     <FormField label="Address Line 2" name="line2" value={formData.line2} onChange={handleInputChange} placeholder="Suite, floor, etc. (optional)" />
