@@ -1,5 +1,5 @@
 // FILE: src/components/TablesModule.jsx
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -33,7 +33,14 @@ function normalizeKitchenStatus(rawStatus) {
   const cleaned = String(rawStatus).trim();
   const upper = cleaned.toUpperCase();
   if (upper === 'NEW' || upper === 'PENDING') return 'New';
-  if (upper === 'PREPARING' || upper === 'IN_PROGRESS' || upper === 'IN PROGRESS' || upper === 'COOKING' || upper === 'ACCEPTED' || upper === 'RUNNING ADDITION') {
+  if (
+    upper === 'PREPARING' ||
+    upper === 'IN_PROGRESS' ||
+    upper === 'IN PROGRESS' ||
+    upper === 'COOKING' ||
+    upper === 'ACCEPTED' ||
+    upper === 'RUNNING ADDITION'
+  ) {
     return 'Preparing';
   }
   if (upper === 'COMPLETED' || upper === 'DONE' || upper === 'READY' || upper === 'SERVED') {
@@ -156,15 +163,21 @@ export default function TablesModule() {
     ]
   });
 
+  const areasRef = useRef(areasAndTables);
+  useEffect(() => {
+    areasRef.current = areasAndTables;
+  }, [areasAndTables]);
+
   const showMsg = useCallback((text, type) => {
     setMessage({ text, type });
-    setTimeout(() => setMessage({ text: '', type: '' }), 4000);
+    window.setTimeout(() => setMessage({ text: '', type: '' }), 4000);
   }, []);
 
   const fetchKitchenStatuses = useCallback(async (email, currentAreasState) => {
-    if (!email) return;
+    const targetEmail = email || getLoggedInEmail();
+    if (!targetEmail) return;
     try {
-      const encodedEmail = encodeURIComponent(email);
+      const encodedEmail = encodeURIComponent(targetEmail);
       const res = await fetch(`${API_BASE_URL}/api/v1/orders?email=${encodedEmail}`, {
         headers: getAuthHeaders()
       });
@@ -179,7 +192,7 @@ export default function TablesModule() {
             : [];
 
       const nextStatusMap = {};
-      const areasList = currentAreasState?.areas || [];
+      const areasList = (currentAreasState || areasRef.current)?.areas || [];
 
       areasList.forEach(area => {
         (area.tables || []).forEach(tbl => {
@@ -200,14 +213,24 @@ export default function TablesModule() {
         });
       });
 
-      setKitchenOrderStatuses(nextStatusMap);
+      setKitchenOrderStatuses(prev => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(nextStatusMap);
+        if (
+          prevKeys.length === nextKeys.length &&
+          nextKeys.every(k => prev[k] === nextStatusMap[k])
+        ) {
+          return prev;
+        }
+        return nextStatusMap;
+      });
     } catch (err) {
       console.error('Error fetching kitchen order statuses:', err);
     }
   }, []);
 
-  const fetchProfile = useCallback(async (email) => {
-    setLoading(true);
+  const fetchProfile = useCallback(async (email, showLoader = true) => {
+    if (showLoader) setLoading(true);
     try {
       const res = await fetch(`${API_BASE_URL}/api/v1/restaurants/email/${encodeURIComponent(email)}`, {
         headers: getAuthHeaders()
@@ -240,16 +263,17 @@ export default function TablesModule() {
             captain: tbl.captain || 'Unassigned'
           }))
         }));
+        areasRef.current = parsedAreas;
         setAreasAndTables(parsedAreas);
         fetchKitchenStatuses(email, parsedAreas);
       } else {
-        fetchKitchenStatuses(email, areasAndTables);
+        fetchKitchenStatuses(email, areasRef.current);
       }
     } catch (err) {
       console.error('Error fetching profile:', err);
       showMsg(t('tbLoadTablesError'), 'error');
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
   }, [fetchKitchenStatuses, showMsg, t]);
 
@@ -308,8 +332,8 @@ export default function TablesModule() {
       });
   }, [getLocalizedField]);
 
-  const loadAllData = useCallback((email) => {
-    fetchProfile(email);
+  const loadAllData = useCallback((email, showLoader = true) => {
+    fetchProfile(email, showLoader);
     fetchCaptains(email);
     fetchLiveMenu(email);
   }, [fetchCaptains, fetchLiveMenu, fetchProfile]);
@@ -321,10 +345,11 @@ export default function TablesModule() {
       setLoading(false);
       return;
     }
-    loadAllData(userEmail);
+
+    loadAllData(userEmail, true);
 
     const handleSettingsUpdate = () => {
-      loadAllData(userEmail);
+      loadAllData(userEmail, false);
     };
     const handleKitchenStatusEvent = (event) => {
       const detail = event?.detail;
@@ -334,12 +359,12 @@ export default function TablesModule() {
           [detail.tableId]: normalizeKitchenStatus(detail.status)
         }));
       } else {
-        fetchKitchenStatuses(userEmail, areasAndTables);
+        fetchKitchenStatuses(userEmail, areasRef.current);
       }
     };
 
     const pollInterval = window.setInterval(() => {
-      fetchKitchenStatuses(userEmail, areasAndTables);
+      fetchKitchenStatuses(userEmail, areasRef.current);
     }, 10000);
 
     window.addEventListener('settingsUpdated', handleSettingsUpdate);
@@ -352,7 +377,7 @@ export default function TablesModule() {
       window.removeEventListener('kitchenOrderUpdated', handleKitchenStatusEvent);
       window.removeEventListener('storage', handleSettingsUpdate);
     };
-  }, [areasAndTables, fetchKitchenStatuses, loadAllData, t]);
+  }, [fetchKitchenStatuses, loadAllData, t]);
 
   const computeAfterKotDiff = (currentCart, sentItems) => {
     const diffs = [];
@@ -420,6 +445,7 @@ export default function TablesModule() {
       })
     };
 
+    areasRef.current = updated;
     setAreasAndTables(updated);
     syncToDatabase(updated);
     setSelectedTable(null);
@@ -487,6 +513,7 @@ export default function TablesModule() {
     }
 
     const updated = { ...areasAndTables, areas: updatedAreas };
+    areasRef.current = updated;
     setAreasAndTables(updated);
     syncToDatabase(updated);
     setShowAddModal(false);
@@ -509,6 +536,7 @@ export default function TablesModule() {
       })
     };
 
+    areasRef.current = updated;
     setAreasAndTables(updated);
     syncToDatabase(updated);
     setSelectedTable(null);
