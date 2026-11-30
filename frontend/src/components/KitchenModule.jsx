@@ -52,7 +52,13 @@ function normalizeWorkflowStatus(rawStatus) {
   ) {
     return 'Preparing';
   }
-  if (upper === 'COMPLETED' || upper === 'DONE' || upper === 'SERVED' || upper === 'DELIVERED' || upper === 'PICKED UP') {
+  if (
+    upper === 'COMPLETED' ||
+    upper === 'DONE' ||
+    upper === 'SERVED' ||
+    upper === 'DELIVERED' ||
+    upper === 'PICKED UP'
+  ) {
     return 'Completed';
   }
   return 'New';
@@ -68,50 +74,90 @@ function safeParseJson(raw, fallback) {
   }
 }
 
-function extractTableRefFromOrder(order) {
-  const rawCandidates = [
+function isTableOrder(order) {
+  if (!order) return false;
+  const channel = String(order.channel || '').trim().toUpperCase();
+  const orderType = String(order.type || order.orderType || order.order_type || '').trim().toUpperCase();
+
+  if (
+    channel === 'ONLINE' ||
+    channel === 'SWIGGY' ||
+    channel === 'ZOMATO' ||
+    channel === 'WEB' ||
+    channel === 'APP' ||
+    orderType === 'TAKEAWAY' ||
+    orderType === 'DELIVERY' ||
+    orderType === 'COUNTER POS'
+  ) {
+    return false;
+  }
+
+  if (order.isTableOrder === true || order.tableId || order.tableName || order.table || order.tableNumber) {
+    return true;
+  }
+
+  const displayId = String(order.displayId || order.display_id || '').trim();
+  const customerName = String(order.customer || order.customerName || order.customer_name || '').trim();
+  return /^table\s+/i.test(displayId) || /^table\s+/i.test(customerName);
+}
+
+function extractTableNameFromOrder(order) {
+  const candidates = [
     order?.tableName,
     order?.table,
     order?.tableNumber,
     order?.displayId,
-    order?.customerName
+    order?.display_id,
+    order?.customer,
+    order?.customerName,
+    order?.customer_name
   ].filter(Boolean);
 
-  for (const candidate of rawCandidates) {
+  for (const candidate of candidates) {
     const str = String(candidate).trim();
     const match = str.match(/table\s+([a-z0-9_-]+)/i);
     if (match && match[1]) {
-      return match[1].toLowerCase();
+      return match[1].trim();
+    }
+    if (/^[a-z0-9_-]{1,8}$/i.test(str)) {
+      return str;
     }
   }
   return '';
 }
 
-function getPersistedAfterKotItems(email, order) {
-  const collected = [];
+function getPersistedAfterKotItemsForTable(email, order) {
+  if (!isTableOrder(order)) return [];
+
+  const tableName = extractTableNameFromOrder(order).toLowerCase();
+  const tableId = String(order?.tableId || '').trim().toLowerCase();
   const scope = (email || 'default').toLowerCase();
-  const tableRef = extractTableRefFromOrder(order);
+  const collected = [];
 
   try {
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
       if (!key) continue;
-      const isAfterKotKey =
-        key.startsWith(`table_after_kot_${scope}_`) ||
-        key.startsWith(`table_after_kot_history_${scope}_`) ||
-        key.startsWith('table_after_kot_') ||
-        key.startsWith('table_after_kot_history_') ||
-        (tableRef && (key.includes(`_${tableRef}`) || key.endsWith(`_${tableRef}`)));
 
-      if (isAfterKotKey) {
-        const parsed = safeParseJson(localStorage.getItem(key), []);
-        if (Array.isArray(parsed)) {
-          parsed.forEach(entry => {
-            if (entry && (entry.name || entry.itemName)) {
-              collected.push(entry);
-            }
-          });
-        }
+      const isScopedAfterKey =
+        key.startsWith(`table_after_kot_${scope}_`) ||
+        key.startsWith(`table_after_kot_history_${scope}_`);
+
+      if (!isScopedAfterKey) continue;
+
+      const matchesTable =
+        (tableId && key.endsWith(`_${tableId}`)) ||
+        (tableName && (key.endsWith(`_${tableName}`) || key.includes(`_${tableName}_`)));
+
+      if (!matchesTable) continue;
+
+      const parsed = safeParseJson(localStorage.getItem(key), []);
+      if (Array.isArray(parsed)) {
+        parsed.forEach(entry => {
+          if (entry && (entry.name || entry.itemName)) {
+            collected.push(entry);
+          }
+        });
       }
     }
   } catch {
@@ -172,7 +218,7 @@ export default function KitchenModule() {
   const handleUpdateStatus = (order, newStatus) => {
     const orderId = order?.id || order?.orderId || order?.displayId;
     const normalizedStatus = normalizeWorkflowStatus(newStatus);
-    const tableRef = extractTableRefFromOrder(order);
+    const tableName = extractTableNameFromOrder(order);
 
     setOrders(prev =>
       prev.map(o => {
@@ -193,8 +239,8 @@ export default function KitchenModule() {
       new CustomEvent('kitchenOrderUpdated', {
         detail: {
           orderId,
-          tableId: order?.tableId || (tableRef ? `t${tableRef.replace(/^t/, '')}` : ''),
-          tableName: order?.tableName || tableRef || '',
+          tableId: order?.tableId || '',
+          tableName: order?.tableName || tableName || '',
           status: normalizedStatus
         }
       })
@@ -215,7 +261,7 @@ export default function KitchenModule() {
 
   const handleDeleteOrder = (order) => {
     const orderId = order?.id || order?.orderId || order?.displayId;
-    const tableRef = extractTableRefFromOrder(order);
+    const tableName = extractTableNameFromOrder(order);
 
     setOrders(prev =>
       prev.filter(o => {
@@ -228,8 +274,8 @@ export default function KitchenModule() {
       new CustomEvent('kitchenOrderUpdated', {
         detail: {
           orderId,
-          tableId: order?.tableId || (tableRef ? `t${tableRef.replace(/^t/, '')}` : ''),
-          tableName: order?.tableName || tableRef || '',
+          tableId: order?.tableId || '',
+          tableName: order?.tableName || tableName || '',
           status: 'Completed'
         }
       })
@@ -244,18 +290,21 @@ export default function KitchenModule() {
   };
 
   const getAddedItemsForOrder = (order) => {
+    if (!isTableOrder(order)) return [];
+
     const email = getLoggedInEmail();
-    const persistedEntries = getPersistedAfterKotItems(email, order);
+    const persistedEntries = getPersistedAfterKotItemsForTable(email, order);
     const persistedNames = new Set(
       persistedEntries.map(entry => String(entry?.name || entry?.itemName || '').trim().toLowerCase())
     );
+
     const rawNewlyAdded = Array.isArray(order?.newlyAddedItems)
       ? order.newlyAddedItems
       : Array.isArray(order?.addedItems)
         ? order.addedItems
         : [];
+
     const items = order?.items || order?.orderItems || order?.order_items || [];
-    const wasRunningAddition = String(order?.status || '').trim().toLowerCase() === 'running addition';
 
     const addedFromItems = items.filter(it => {
       const itemName = String(it?.itemName || it?.item_name || it?.name || '').trim().toLowerCase();
@@ -270,7 +319,6 @@ export default function KitchenModule() {
     if (addedFromItems.length > 0) return addedFromItems;
     if (rawNewlyAdded.length > 0) return rawNewlyAdded;
     if (persistedEntries.length > 0) return persistedEntries;
-    if (wasRunningAddition && items.length > 0) return items;
     return [];
   };
 
@@ -314,7 +362,8 @@ export default function KitchenModule() {
     }
 
     const items = order.items || order.orderItems || order.order_items || [];
-    const addedAfterKot = getAddedItemsForOrder(order);
+    const showAddedMarkers = isTableOrder(order);
+    const addedAfterKot = showAddedMarkers ? getAddedItemsForOrder(order) : [];
     const addedNamesSet = new Set(
       addedAfterKot.map(it => String(it?.itemName || it?.item_name || it?.name || '').trim().toLowerCase())
     );
@@ -326,8 +375,9 @@ export default function KitchenModule() {
         getLocalizedField(it, 'name') ||
         rawName;
       const isAddedAfter =
-        Boolean(it?.addedAfterKot || it?.isNewItem) ||
-        addedNamesSet.has(String(rawName).trim().toLowerCase());
+        showAddedMarkers &&
+        (Boolean(it?.addedAfterKot || it?.isNewItem) ||
+          addedNamesSet.has(String(rawName).trim().toLowerCase()));
       const localizedDesc =
         getLocalizedField(it, 'itemDescription') ||
         getLocalizedField(it, 'description') ||
@@ -336,33 +386,11 @@ export default function KitchenModule() {
         '';
       return `
         <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-          <span>${it.quantity || it.qty || 1}x ${localizedName}${isAddedAfter ? ' [ADDED AFTER KOT]' : ''}</span>
+          <span>${it.quantity || it.qty || 1}x ${localizedName}${isAddedAfter ? ' [Added]' : ''}</span>
           <span>${localizedDesc}</span>
         </div>
       `;
     }).join('');
-
-    const addedSectionHtml = addedAfterKot.length > 0
-      ? `
-        <div class="line"></div>
-        <div class="bold" style="margin-bottom: 4px;">ADDED AFTER KOT:</div>
-        ${addedAfterKot.map(it => {
-          const localizedName =
-            getLocalizedField(it, 'itemName') ||
-            getLocalizedField(it, 'name') ||
-            it.itemName ||
-            it.item_name ||
-            it.name ||
-            t('kdsFoodItem');
-          return `
-            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
-              <span>+${it.quantity || it.qty || 1}x ${localizedName}</span>
-              <span>NEW</span>
-            </div>
-          `;
-        }).join('')}
-      `
-      : '';
 
     const orderTypeLabel = translateDbValue(order.type || order.orderType || 'Dine-In');
     const channelLabel = translateDbValue(order.channel || 'COUNTER');
@@ -393,7 +421,6 @@ export default function KitchenModule() {
           <div class="line"></div>
           <div class="bold" style="margin-bottom: 6px;">${t('kdsItems')}</div>
           ${itemsHtml}
-          ${addedSectionHtml}
           <div class="line"></div>
           <div class="center" style="font-size: 10px;">${t('kdsPrepareFresh')}</div>
           <script>
@@ -447,11 +474,11 @@ export default function KitchenModule() {
             const channel = o.channel || 'COUNTER';
             const rawStatus = o.kitchenStatus || o.kotStatus || o.status || 'New';
             const workflowStatus = normalizeWorkflowStatus(rawStatus);
-            const isRunningAddition = String(o.status || '').trim().toLowerCase() === 'running addition';
+            const showAddedMarkers = isTableOrder(o);
 
             const specialNote = o.customerRequest || o.customer_request || o.notes || o.specialNote || o.instruction || '';
             const items = o.items || o.orderItems || o.order_items || [];
-            const addedAfterKot = getAddedItemsForOrder(o);
+            const addedAfterKot = showAddedMarkers ? getAddedItemsForOrder(o) : [];
             const addedNamesSet = new Set(
               addedAfterKot.map(it => String(it?.itemName || it?.item_name || it?.name || '').trim().toLowerCase())
             );
@@ -465,14 +492,6 @@ export default function KitchenModule() {
                   <div className="kds-badges">
                     <span className="kds-id">{displayId}</span>
                     <span className="kds-channel">{translateDbValue(channel)}</span>
-                    {addedAfterKot.length > 0 && (
-                      <span className="kds-added-pill">
-                        +{addedAfterKot.reduce((sum, it) => sum + (Number(it.quantity || it.qty) || 1), 0)} Added After KOT
-                      </span>
-                    )}
-                    {isRunningAddition && (
-                      <span className="kds-addition-tag">Add-on KOT</span>
-                    )}
                   </div>
                   <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                     <button
@@ -497,30 +516,6 @@ export default function KitchenModule() {
                   </div>
                 )}
 
-                {addedAfterKot.length > 0 && (
-                  <div className="kds-added-box">
-                    <div className="kds-added-title">✨ Added After Initial KOT</div>
-                    <div className="kds-added-list">
-                      {addedAfterKot.map((addIt, aIdx) => {
-                        const addName =
-                          getLocalizedField(addIt, 'itemName') ||
-                          getLocalizedField(addIt, 'name') ||
-                          addIt.itemName ||
-                          addIt.item_name ||
-                          addIt.name ||
-                          t('kdsFoodItem');
-                        const addQty = addIt.quantity || addIt.qty || 1;
-                        return (
-                          <div key={`add-${aIdx}`} className="kds-added-row">
-                            <span><strong>+{addQty}x</strong> {addName}</span>
-                            <span className="kds-added-badge">ADDED AFTER KOT</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
                 <div className="kds-items">
                   {items.map((it, iIdx) => {
                     const rawName = it.itemName || it.item_name || it.name || t('kdsFoodItem');
@@ -529,9 +524,10 @@ export default function KitchenModule() {
                       getLocalizedField(it, 'name') ||
                       rawName;
                     const itemQty = it.quantity || it.qty || 1;
-                    const isAddedAfter =
-                      Boolean(it?.addedAfterKot || it?.isNewItem) ||
-                      addedNamesSet.has(String(rawName).trim().toLowerCase());
+                    const isAddedItem =
+                      showAddedMarkers &&
+                      (Boolean(it?.addedAfterKot || it?.isNewItem) ||
+                        addedNamesSet.has(String(rawName).trim().toLowerCase()));
                     const itemDesc =
                       getLocalizedField(it, 'itemDescription') ||
                       getLocalizedField(it, 'description') ||
@@ -540,12 +536,12 @@ export default function KitchenModule() {
                       it.description ||
                       '';
                     return (
-                      <div key={iIdx} className={`kds-item ${isAddedAfter ? 'is-added-after' : ''}`}>
+                      <div key={iIdx} className={`kds-item ${isAddedItem ? 'is-added-after' : ''}`}>
                         <span className="kds-item-qty">{itemQty}x</span>
                         <span className="kds-item-name">
                           {itemName}
-                          {isAddedAfter && (
-                            <span className="kds-item-added-tag">Added After KOT</span>
+                          {isAddedItem && (
+                            <span className="kds-item-added-tag">Added</span>
                           )}
                         </span>
                         {itemDesc && (
@@ -796,23 +792,6 @@ const css = `
   font-size: 11px;
   font-weight: 800;
 }
-.kds-added-pill {
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #f59e0b;
-  padding: 5px 10px;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 800;
-}
-.kds-addition-tag {
-  background: #ede9fe;
-  color: #5b21b6;
-  padding: 5px 9px;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 800;
-}
 .kds-type {
   background: #dcfce7;
   color: #15803d;
@@ -857,44 +836,6 @@ const css = `
   font-weight: 600;
 }
 .kds-note-label { font-weight: 800; color: #b45309; }
-
-.kds-added-box {
-  background: #fffbeb;
-  border: 1.5px solid #f59e0b;
-  border-radius: 12px;
-  padding: 10px 12px;
-  margin-bottom: 12px;
-}
-.kds-added-title {
-  font-size: 12px;
-  font-weight: 800;
-  color: #92400e;
-  margin-bottom: 6px;
-}
-.kds-added-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.kds-added-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #78350f;
-}
-.kds-added-badge {
-  background: #fef3c7;
-  color: #b45309;
-  border: 1px solid #fcd34d;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 800;
-  white-space: nowrap;
-}
 
 .kds-items {
   flex: 1;

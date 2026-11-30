@@ -43,34 +43,70 @@ function normalizeKitchenStatus(rawStatus) {
   if (!rawStatus) return '';
   const cleaned = String(rawStatus).trim();
   const upper = cleaned.toUpperCase();
-  if (upper === 'NEW' || upper === 'PENDING') return 'New';
+  if (upper === 'NEW' || upper === 'PENDING' || upper === 'RUNNING ADDITION') return 'New';
   if (
     upper === 'PREPARING' ||
     upper === 'IN_PROGRESS' ||
     upper === 'IN PROGRESS' ||
     upper === 'COOKING' ||
     upper === 'ACCEPTED' ||
-    upper === 'RUNNING ADDITION'
+    upper === 'READY'
   ) {
     return 'Preparing';
   }
-  if (upper === 'COMPLETED' || upper === 'DONE' || upper === 'READY' || upper === 'SERVED') {
+  if (
+    upper === 'COMPLETED' ||
+    upper === 'DONE' ||
+    upper === 'SERVED' ||
+    upper === 'DELIVERED' ||
+    upper === 'PICKED UP'
+  ) {
     return 'Completed';
   }
   return cleaned;
 }
 
+function isOrderCompletedStatus(rawStatus) {
+  const upper = String(rawStatus || '').trim().toUpperCase();
+  return (
+    upper === 'COMPLETED' ||
+    upper === 'DONE' ||
+    upper === 'SERVED' ||
+    upper === 'DELIVERED' ||
+    upper === 'PICKED UP'
+  );
+}
+
 function matchTableFromOrder(order, tableName, tableId) {
   if (!order) return false;
+  const channel = String(order.channel || '').trim().toUpperCase();
+  const orderType = String(order.type || order.orderType || order.order_type || '').trim().toUpperCase();
+  if (
+    channel === 'ONLINE' ||
+    channel === 'SWIGGY' ||
+    channel === 'ZOMATO' ||
+    channel === 'WEB' ||
+    channel === 'APP' ||
+    orderType === 'TAKEAWAY' ||
+    orderType === 'DELIVERY' ||
+    orderType === 'COUNTER POS'
+  ) {
+    return false;
+  }
+
   const targetName = String(tableName || '').trim().toLowerCase();
   const targetId = String(tableId || '').trim().toLowerCase();
 
   const candidates = [
+    order.tableId,
     order.tableName,
     order.table,
     order.tableNumber,
     order.displayId,
-    order.customerName
+    order.display_id,
+    order.customer,
+    order.customerName,
+    order.customer_name
   ]
     .filter(Boolean)
     .map(v => String(v).trim().toLowerCase());
@@ -237,6 +273,22 @@ export default function TablesModule() {
     localStorage.removeItem(`table_after_kot_history_${tableId}`);
   }, []);
 
+  const resolveTableIdFromEvent = useCallback((detail) => {
+    if (!detail) return '';
+    if (detail.tableId) return String(detail.tableId);
+    const targetName = String(detail.tableName || '').trim().toLowerCase();
+    if (!targetName) return '';
+    const areasList = areasRef.current?.areas || [];
+    for (const area of areasList) {
+      for (const tbl of area.tables || []) {
+        if (String(tbl.name || '').trim().toLowerCase() === targetName) {
+          return String(tbl.id);
+        }
+      }
+    }
+    return '';
+  }, []);
+
   const fetchKitchenStatuses = useCallback(async (email, currentAreasState) => {
     const targetEmail = email || getLoggedInEmail();
     if (!targetEmail) return;
@@ -262,12 +314,16 @@ export default function TablesModule() {
         (area.tables || []).forEach(tbl => {
           const matchingOrders = orders.filter(ord => matchTableFromOrder(ord, tbl.name, tbl.id));
           if (matchingOrders.length > 0) {
-            const latestOrder = matchingOrders[matchingOrders.length - 1];
+            const activeMatch = matchingOrders.find(ord => {
+              const st = ord.kitchenStatus || ord.kotStatus || ord.status || ord.orderStatus || '';
+              return !isOrderCompletedStatus(st);
+            });
+            const chosenOrder = activeMatch || matchingOrders[matchingOrders.length - 1];
             const rawSt =
-              latestOrder.kitchenStatus ||
-              latestOrder.kotStatus ||
-              latestOrder.status ||
-              latestOrder.orderStatus ||
+              chosenOrder.kitchenStatus ||
+              chosenOrder.kotStatus ||
+              chosenOrder.status ||
+              chosenOrder.orderStatus ||
               '';
             const normalized = normalizeKitchenStatus(rawSt);
             if (normalized) {
@@ -275,8 +331,8 @@ export default function TablesModule() {
             }
 
             const keys = getTableStorageKeys(targetEmail, tbl.id);
-            const backendOrderId = latestOrder.orderId || latestOrder.id;
-            if (backendOrderId && !localStorage.getItem(keys.orderIdKey)) {
+            const backendOrderId = chosenOrder.orderId || chosenOrder.id;
+            if (backendOrderId && !isOrderCompletedStatus(rawSt) && !localStorage.getItem(keys.orderIdKey)) {
               localStorage.setItem(keys.orderIdKey, String(backendOrderId));
             }
           }
@@ -417,14 +473,16 @@ export default function TablesModule() {
     };
     const handleKitchenStatusEvent = (event) => {
       const detail = event?.detail;
-      if (detail && detail.tableId && detail.status) {
+      const mappedTableId = resolveTableIdFromEvent(detail);
+      if (mappedTableId && detail?.status) {
         setKitchenOrderStatuses(prev => ({
           ...prev,
-          [detail.tableId]: normalizeKitchenStatus(detail.status)
+          [mappedTableId]: normalizeKitchenStatus(detail.status)
         }));
-      } else {
-        fetchKitchenStatuses(userEmail, areasRef.current);
       }
+      window.setTimeout(() => {
+        fetchKitchenStatuses(userEmail, areasRef.current);
+      }, 300);
     };
 
     const pollInterval = window.setInterval(() => {
@@ -441,9 +499,12 @@ export default function TablesModule() {
       window.removeEventListener('kitchenOrderUpdated', handleKitchenStatusEvent);
       window.removeEventListener('storage', handleSettingsUpdate);
     };
-  }, [fetchKitchenStatuses, loadAllData, t]);
+  }, [fetchKitchenStatuses, loadAllData, resolveTableIdFromEvent, t]);
 
   const computeAfterKotDiff = (currentCart, sentItems) => {
+    if (!Array.isArray(sentItems) || sentItems.length === 0) {
+      return [];
+    }
     const diffs = [];
     currentCart.forEach(current => {
       const previous = sentItems.find(p => String(p.id) === String(current.id) || p.name === current.name);
@@ -459,20 +520,26 @@ export default function TablesModule() {
   const syncCartState = (tableId, nextCart, nextSentSnapshot = sentSnapshotItems) => {
     const email = getLoggedInEmail();
     const keys = getTableStorageKeys(email, tableId);
-    const savedHistory = safeParseJson(
-      localStorage.getItem(keys.afterKotHistoryKey) || localStorage.getItem(`table_after_kot_history_${tableId}`),
-      []
-    );
-    const currentDelta = computeAfterKotDiff(nextCart, nextSentSnapshot);
-    const cumulativeDisplay = mergeCumulativeAddedItems(savedHistory, currentDelta);
+    const hasInitialKotSent = Array.isArray(nextSentSnapshot) && nextSentSnapshot.length > 0;
 
     setCartItems(nextCart);
-    setAddedAfterKotItems(cumulativeDisplay);
-
     localStorage.setItem(keys.cartKey, JSON.stringify(nextCart));
-    localStorage.setItem(keys.afterKotKey, JSON.stringify(cumulativeDisplay));
     localStorage.setItem(`table_cart_${tableId}`, JSON.stringify(nextCart));
-    localStorage.setItem(`table_after_kot_${tableId}`, JSON.stringify(cumulativeDisplay));
+
+    if (hasInitialKotSent) {
+      const savedHistory = safeParseJson(
+        localStorage.getItem(keys.afterKotHistoryKey) || localStorage.getItem(`table_after_kot_history_${tableId}`),
+        []
+      );
+      const currentDelta = computeAfterKotDiff(nextCart, nextSentSnapshot);
+      const cumulativeDisplay = mergeCumulativeAddedItems(savedHistory, currentDelta);
+
+      setAddedAfterKotItems(cumulativeDisplay);
+      localStorage.setItem(keys.afterKotKey, JSON.stringify(cumulativeDisplay));
+      localStorage.setItem(`table_after_kot_${tableId}`, JSON.stringify(cumulativeDisplay));
+    } else {
+      setAddedAfterKotItems([]);
+    }
   };
 
   const syncToDatabase = async (updatedAreasAndTables) => {
@@ -561,17 +628,25 @@ export default function TablesModule() {
 
         const safeCart = Array.isArray(savedCart) ? savedCart : [];
         const safeSent = Array.isArray(savedSent) ? savedSent : [];
-        const baseHistory = Array.isArray(savedHistory) && savedHistory.length > 0
-          ? savedHistory
-          : Array.isArray(savedAfterKot)
-            ? savedAfterKot
-            : [];
-        const liveDelta = computeAfterKotDiff(safeCart, safeSent);
-        const displayList = mergeCumulativeAddedItems(baseHistory, liveDelta);
+        const hasInitialKotSent = safeSent.length > 0;
 
-        setCartItems(safeCart);
-        setSentSnapshotItems(safeSent);
-        setAddedAfterKotItems(displayList);
+        if (!hasInitialKotSent) {
+          setCartItems(safeCart);
+          setSentSnapshotItems([]);
+          setAddedAfterKotItems([]);
+        } else {
+          const baseHistory = Array.isArray(savedHistory) && savedHistory.length > 0
+            ? savedHistory
+            : Array.isArray(savedAfterKot)
+              ? savedAfterKot
+              : [];
+          const liveDelta = computeAfterKotDiff(safeCart, safeSent);
+          const displayList = mergeCumulativeAddedItems(baseHistory, liveDelta);
+
+          setCartItems(safeCart);
+          setSentSnapshotItems(safeSent);
+          setAddedAfterKotItems(displayList);
+        }
         setOrderNote('');
       }
     }
@@ -722,7 +797,8 @@ export default function TablesModule() {
       []
     );
 
-    const itemsToSend = activeOrderId && lastSentItems.length > 0
+    const isSubsequentOrder = Boolean(activeOrderId && Array.isArray(lastSentItems) && lastSentItems.length > 0);
+    const itemsToSend = isSubsequentOrder
       ? computeAfterKotDiff(cartItems, lastSentItems)
       : [...cartItems];
 
@@ -734,9 +810,8 @@ export default function TablesModule() {
     const subtotal = itemsToSend.reduce((acc, i) => acc + (i.price * i.qty), 0);
     const totalTax = itemsToSend.reduce((acc, i) => acc + ((i.price * i.qty * i.taxRate) / 100), 0);
     const totalAmount = Math.round(subtotal + totalTax);
-    const isAppend = Boolean(activeOrderId && lastSentItems.length > 0);
 
-    const updatedCumulativeHistory = isAppend
+    const updatedCumulativeHistory = isSubsequentOrder
       ? mergeCumulativeAddedItems(existingHistory, itemsToSend)
       : [];
 
@@ -746,8 +821,8 @@ export default function TablesModule() {
       unitPrice: i.price,
       itemDescription: orderNote || '',
       taxGroup: i.taxGroup,
-      addedAfterKot: isAppend,
-      isNewItem: Boolean(i.isNewItem)
+      addedAfterKot: isSubsequentOrder,
+      isNewItem: isSubsequentOrder ? Boolean(i.isNewItem) : false
     }));
 
     const formattedCumulativeItems = updatedCumulativeHistory.map(i => ({
@@ -762,12 +837,15 @@ export default function TablesModule() {
 
     const orderPayload = {
       displayId: `Table ${activeOrderTable.name}`,
+      tableId: activeOrderTable.id,
       tableName: activeOrderTable.name,
+      isTableOrder: true,
       restaurantEmail: userEmail,
       customerName: `Table ${activeOrderTable.name} (${activeOrderTable.captain || 'Unassigned'})`,
       channel: 'COUNTER',
       orderType: 'Dine-In',
-      status: isAppend ? 'Running Addition' : 'New',
+      status: 'New',
+      kitchenStatus: 'New',
       hasAddedItems: updatedCumulativeHistory.length > 0,
       subtotal: subtotal,
       totalAmount: totalAmount,
@@ -775,11 +853,11 @@ export default function TablesModule() {
       newlyAddedItems: formattedCumulativeItems
     };
 
-    const endpoint = activeOrderId
+    const endpoint = isSubsequentOrder
       ? `${API_BASE_URL}/api/v1/orders/table/${encodeURIComponent(activeOrderTable.name)}/append?email=${encodeURIComponent(userEmail)}`
       : `${API_BASE_URL}/api/v1/orders`;
 
-    const method = activeOrderId ? 'PUT' : 'POST';
+    const method = isSubsequentOrder ? 'PUT' : 'POST';
 
     fetch(endpoint, {
       method: method,
@@ -831,7 +909,7 @@ export default function TablesModule() {
           orderType: 'Dine-In',
           items: [...cartItems],
           newlyAddedItems: updatedCumulativeHistory,
-          previousSentItems: isAppend ? lastSentItems : [],
+          previousSentItems: isSubsequentOrder ? lastSentItems : [],
           subtotal: cartItems.reduce((acc, i) => acc + (i.price * i.qty), 0),
           totalTax: cartItems.reduce((acc, i) => acc + ((i.price * i.qty * i.taxRate) / 100), 0),
           totalAmount: Math.round(cartItems.reduce((acc, i) => acc + (i.price * i.qty) + ((i.price * i.qty * i.taxRate) / 100), 0)),
@@ -858,7 +936,9 @@ export default function TablesModule() {
       const email = getLoggedInEmail();
       const keys = getTableStorageKeys(email, activeOrderTable.id);
       localStorage.setItem(keys.cartKey, JSON.stringify(cartItems));
-      localStorage.setItem(keys.afterKotKey, JSON.stringify(addedAfterKotItems));
+      if (sentSnapshotItems.length > 0) {
+        localStorage.setItem(keys.afterKotKey, JSON.stringify(addedAfterKotItems));
+      }
       showMsg(t('tbCartSavedToast'), 'success');
     }
   };
@@ -886,7 +966,7 @@ export default function TablesModule() {
     const addedHtml = completedOrderReceipt.newlyAddedItems && completedOrderReceipt.newlyAddedItems.length > 0
       ? `
         <div class="line"></div>
-        <div class="bold" style="margin-bottom: 4px;">Added After Initial KOT:</div>
+        <div class="bold" style="margin-bottom: 4px;">Added Items:</div>
         ${completedOrderReceipt.newlyAddedItems.map(it => `
           <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
             <span>+${it.qty}x ${it.name}</span>
@@ -975,7 +1055,8 @@ export default function TablesModule() {
     const totalTaxAmount = cartItems.reduce((acc, item) => acc + ((item.price * item.qty * item.taxRate) / 100), 0);
     const totalAmount = Math.round(subtotal + totalTaxAmount);
     const liveKitchenStatus = kitchenOrderStatuses[activeOrderTable.id];
-    const pendingNewDelta = computeAfterKotDiff(cartItems, sentSnapshotItems);
+    const hasInitialKotSent = sentSnapshotItems.length > 0;
+    const pendingNewDelta = hasInitialKotSent ? computeAfterKotDiff(cartItems, sentSnapshotItems) : [];
 
     return (
       <div className="tb-pos">
@@ -1074,26 +1155,6 @@ export default function TablesModule() {
           <div className="tb-cart-panel">
             <h4 className="tb-panel-title">{t('tbOrderReceiptTaxHeading')}</h4>
 
-            {addedAfterKotItems.length > 0 && (
-              <div className="tb-added-after-box">
-                <div className="tb-added-after-head">
-                  <span>✨ Added After Initial KOT (All Rounds)</span>
-                  <span>{addedAfterKotItems.reduce((sum, i) => sum + i.qty, 0)} unit(s)</span>
-                </div>
-                <div className="tb-added-after-list">
-                  {addedAfterKotItems.map((diff, idx) => (
-                    <div key={`${diff.id}-${idx}`} className="tb-added-after-row">
-                      <span>
-                        <strong>+{diff.qty}x</strong> {diff.name}
-                        {diff.isNewItem ? ' (New item)' : ' (Qty increased)'}
-                      </span>
-                      <span>₹{(diff.price * diff.qty).toFixed(0)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <div className="tb-cart-list">
               {cartItems.length === 0 ? (
                 <div className="tb-cart-empty">{t('tbCartEmptyHint')}</div>
@@ -1101,18 +1162,20 @@ export default function TablesModule() {
                 cartItems.map((item, idx) => {
                   const itemTotal = item.price * item.qty;
                   const itemTax = (itemTotal * item.taxRate) / 100;
-                  const historyMatch = addedAfterKotItems.find(
-                    a => String(a.id) === String(item.id) || a.name === item.name
-                  );
-                  const totalAddedAfterInitialKot = historyMatch ? Number(historyMatch.qty) || 0 : 0;
+                  const historyMatch = hasInitialKotSent
+                    ? addedAfterKotItems.find(
+                        a => String(a.id) === String(item.id) || a.name === item.name
+                      )
+                    : null;
+                  const isAddedInLaterOrder = Boolean(historyMatch && (Number(historyMatch.qty) || 0) > 0);
 
                   return (
                     <div key={item.id ?? idx} className="tb-cart-item">
                       <div className="tb-cart-top">
                         <div className="tb-cart-name">
                           {item.name}
-                          {totalAddedAfterInitialKot > 0 && (
-                            <span className="tb-after-tag">+{totalAddedAfterInitialKot} added after KOT</span>
+                          {isAddedInLaterOrder && (
+                            <span className="tb-after-tag">Added</span>
                           )}
                         </div>
                         <div className="tb-qty-wrap">
@@ -1527,7 +1590,7 @@ export default function TablesModule() {
               {completedOrderReceipt.newlyAddedItems && completedOrderReceipt.newlyAddedItems.length > 0 && (
                 <>
                   <div className="tb-receipt-line"></div>
-                  <div className="tb-receipt-bold">Added After Initial KOT (All Rounds):</div>
+                  <div className="tb-receipt-bold">Added Items:</div>
                   {completedOrderReceipt.newlyAddedItems.map((it, idx) => (
                     <div key={`added-${idx}`} className="tb-receipt-row">
                       <span>+{it.qty}x {it.name}</span>
@@ -2153,35 +2216,6 @@ const css = `
 .tb-food-price { font-size: 18px; font-weight: 800; color: var(--green); }
 .tb-food-tax { font-size: 11px; font-weight: 800; background: #f1f5f9; color: #475569; padding: 4px 8px; border-radius: 8px; }
 
-.tb-added-after-box {
-  background: #fffbeb;
-  border: 1.5px solid #f59e0b;
-  border-radius: 14px;
-  padding: 12px 14px;
-  margin-bottom: 14px;
-}
-.tb-added-after-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-  font-weight: 800;
-  color: #92400e;
-  margin-bottom: 8px;
-}
-.tb-added-after-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #78350f;
-}
-.tb-added-after-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
 .tb-after-tag {
   margin-left: 8px;
   background: #fef3c7;

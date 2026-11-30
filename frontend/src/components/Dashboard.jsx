@@ -70,7 +70,7 @@ const DETAIL_PILL = {
 };
 
 // Customer avatar colours (picked from the customer's name so each person keeps the same colour)
-const AVATAR_COLORS = ['#0f766e', '#e8890c', '#7c3aed', '#0284c7', '#db2777', '#16a34a'];
+const AVATAR_COLORS = ['#10593c', '#e8890c', '#7c3aed', '#0284c7', '#db2777', '#16a34a'];
 const avatarColor = (name) => {
   const s = String(name || '');
   let sum = 0;
@@ -740,17 +740,17 @@ export default function Dashboard({ user, onLogout }) {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
-        /* ================= LIGHT THEME + TEAL =================
+        /* ================= LIGHT THEME + DARK GREEN =================
            Brand colours live here. Change these values to re-theme. */
         .dashRoot {
-          --brand: #0d9488;
-          --brand-d: #0f766e;
-          --brand-l: #14b8a6;
-          --brand-tint: #ccfbf1;
-          --brand-wash: #f0fdfa;
-          --brand-line: #99f6e4;
-          --deep: #0f5f57;
-          --deep-2: #134e4a;
+          --brand: #1b7652;
+          --brand-d: #10593c;
+          --brand-l: #2f9468;
+          --brand-tint: #d5f0e3;
+          --brand-wash: #eefaf3;
+          --brand-line: #a7e0c4;
+          --deep: #0b4a30;
+          --deep-2: #083d28;
           --gold: #d97706; --gold-l: #fbbf24; --ink: #0f172a;
           --line: #e2e8f0; --muted: #64748b; --icon: #64748b;
           --page: #eef3f8;
@@ -794,7 +794,7 @@ export default function Dashboard({ user, onLogout }) {
                       border-color .2s var(--ease), color .2s var(--ease), opacity .2s var(--ease);
         }
         .dashRoot button:active { transform: scale(.97) !important; }
-        .dashRoot :focus-visible { outline: 3px solid rgba(13,148,136,.45); outline-offset: 2px; }
+        .dashRoot :focus-visible { outline: 3px solid rgba(27,118,82,.45); outline-offset: 2px; }
 
         /* ---------- Sidebar (white) ---------- */
         .dashboardSidebar { position: relative; overflow: hidden; height: 100% !important; transition: width .3s var(--ease); background-color: #fff !important; border-right: 1px solid #e8eef3; box-shadow: 2px 0 14px rgba(15,23,42,.04); }
@@ -817,7 +817,7 @@ export default function Dashboard({ user, onLogout }) {
         .navItem:hover { background: var(--brand-wash) !important; }
         .navItem:hover .navGlyph { color: var(--brand); transform: scale(1.12); }
         .navItem:hover .navLabel { color: var(--brand-d); }
-        .navItem.navItemActive { background: var(--brand-tint) !important; border-color: #5eead4; }
+        .navItem.navItemActive { background: var(--brand-tint) !important; border-color: #7fcfa6; }
         .navItem.navItemActive .navGlyph { color: var(--brand-d); }
         .navItem.navItemActive .navLabel { color: var(--brand-d); }
         .navBadge { position: absolute; top: 2px; right: 2px; margin: 0 !important; min-width: 18px; text-align: center; background: var(--gold-l) !important; color: #422006 !important; animation: dBadge 1.8s ease-in-out infinite; }
@@ -837,7 +837,7 @@ export default function Dashboard({ user, onLogout }) {
         .headerSearch span { font-size: 17px; line-height: 1; }
         .headerSearch input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 14px; font-weight: 500; }
         .headerSearch input::placeholder { color: #94a3b8; }
-        .dashRoot .headerSearch:focus-within { border-color: var(--brand); background: #fff; box-shadow: 0 0 0 3px rgba(13,148,136,.14); }
+        .dashRoot .headerSearch:focus-within { border-color: var(--brand); background: #fff; box-shadow: 0 0 0 3px rgba(27,118,82,.14); }
         .headerSpacer { flex: 1 1 auto; }
         .headerActions { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
         .alertButton { height: 42px; padding: 0 18px; border: 1px solid #e3eaf0; border-radius: 12px; background: #fff; color: #1e293b; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
@@ -857,10 +857,10 @@ export default function Dashboard({ user, onLogout }) {
 
         .profileMenu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 2000; width: min(280px, calc(100vw - 24px)); padding: 20px 12px 8px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 18px 44px rgba(15,23,42,.18); transform-origin: top right; animation: dMenu .22s var(--ease) both; }
         .pmHead { display: flex; flex-direction: column; align-items: center; padding: 0 8px 16px; border-bottom: 1px solid #eef0f6; text-align: center; }
-        .pmAvatar { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 12px; border-radius: 16px; background: linear-gradient(135deg, var(--brand-l), var(--brand-d)); color: #fff; font-size: 22px; font-weight: 800; box-shadow: 0 8px 18px rgba(13,148,136,.32); }
+        .pmAvatar { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 12px; border-radius: 16px; background: linear-gradient(135deg, var(--brand-l), var(--brand-d)); color: #fff; font-size: 22px; font-weight: 800; box-shadow: 0 8px 18px rgba(27,118,82,.32); }
         .pmName { font-size: 15px; font-weight: 800; color: var(--ink); }
         .pmEmail { max-width: 100%; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--muted); }
-        .pmRole { margin-top: 10px; padding: 3px 14px; border-radius: 999px; background: #ccfbf1; color: var(--brand-d); font-size: 11px; font-weight: 700; }
+        .pmRole { margin-top: 10px; padding: 3px 14px; border-radius: 999px; background: #d5f0e3; color: var(--brand-d); font-size: 11px; font-weight: 700; }
         .pmList { padding-top: 8px; }
         .pmItem { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; border: 0; border-radius: 10px; background: transparent; color: #334155; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
         .pmItem svg { flex: 0 0 auto; color: var(--icon); }
@@ -873,7 +873,7 @@ export default function Dashboard({ user, onLogout }) {
         .pmDivider { height: 1px; margin: 6px 4px; background: #eef0f6; }
 
         /* ---------- Hero banner (replaces the old heading bar + tables bar) ---------- */
-        .ordersHero { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 18px 28px; flex-shrink: 0; margin: 18px 18px 16px; padding: 24px 28px; border-radius: 24px; color: #fff; background: linear-gradient(120deg, #0f766e 0%, #115e59 52%, #134e4a 100%); box-shadow: 0 14px 32px rgba(15,95,87,.22); }
+        .ordersHero { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 18px 28px; flex-shrink: 0; margin: 18px 18px 16px; padding: 24px 28px; border-radius: 24px; color: #fff; background: linear-gradient(120deg, #10593c 0%, #0d4d33 52%, #083d28 100%); box-shadow: 0 14px 32px rgba(16,89,60,.22); }
         .heroLeft { min-width: 0; }
         .ordersHero h1 { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0; font-size: 30px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; color: #fff; }
         .liveTag { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.18); color: #d1fae5; font-size: 12px; font-weight: 600; letter-spacing: 0; }
@@ -907,10 +907,10 @@ export default function Dashboard({ user, onLogout }) {
         .listTools .managePaused b { background: #fef2f2; color: #dc2626; border-radius: 6px; padding: 1px 6px; border: 1px solid #fca5a5; font-weight: 800; }
 
         /* ---------- Order cards ---------- */
-        .dashRoot .scrollCards { padding: 4px 8px 18px 2px !important; gap: 16px !important; scrollbar-width: thin; scrollbar-color: #99f6e4 transparent; }
+        .dashRoot .scrollCards { padding: 4px 8px 18px 2px !important; gap: 16px !important; scrollbar-width: thin; scrollbar-color: #a7e0c4 transparent; }
         .orderSummary { position: relative; overflow: hidden; padding: 0 0 18px !important; border: 1.5px solid #e6edf2 !important; border-radius: 20px !important; background: #fff !important; box-shadow: 0 2px 12px rgba(15,23,42,.05); animation: dFadeUp .45s var(--ease) both; }
-        .orderSummary:hover { transform: translateY(-2px); border-color: var(--brand-line) !important; box-shadow: 0 12px 28px rgba(13,148,136,.14); }
-        .orderSummary.isSelected { border: 2px solid var(--brand) !important; box-shadow: 0 0 0 4px rgba(20,184,166,.12), 0 14px 30px rgba(13,148,136,.18); }
+        .orderSummary:hover { transform: translateY(-2px); border-color: var(--brand-line) !important; box-shadow: 0 12px 28px rgba(27,118,82,.14); }
+        .orderSummary.isSelected { border: 2px solid var(--brand) !important; box-shadow: 0 0 0 4px rgba(47,148,104,.12), 0 14px 30px rgba(27,118,82,.18); }
         .orderSummary.isLate { animation: dFadeUp .45s var(--ease) both, dLate 2.2s ease-in-out .5s infinite; }
         .stMark { position: absolute; top: 12px; left: 16px; width: 7px; height: 7px; border-radius: 2px; background: var(--st, #cbd5e1); }
         .ocHead { display: flex; align-items: center; gap: 14px; margin: 24px 14px 0; padding: 16px 18px; border-radius: 14px; background: linear-gradient(90deg, color-mix(in srgb, var(--st) 12%, #fff), #fff 85%); }
@@ -920,15 +920,15 @@ export default function Dashboard({ user, onLogout }) {
         .ocMeta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
         .ocId { margin-right: 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
         .orderTypeTag, .channelTag { display: inline-flex; align-items: center; padding: 3px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 0; margin: 0; }
-        .orderTypeTag.tDel { color: #0369a1; background: #e0f2fe; }
+        .orderTypeTag.tDel { color: #10593c; background: #d5f0e3; }
         .orderTypeTag.tTake { color: #6d28d9; background: #ede9fe; }
-        .orderTypeTag.tDine { color: #0f766e; background: #ccfbf1; }
-        .channelTag { color: #0f766e; background: #d1fae5; }
+        .orderTypeTag.tDine { color: #10593c; background: #d5f0e3; }
+        .channelTag { color: #10593c; background: #d1fae5; }
         .ocStatus { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 0 0 auto; }
         .agoPill { padding: 3px 11px; border-radius: 999px; background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; font-size: 12px; font-weight: 600; white-space: nowrap; }
         .dashRoot .orderStatus.isNew { animation: dPulse 1.8s infinite; }
         .orderSummaryItems { display: flex; flex-direction: column; gap: 6px; margin: 14px 18px 0; padding: 0; border: 0; }
-        .oiRow { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px; background: #f1faf8; border: 1px solid #d8f1ec; font-size: 14px; font-weight: 600; color: var(--ink); }
+        .oiRow { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px; background: #eef8f2; border: 1px solid #cfe9da; font-size: 14px; font-weight: 600; color: var(--ink); }
         .oiQty { display: inline-grid; place-items: center; min-width: 30px; height: 24px; padding: 0 7px; box-sizing: border-box; border-radius: 8px; background: var(--brand-d); color: #fff; font-size: 12px; font-weight: 700; }
         .oiName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .oiPrice { margin-left: auto; color: var(--muted); font-size: 13px; font-weight: 600; }
@@ -938,7 +938,7 @@ export default function Dashboard({ user, onLogout }) {
         .ocTotal strong { display: block; font-size: 24px; line-height: 1.2; font-weight: 800; color: var(--ink); }
         .cardAction { padding: 13px 22px; border: 0; border-radius: 12px; background: var(--brand-wash); color: var(--brand-d); font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
         .cardAction:hover { background: var(--brand-tint); }
-        .orderSummary.isSelected .cardAction { background: linear-gradient(135deg, #14b8a6, #0f766e); color: #fff; box-shadow: 0 8px 18px rgba(13,148,136,.3); }
+        .orderSummary.isSelected .cardAction { background: linear-gradient(135deg, #2f9468, #10593c); color: #fff; box-shadow: 0 8px 18px rgba(27,118,82,.3); }
         .cardDone { padding: 8px 14px; border-radius: 999px; background: #dcfce7; color: #15803d; font-size: 12px; font-weight: 700; }
 
         /* ---------- Empty states + skeleton ---------- */
@@ -950,20 +950,20 @@ export default function Dashboard({ user, onLogout }) {
         .detailPanelColumn { display: flex; flex-direction: column; overflow: hidden !important; padding: 0 6px 8px 4px; }
         .orderDetailCard { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; max-height: 100%; position: relative; overflow: hidden; padding: 0 !important; text-align: left; background: #fff; border: 0 !important; border-radius: 24px !important; box-shadow: 0 14px 34px rgba(15,23,42,.10) !important; animation: dSlideRight .4s var(--ease) both; }
         .orderDetailCard > * { flex-shrink: 0; }
-        .billHead { display: flex; align-items: center; gap: 16px; padding: 22px 26px; background: linear-gradient(120deg, #0f766e 0%, #134e4a 100%); color: #fff; }
+        .billHead { display: flex; align-items: center; gap: 16px; padding: 22px 26px; background: linear-gradient(120deg, #10593c 0%, #083d28 100%); color: #fff; }
         .billHead .avatar { width: 58px; height: 58px; font-size: 18px; background: var(--brand-d); box-shadow: 0 0 0 4px rgba(255,255,255,.9); }
         .bhWho { flex: 1 1 auto; min-width: 0; }
         .billHead h2 { margin: 0 !important; font-size: 21px !important; line-height: 1.25; font-weight: 800; color: #fff; }
         .billHead .sub { margin-top: 3px; font-size: 13px; font-weight: 500; color: rgba(255,255,255,.82); }
         .bhStatus { flex: 0 0 auto; padding: 5px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; }
-        .orderDetailCard > .billBody { display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px 8px; scrollbar-width: thin; scrollbar-color: #2dd4bf var(--brand-wash); }
+        .orderDetailCard > .billBody { display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px 8px; scrollbar-width: thin; scrollbar-color: #4fb586 var(--brand-wash); }
         .billBody::-webkit-scrollbar { width: 8px; }
-        .billBody::-webkit-scrollbar-thumb { background: #2dd4bf; border-radius: 8px; }
+        .billBody::-webkit-scrollbar-thumb { background: #4fb586; border-radius: 8px; }
         .billBody::-webkit-scrollbar-track { background: var(--brand-wash); }
         .infoGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; padding: 0; }
         .infoTile { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 14px 16px; border-radius: 16px; color: var(--ink); text-decoration: none; }
-        .infoTile.phone { background: #d3f9f0; }
-        .infoTile.addr { background: #dff0fd; }
+        .infoTile.phone { background: #d5f0e3; }
+        .infoTile.addr { background: #dbeee3; }
         a.infoTile:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(15,23,42,.08); }
         .infoTile i { font-style: normal; display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 12px; background: #fff; font-size: 17px; }
         .infoTile > div { min-width: 0; }
@@ -971,9 +971,9 @@ export default function Dashboard({ user, onLogout }) {
         .infoTile b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; }
         .customerRequest { display: flex; flex-direction: column; gap: 6px; margin: 0 !important; padding: 12px 16px !important; border: 1.5px solid var(--gold-l) !important; border-radius: 14px; background: #fffbeb; color: #92400e; font-size: 13px; font-weight: 600; }
         .customerRequest strong { color: #b45309; font-size: 12px; font-weight: 800; }
-        .noteAdd { display: block; width: 100%; padding: 15px; box-sizing: border-box; border: 1.5px dashed #5eead4; border-radius: 14px; background: #f2fdfb; color: var(--brand-d); font-size: 14px; font-weight: 700; text-align: center; cursor: pointer; }
+        .noteAdd { display: block; width: 100%; padding: 15px; box-sizing: border-box; border: 1.5px dashed #7fcfa6; border-radius: 14px; background: #f0faf4; color: var(--brand-d); font-size: 14px; font-weight: 700; text-align: center; cursor: pointer; }
         .noteAdd:hover { background: var(--brand-tint); }
-        .orderNotesEditor { display: flex; flex-direction: row !important; align-items: flex-end; gap: 10px !important; margin: 0 !important; padding: 12px !important; border: 1.5px dashed #5eead4; border-radius: 14px; background: #f2fdfb; }
+        .orderNotesEditor { display: flex; flex-direction: row !important; align-items: flex-end; gap: 10px !important; margin: 0 !important; padding: 12px !important; border: 1.5px dashed #7fcfa6; border-radius: 14px; background: #f0faf4; }
         .orderNotesEditor label { flex: 1; display: flex; flex-direction: column; gap: 4px !important; color: #1e293b; font-size: 12px !important; font-weight: 700; }
         .orderNotesEditor textarea { width: 100%; box-sizing: border-box; height: 38px; padding: 8px 12px !important; border: 1.5px solid #94a3b8; border-radius: 10px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; resize: none !important; outline: none; }
         .saveOrderNotesButton { align-self: flex-end !important; white-space: nowrap; padding: 10px 16px; border: 0; border-radius: 10px; background: #059669; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
@@ -987,8 +987,8 @@ export default function Dashboard({ user, onLogout }) {
         .prepTimeControl small { font-size: 15px; font-weight: 600; color: var(--ink); }
         .itemsHeading { padding: 2px 0 0; margin: 0 !important; font-size: 13px !important; color: var(--muted) !important; font-weight: 600; }
         .detailItems { display: flex; flex-direction: column; gap: 8px; padding: 0; margin-top: -4px; }
-        .detailItem { flex-shrink: 0; padding: 13px 16px !important; border: 0 !important; border-radius: 12px; background: #f1f9f8; box-shadow: none; color: var(--ink); font-size: 14px; font-weight: 600; animation: dFadeUp .4s var(--ease) both; }
-        .detailItem:hover { background: #e8f6f3; }
+        .detailItem { flex-shrink: 0; padding: 13px 16px !important; border: 0 !important; border-radius: 12px; background: #eef8f2; box-shadow: none; color: var(--ink); font-size: 14px; font-weight: 600; animation: dFadeUp .4s var(--ease) both; }
+        .detailItem:hover { background: #e0f1e8; }
         .detailItemLine { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
         .detailItemLine > span { display: flex; align-items: center; gap: 10px; }
         .detailItemLine strong { white-space: nowrap; font-weight: 700; color: var(--ink); }
@@ -1002,21 +1002,21 @@ export default function Dashboard({ user, onLogout }) {
         .orderTotals .totalLine strong:first-child { font-size: 14px; font-weight: 700; }
         .orderTotals .totalLine strong:last-child { color: #c2410c !important; font-size: clamp(26px, 4vh, 34px) !important; font-weight: 800 !important; line-height: 1.1; }
         .detailActionBar { display: flex; align-items: stretch; gap: 12px; position: static !important; margin: 0 !important; padding: 18px 24px 24px !important; border-top: 0 !important; background: transparent !important; }
-        .prepareButton { position: relative; flex: 1 1 auto; min-height: 54px !important; border: 0 !important; border-radius: 14px !important; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; background: linear-gradient(135deg, #14b8a6, #0f766e) !important; box-shadow: 0 10px 22px rgba(13,148,136,.3) !important; }
-        .prepareButton:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(13,148,136,.38) !important; }
+        .prepareButton { position: relative; flex: 1 1 auto; min-height: 54px !important; border: 0 !important; border-radius: 14px !important; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; background: linear-gradient(135deg, #2f9468, #10593c) !important; box-shadow: 0 10px 22px rgba(27,118,82,.3) !important; }
+        .prepareButton:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(27,118,82,.38) !important; }
         .printBtn { flex: 0 0 auto; min-width: 84px; padding: 0 22px; border: 1px solid #e3eaf0; border-radius: 14px; background: #fff; color: #1e293b; font-size: 15px; font-weight: 600; cursor: pointer; }
         .printBtn:hover { border-color: var(--brand); color: var(--brand-d); background: var(--brand-wash); }
         .completedMessage { flex: 1 1 auto; display: grid; place-items: center; padding: 12px; color: #059669; text-align: center; font-size: 14px; font-weight: 700; background: #ecfdf5; border: 1.5px solid #a7f3d0; border-radius: 14px; }
 
         /* ---------- Modals / popup / toast ---------- */
         .dashRoot .modalOverlay { animation: dFadeIn .25s ease both; padding: var(--sp-3); box-sizing: border-box; }
-        .dashRoot .popupCard, .dashRoot .profileCard { width: min(92vw, 460px) !important; max-height: 90dvh; overflow-y: auto; box-sizing: border-box; animation: dPop .45s var(--ease) both; box-shadow: 0 30px 70px rgba(0,0,0,.3), 0 0 40px rgba(13,148,136,.2) !important; }
+        .dashRoot .popupCard, .dashRoot .profileCard { width: min(92vw, 460px) !important; max-height: 90dvh; overflow-y: auto; box-sizing: border-box; animation: dPop .45s var(--ease) both; box-shadow: 0 30px 70px rgba(0,0,0,.3), 0 0 40px rgba(27,118,82,.2) !important; }
         .dashRoot .popupCard .bell { display: inline-block; font-size: 38px; margin-bottom: 8px; transform-origin: top center; animation: dRing 1.2s ease .3s 2; filter: drop-shadow(0 0 10px rgba(250,204,21,.8)); }
         .dashRoot .toast { animation: dToast .4s var(--ease) both; max-width: calc(100vw - 32px); }
         .dashRoot .profileRow:hover { background: var(--brand-wash) !important; transform: translateX(3px); }
-        .dashRoot .primaryModalBtn { position: relative; overflow: hidden; background: linear-gradient(135deg, var(--brand), var(--brand-l)) !important; box-shadow: 0 6px 16px rgba(13,148,136,.4); }
-        .dashRoot .primaryModalBtn:hover { box-shadow: 0 0 22px rgba(20,184,166,.8); transform: translateY(-2px); }
-        .dashRoot input:focus, .dashRoot textarea:focus { border-color: var(--brand) !important; box-shadow: 0 0 0 3px rgba(20,184,166,.25) !important; }
+        .dashRoot .primaryModalBtn { position: relative; overflow: hidden; background: linear-gradient(135deg, var(--brand), var(--brand-l)) !important; box-shadow: 0 6px 16px rgba(27,118,82,.4); }
+        .dashRoot .primaryModalBtn:hover { box-shadow: 0 0 22px rgba(47,148,104,.8); transform: translateY(-2px); }
+        .dashRoot input:focus, .dashRoot textarea:focus { border-color: var(--brand) !important; box-shadow: 0 0 0 3px rgba(47,148,104,.25) !important; }
         .dashRoot .navOverlay { display: none; }
 
         /* ---------- Overall size: scaled like browser zoom, skipped on phones ---------- */
@@ -1322,7 +1322,7 @@ export default function Dashboard({ user, onLogout }) {
                     return (
                       <div className="orderDetailCard" key={selectedOrder.orderId} id="printable-thermal-receipt">
                         <div className="billHead">
-                          <span className="avatar" style={{ '--av': '#0f766e' }}>{getInitials(selectedOrder.customer)}</span>
+                          <span className="avatar" style={{ '--av': '#10593c' }}>{getInitials(selectedOrder.customer)}</span>
                           <div className="bhWho">
                             <h2>{selectedOrder.customer}</h2>
                             <div className="sub">{selectedOrder.id} · {translateDbValue(selectedOrder.type)} · {translateDbValue(selectedOrder.channel)}</div>
@@ -1572,11 +1572,11 @@ const styles = {
   brandBox: { display: 'none', alignItems: 'center', gap: '12px', padding: '22px 20px', borderBottom: '1px solid #e2e8f0' },
   logoIcon: { fontSize: '26px' },
   brandName: { fontSize: '19px', fontWeight: '900', letterSpacing: '0.02em' },
-  brandSub: { fontSize: '11px', color: '#0d9488', fontWeight: '800', letterSpacing: '0.05em' },
+  brandSub: { fontSize: '11px', color: '#1b7652', fontWeight: '800', letterSpacing: '0.05em' },
   navLinks: { listStyle: 'none', padding: '10px 0', margin: 0, flex: 1, overflowY: 'auto' },
   navItem: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#64748b', cursor: 'pointer', display: 'flex', justifyContent: 'center', textAlign: 'center', fontWeight: '700', transition: 'all 0.2s', borderRadius: '12px' },
-  navItemHover: { backgroundColor: '#f0fdfa', color: '#0f766e' },
-  navItemActive: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#0f766e', backgroundColor: '#ccfbf1', cursor: 'pointer', display: 'flex', justifyContent: 'center', fontWeight: '900', textAlign: 'center', borderRadius: '12px' },
+  navItemHover: { backgroundColor: '#eefaf3', color: '#10593c' },
+  navItemActive: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#10593c', backgroundColor: '#d5f0e3', cursor: 'pointer', display: 'flex', justifyContent: 'center', fontWeight: '900', textAlign: 'center', borderRadius: '12px' },
   badgeCount: { backgroundColor: '#fbbf24', color: '#422006', fontSize: '12px', padding: '2px 9px', borderRadius: '12px', fontWeight: '900' },
   mainContent: { flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', minWidth: 0, backgroundColor: '#eef3f8' },
   header: { height: '72px', backgroundColor: '#fff', borderBottom: '1px solid #e8eef3', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 28px', flexShrink: 0, position: 'relative', zIndex: 20 },
