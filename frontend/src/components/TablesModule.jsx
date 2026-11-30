@@ -35,7 +35,8 @@ function getTableStorageKeys(email, tableId) {
     cartKey: `table_cart_${scope}_${tableId}`,
     lastSentKey: `table_last_sent_${scope}_${tableId}`,
     afterKotKey: `table_after_kot_${scope}_${tableId}`,
-    afterKotHistoryKey: `table_after_kot_history_${scope}_${tableId}`
+    afterKotHistoryKey: `table_after_kot_history_${scope}_${tableId}`,
+    clearedOrderIdsKey: `table_cleared_orders_${scope}_${tableId}`
   };
 }
 
@@ -252,14 +253,31 @@ export default function TablesModule() {
     areasRef.current = areasAndTables;
   }, [areasAndTables]);
 
+  const manualStatusOverridesRef = useRef({});
+
   const showMsg = useCallback((text, type) => {
     setMessage({ text, type });
     window.setTimeout(() => setMessage({ text: '', type: '' }), 4000);
   }, []);
 
-  const clearTableOrderStorage = useCallback((tableId) => {
+  const markTableOrdersCleared = useCallback((tableId, matchingOrders = []) => {
     const email = getLoggedInEmail();
     const keys = getTableStorageKeys(email, tableId);
+    const activeOrderId =
+      localStorage.getItem(keys.orderIdKey) ||
+      localStorage.getItem(`table_order_id_${tableId}`);
+
+    const existingCleared = safeParseJson(localStorage.getItem(keys.clearedOrderIdsKey), []);
+    const clearedSet = new Set(Array.isArray(existingCleared) ? existingCleared.map(String) : []);
+
+    if (activeOrderId) clearedSet.add(String(activeOrderId));
+    matchingOrders.forEach(ord => {
+      const oid = ord?.id ?? ord?.orderId;
+      if (oid !== undefined && oid !== null) clearedSet.add(String(oid));
+    });
+
+    localStorage.setItem(keys.clearedOrderIdsKey, JSON.stringify([...clearedSet]));
+
     localStorage.removeItem(keys.orderIdKey);
     localStorage.removeItem(keys.cartKey);
     localStorage.removeItem(keys.lastSentKey);
@@ -271,13 +289,24 @@ export default function TablesModule() {
     localStorage.removeItem(`table_last_sent_${tableId}`);
     localStorage.removeItem(`table_after_kot_${tableId}`);
     localStorage.removeItem(`table_after_kot_history_${tableId}`);
+
+    manualStatusOverridesRef.current[tableId] = { status: '', timestamp: Date.now() };
+    localStorage.setItem('table_cleared_event', String(Date.now()));
   }, []);
 
   const resolveTableIdFromEvent = useCallback((detail) => {
     if (!detail) return '';
-    if (detail.tableId) return String(detail.tableId);
+    if (detail.tableId) {
+      const directId = String(detail.tableId);
+      const areasList = areasRef.current?.areas || [];
+      for (const area of areasList) {
+        for (const tbl of area.tables || []) {
+          if (String(tbl.id) === directId) return String(tbl.id);
+        }
+      }
+    }
     const targetName = String(detail.tableName || '').trim().toLowerCase();
-    if (!targetName) return '';
+    if (!targetName) return detail.tableId ? String(detail.tableId) : '';
     const areasList = areasRef.current?.areas || [];
     for (const area of areasList) {
       for (const tbl of area.tables || []) {
@@ -286,7 +315,7 @@ export default function TablesModule() {
         }
       }
     }
-    return '';
+    return detail.tableId ? String(detail.tableId) : '';
   }, []);
 
   const fetchKitchenStatuses = useCallback(async (email, currentAreasState) => {
@@ -309,29 +338,45 @@ export default function TablesModule() {
 
       const nextStatusMap = {};
       const areasList = (currentAreasState || areasRef.current)?.areas || [];
+      const now = Date.now();
 
       areasList.forEach(area => {
         (area.tables || []).forEach(tbl => {
-          const matchingOrders = orders.filter(ord => matchTableFromOrder(ord, tbl.name, tbl.id));
+          const keys = getTableStorageKeys(targetEmail, tbl.id);
+          const clearedList = safeParseJson(localStorage.getItem(keys.clearedOrderIdsKey), []);
+          const clearedSet = new Set(Array.isArray(clearedList) ? clearedList.map(String) : []);
+
+          const matchingOrders = orders.filter(ord => {
+            if (!matchTableFromOrder(ord, tbl.name, tbl.id)) return false;
+            const oid = ord?.id ?? ord?.orderId;
+            if (oid !== undefined && oid !== null && clearedSet.has(String(oid))) {
+              return false;
+            }
+            return true;
+          });
+
+          const override = manualStatusOverridesRef.current[tbl.id];
+          if (override && now - override.timestamp < 8000) {
+            if (override.status) {
+              nextStatusMap[tbl.id] = override.status;
+            }
+            return;
+          }
+
           if (matchingOrders.length > 0) {
-            const activeMatch = matchingOrders.find(ord => {
-              const st = ord.kitchenStatus || ord.kotStatus || ord.status || ord.orderStatus || '';
-              return !isOrderCompletedStatus(st);
-            });
-            const chosenOrder = activeMatch || matchingOrders[matchingOrders.length - 1];
+            const latestOrder = matchingOrders[matchingOrders.length - 1];
             const rawSt =
-              chosenOrder.kitchenStatus ||
-              chosenOrder.kotStatus ||
-              chosenOrder.status ||
-              chosenOrder.orderStatus ||
+              latestOrder.kitchenStatus ||
+              latestOrder.kotStatus ||
+              latestOrder.status ||
+              latestOrder.orderStatus ||
               '';
             const normalized = normalizeKitchenStatus(rawSt);
             if (normalized) {
               nextStatusMap[tbl.id] = normalized;
             }
 
-            const keys = getTableStorageKeys(targetEmail, tbl.id);
-            const backendOrderId = chosenOrder.orderId || chosenOrder.id;
+            const backendOrderId = latestOrder.orderId || latestOrder.id;
             if (backendOrderId && !isOrderCompletedStatus(rawSt) && !localStorage.getItem(keys.orderIdKey)) {
               localStorage.setItem(keys.orderIdKey, String(backendOrderId));
             }
@@ -471,18 +516,26 @@ export default function TablesModule() {
     const handleSettingsUpdate = () => {
       loadAllData(userEmail, false);
     };
+
     const handleKitchenStatusEvent = (event) => {
       const detail = event?.detail;
       const mappedTableId = resolveTableIdFromEvent(detail);
       if (mappedTableId && detail?.status) {
-        setKitchenOrderStatuses(prev => ({
-          ...prev,
-          [mappedTableId]: normalizeKitchenStatus(detail.status)
-        }));
+        const nextSt = detail.status === 'Cleared' ? '' : normalizeKitchenStatus(detail.status);
+        manualStatusOverridesRef.current[mappedTableId] = {
+          status: nextSt,
+          timestamp: Date.now()
+        };
+        setKitchenOrderStatuses(prev => {
+          const copy = { ...prev };
+          if (nextSt) {
+            copy[mappedTableId] = nextSt;
+          } else {
+            delete copy[mappedTableId];
+          }
+          return copy;
+        });
       }
-      window.setTimeout(() => {
-        fetchKitchenStatuses(userEmail, areasRef.current);
-      }, 300);
     };
 
     const pollInterval = window.setInterval(() => {
@@ -883,6 +936,11 @@ export default function TablesModule() {
         localStorage.setItem(`table_cart_${activeOrderTable.id}`, JSON.stringify(updatedSentSnapshot));
         localStorage.setItem(`table_after_kot_history_${activeOrderTable.id}`, JSON.stringify(updatedCumulativeHistory));
         localStorage.setItem(`table_after_kot_${activeOrderTable.id}`, JSON.stringify(updatedCumulativeHistory));
+
+        manualStatusOverridesRef.current[activeOrderTable.id] = {
+          status: 'New',
+          timestamp: Date.now()
+        };
 
         setKitchenOrderStatuses(prev => ({
           ...prev,
@@ -1319,7 +1377,7 @@ export default function TablesModule() {
                           .replace('{total}', totalAmount)
                       );
                     }
-                    clearTableOrderStorage(activeOrderTable.id);
+                    markTableOrdersCleared(activeOrderTable.id);
                     handleSendKOT(`Cash: ₹${c} | Online: ₹${o}`);
                     setShowSplitModal(false);
                   }}
@@ -1448,7 +1506,7 @@ export default function TablesModule() {
             <div className="tb-action-col">
               <button
                 onClick={() => {
-                  clearTableOrderStorage(selectedTable.id);
+                  markTableOrdersCleared(selectedTable.id);
                   setKitchenOrderStatuses(prev => {
                     const copy = { ...prev };
                     delete copy[selectedTable.id];

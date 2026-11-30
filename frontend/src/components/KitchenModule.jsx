@@ -1,5 +1,5 @@
 // FILE: src/components/KitchenModule.jsx
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -34,6 +34,16 @@ function getAuthHeaders() {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {})
   };
+}
+
+function getOrderKey(order, fallbackIdx = 0) {
+  return String(order?.id ?? order?.orderId ?? order?.displayId ?? `order-${fallbackIdx}`);
+}
+
+function getBackendOrderId(order) {
+  const raw = order?.id ?? order?.orderId;
+  if (raw === undefined || raw === null || raw === '') return '';
+  return String(raw);
 }
 
 function normalizeWorkflowStatus(rawStatus) {
@@ -172,6 +182,10 @@ export default function KitchenModule() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Track recent manual updates so background polls don't overwrite them before backend settles
+  const recentUpdatesRef = useRef({});
+  const deletedKeysRef = useRef(new Set());
+
   const fetchKitchenOrders = useCallback(() => {
     const userEmail = getLoggedInEmail();
 
@@ -190,12 +204,29 @@ export default function KitchenModule() {
             : Array.isArray(data?.content)
               ? data.content
               : [];
-        setOrders(list);
+
+        const now = Date.now();
+        const filteredAndMerged = list
+          .filter((ord, idx) => !deletedKeysRef.current.has(getOrderKey(ord, idx)))
+          .map((ord, idx) => {
+            const key = getOrderKey(ord, idx);
+            const recent = recentUpdatesRef.current[key];
+            if (recent && now - recent.timestamp < 8000) {
+              return {
+                ...ord,
+                status: recent.status,
+                kitchenStatus: recent.status,
+                kotStatus: recent.status
+              };
+            }
+            return ord;
+          });
+
+        setOrders(filteredAndMerged);
         setLoading(false);
       })
       .catch(err => {
         console.warn('Backend fetch failed:', err);
-        setOrders([]);
         setLoading(false);
       });
   }, []);
@@ -203,27 +234,35 @@ export default function KitchenModule() {
   useEffect(() => {
     fetchKitchenOrders();
     const interval = window.setInterval(fetchKitchenOrders, 10000);
-    const handleExternalUpdate = () => fetchKitchenOrders();
 
-    window.addEventListener('kitchenOrderUpdated', handleExternalUpdate);
-    window.addEventListener('storage', handleExternalUpdate);
+    const handleStorageUpdate = (event) => {
+      if (event?.key === 'table_cleared_event') {
+        fetchKitchenOrders();
+      }
+    };
+
+    window.addEventListener('storage', handleStorageUpdate);
 
     return () => {
       window.clearInterval(interval);
-      window.removeEventListener('kitchenOrderUpdated', handleExternalUpdate);
-      window.removeEventListener('storage', handleExternalUpdate);
+      window.removeEventListener('storage', handleStorageUpdate);
     };
   }, [fetchKitchenOrders]);
 
-  const handleUpdateStatus = (order, newStatus) => {
-    const orderId = order?.id || order?.orderId || order?.displayId;
+  const handleUpdateStatus = (order, newStatus, idx = 0) => {
+    const key = getOrderKey(order, idx);
+    const backendId = getBackendOrderId(order);
     const normalizedStatus = normalizeWorkflowStatus(newStatus);
     const tableName = extractTableNameFromOrder(order);
 
+    recentUpdatesRef.current[key] = {
+      status: normalizedStatus,
+      timestamp: Date.now()
+    };
+
     setOrders(prev =>
-      prev.map(o => {
-        const oid = o.id || o.orderId || o.displayId;
-        if (oid === orderId || o.displayId === orderId) {
+      prev.map((o, oIdx) => {
+        if (getOrderKey(o, oIdx) === key) {
           return {
             ...o,
             status: normalizedStatus,
@@ -238,7 +277,7 @@ export default function KitchenModule() {
     window.dispatchEvent(
       new CustomEvent('kitchenOrderUpdated', {
         detail: {
-          orderId,
+          orderId: backendId || key,
           tableId: order?.tableId || '',
           tableName: order?.tableName || tableName || '',
           status: normalizedStatus
@@ -246,8 +285,8 @@ export default function KitchenModule() {
       })
     );
 
-    if (orderId) {
-      fetch(`${API_BASE_URL}/api/v1/orders/${encodeURIComponent(orderId)}`, {
+    if (backendId) {
+      fetch(`${API_BASE_URL}/api/v1/orders/${encodeURIComponent(backendId)}`, {
         method: 'PUT',
         headers: getAuthHeaders(),
         body: JSON.stringify({
@@ -255,34 +294,51 @@ export default function KitchenModule() {
           kitchenStatus: normalizedStatus,
           kotStatus: normalizedStatus
         })
-      }).catch(() => {});
+      })
+        .then(res => (res.ok ? res.json() : null))
+        .then(updated => {
+          if (updated) {
+            setOrders(prev =>
+              prev.map((o, oIdx) =>
+                getOrderKey(o, oIdx) === key
+                  ? {
+                      ...o,
+                      ...updated,
+                      status: normalizedStatus,
+                      kitchenStatus: normalizedStatus,
+                      kotStatus: normalizedStatus
+                    }
+                  : o
+              )
+            );
+          }
+        })
+        .catch(() => {});
     }
   };
 
-  const handleDeleteOrder = (order) => {
-    const orderId = order?.id || order?.orderId || order?.displayId;
+  const handleDeleteOrder = (order, idx = 0) => {
+    const key = getOrderKey(order, idx);
+    const backendId = getBackendOrderId(order);
     const tableName = extractTableNameFromOrder(order);
 
-    setOrders(prev =>
-      prev.filter(o => {
-        const oid = o.id || o.orderId || o.displayId;
-        return oid !== orderId && o.displayId !== orderId;
-      })
-    );
+    deletedKeysRef.current.add(key);
+
+    setOrders(prev => prev.filter((o, oIdx) => getOrderKey(o, oIdx) !== key));
 
     window.dispatchEvent(
       new CustomEvent('kitchenOrderUpdated', {
         detail: {
-          orderId,
+          orderId: backendId || key,
           tableId: order?.tableId || '',
           tableName: order?.tableName || tableName || '',
-          status: 'Completed'
+          status: 'Cleared'
         }
       })
     );
 
-    if (orderId) {
-      fetch(`${API_BASE_URL}/api/v1/orders/${encodeURIComponent(orderId)}`, {
+    if (backendId) {
+      fetch(`${API_BASE_URL}/api/v1/orders/${encodeURIComponent(backendId)}`, {
         method: 'DELETE',
         headers: getAuthHeaders()
       }).catch(() => {});
@@ -452,7 +508,7 @@ export default function KitchenModule() {
           </h2>
           <span className="kds-subtitle">{t('kdsSubtitle')}</span>
         </div>
-        <button onClick={fetchKitchenOrders} className="kds-refresh">
+        <button type="button" onClick={fetchKitchenOrders} className="kds-refresh">
           <span className="kds-refresh-icon">🔄</span> {t('kdsRefresh')}
         </button>
       </div>
@@ -467,7 +523,7 @@ export default function KitchenModule() {
       ) : (
         <div className="kds-grid">
           {activeOrders.map((o, idx) => {
-            const orderId = o.id || o.orderId || o.displayId;
+            const key = getOrderKey(o, idx);
             const displayId = o.displayId || o.display_id || `#ORD-${idx + 1}`;
             const customerName = o.customer || o.customerName || o.customer_name || t('kdsWalkInGuest');
             const orderType = o.type || o.orderType || o.order_type || 'Dine-In';
@@ -485,7 +541,7 @@ export default function KitchenModule() {
 
             return (
               <div
-                key={orderId || idx}
+                key={key}
                 className={`kds-card ${workflowStatus === 'Preparing' ? 'is-ready' : 'is-cooking'}`}
               >
                 <div className="kds-card-header">
@@ -495,6 +551,7 @@ export default function KitchenModule() {
                   </div>
                   <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                     <button
+                      type="button"
                       onClick={() => handlePrintKOT(o)}
                       className="kds-print-pill"
                       title={t('kdsPrintKot')}
@@ -562,7 +619,7 @@ export default function KitchenModule() {
                         <button
                           key={stage}
                           type="button"
-                          onClick={() => handleUpdateStatus(o, stage)}
+                          onClick={() => handleUpdateStatus(o, stage, idx)}
                           className={`kds-stage-btn ${workflowStatus === stage ? 'is-active' : ''}`}
                         >
                           {translateDbValue(stage) || stage}
@@ -575,7 +632,7 @@ export default function KitchenModule() {
                     {workflowStatus === 'New' && (
                       <button
                         type="button"
-                        onClick={() => handleUpdateStatus(o, 'Preparing')}
+                        onClick={() => handleUpdateStatus(o, 'Preparing', idx)}
                         className="kds-btn kds-btn-ready"
                       >
                         🍳 Start Preparing
@@ -585,7 +642,7 @@ export default function KitchenModule() {
                     {workflowStatus === 'Preparing' && (
                       <button
                         type="button"
-                        onClick={() => handleUpdateStatus(o, 'Completed')}
+                        onClick={() => handleUpdateStatus(o, 'Completed', idx)}
                         className="kds-btn kds-btn-complete"
                       >
                         🚀 {t('kdsComplete')}
@@ -594,7 +651,7 @@ export default function KitchenModule() {
 
                     <button
                       type="button"
-                      onClick={() => handleDeleteOrder(o)}
+                      onClick={() => handleDeleteOrder(o, idx)}
                       className="kds-btn-clear"
                       title={t('kdsClearTitle')}
                     >
