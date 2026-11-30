@@ -28,6 +28,16 @@ function getAuthHeaders() {
   };
 }
 
+function getTableStorageKeys(email, tableId) {
+  const scope = (email || 'default').toLowerCase();
+  return {
+    orderIdKey: `table_order_id_${scope}_${tableId}`,
+    cartKey: `table_cart_${scope}_${tableId}`,
+    lastSentKey: `table_last_sent_${scope}_${tableId}`,
+    afterKotKey: `table_after_kot_${scope}_${tableId}`
+  };
+}
+
 function normalizeKitchenStatus(rawStatus) {
   if (!rawStatus) return '';
   const cleaned = String(rawStatus).trim();
@@ -74,6 +84,16 @@ function matchTableFromOrder(order, tableName, tableId) {
     const regex = new RegExp(`(?:^|\\b|table\\s*)${targetName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\b|\\s*\\(|$)`, 'i');
     return regex.test(val);
   });
+}
+
+function safeParseJson(raw, fallback) {
+  if (!raw) return fallback;
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
 }
 
 export default function TablesModule() {
@@ -173,6 +193,21 @@ export default function TablesModule() {
     window.setTimeout(() => setMessage({ text: '', type: '' }), 4000);
   }, []);
 
+  const clearTableOrderStorage = useCallback((tableId) => {
+    const email = getLoggedInEmail();
+    const keys = getTableStorageKeys(email, tableId);
+    localStorage.removeItem(keys.orderIdKey);
+    localStorage.removeItem(keys.cartKey);
+    localStorage.removeItem(keys.lastSentKey);
+    localStorage.removeItem(keys.afterKotKey);
+
+    // Also clean legacy unscoped keys if present
+    localStorage.removeItem(`table_order_id_${tableId}`);
+    localStorage.removeItem(`table_cart_${tableId}`);
+    localStorage.removeItem(`table_last_sent_${tableId}`);
+    localStorage.removeItem(`table_after_kot_${tableId}`);
+  }, []);
+
   const fetchKitchenStatuses = useCallback(async (email, currentAreasState) => {
     const targetEmail = email || getLoggedInEmail();
     if (!targetEmail) return;
@@ -209,6 +244,12 @@ export default function TablesModule() {
             if (normalized) {
               nextStatusMap[tbl.id] = normalized;
             }
+
+            const keys = getTableStorageKeys(targetEmail, tbl.id);
+            const backendOrderId = latestOrder.orderId || latestOrder.id;
+            if (backendOrderId && !localStorage.getItem(keys.orderIdKey)) {
+              localStorage.setItem(keys.orderIdKey, String(backendOrderId));
+            }
           }
         });
       });
@@ -242,17 +283,11 @@ export default function TablesModule() {
       setRestaurantId(data.restaurantId);
 
       if (data.receiptConfig) {
-        let parsedCfg = data.receiptConfig;
-        if (typeof parsedCfg === 'string') {
-          try { parsedCfg = JSON.parse(parsedCfg); } catch { parsedCfg = {}; }
-        }
+        const parsedCfg = safeParseJson(data.receiptConfig, {});
         setReceiptConfig(prev => ({ ...prev, ...parsedCfg }));
       }
 
-      let parsedAreas = data.areasAndTables;
-      if (typeof parsedAreas === 'string') {
-        try { parsedAreas = JSON.parse(parsedAreas); } catch {}
-      }
+      const parsedAreas = safeParseJson(data.areasAndTables, null);
 
       if (parsedAreas && parsedAreas.areas) {
         parsedAreas.areas = parsedAreas.areas.map(area => ({
@@ -382,7 +417,7 @@ export default function TablesModule() {
   const computeAfterKotDiff = (currentCart, sentItems) => {
     const diffs = [];
     currentCart.forEach(current => {
-      const previous = sentItems.find(p => p.id === current.id);
+      const previous = sentItems.find(p => String(p.id) === String(current.id) || p.name === current.name);
       if (!previous) {
         diffs.push({ ...current, isNewItem: true });
       } else if (current.qty > previous.qty) {
@@ -393,9 +428,17 @@ export default function TablesModule() {
   };
 
   const syncCartState = (tableId, nextCart, nextSentSnapshot = sentSnapshotItems) => {
+    const email = getLoggedInEmail();
+    const keys = getTableStorageKeys(email, tableId);
+    const diffs = computeAfterKotDiff(nextCart, nextSentSnapshot);
+
     setCartItems(nextCart);
+    setAddedAfterKotItems(diffs);
+
+    localStorage.setItem(keys.cartKey, JSON.stringify(nextCart));
+    localStorage.setItem(keys.afterKotKey, JSON.stringify(diffs));
     localStorage.setItem(`table_cart_${tableId}`, JSON.stringify(nextCart));
-    setAddedAfterKotItems(computeAfterKotDiff(nextCart, nextSentSnapshot));
+    localStorage.setItem(`table_after_kot_${tableId}`, JSON.stringify(diffs));
   };
 
   const syncToDatabase = async (updatedAreasAndTables) => {
@@ -459,24 +502,33 @@ export default function TablesModule() {
       });
 
       if (foundTable) {
+        const email = getLoggedInEmail();
+        const keys = getTableStorageKeys(email, foundTable.id);
+
         setActiveOrderTable(foundTable);
         setMenuSearchQuery('');
 
-        let parsedCart = [];
-        const savedCart = localStorage.getItem(`table_cart_${foundTable.id}`);
-        if (savedCart) {
-          try { parsedCart = JSON.parse(savedCart) || []; } catch { parsedCart = []; }
-        }
+        const savedCart = safeParseJson(
+          localStorage.getItem(keys.cartKey) || localStorage.getItem(`table_cart_${foundTable.id}`),
+          []
+        );
+        const savedSent = safeParseJson(
+          localStorage.getItem(keys.lastSentKey) || localStorage.getItem(`table_last_sent_${foundTable.id}`),
+          []
+        );
+        const savedAfterKot = safeParseJson(
+          localStorage.getItem(keys.afterKotKey) || localStorage.getItem(`table_after_kot_${foundTable.id}`),
+          null
+        );
 
-        let parsedSent = [];
-        const savedSent = localStorage.getItem(`table_last_sent_${foundTable.id}`);
-        if (savedSent) {
-          try { parsedSent = JSON.parse(savedSent) || []; } catch { parsedSent = []; }
-        }
+        const safeCart = Array.isArray(savedCart) ? savedCart : [];
+        const safeSent = Array.isArray(savedSent) ? savedSent : [];
+        const computedDiff = computeAfterKotDiff(safeCart, safeSent);
+        const persistedDiff = Array.isArray(savedAfterKot) && savedAfterKot.length > 0 ? savedAfterKot : computedDiff;
 
-        setCartItems(parsedCart);
-        setSentSnapshotItems(parsedSent);
-        setAddedAfterKotItems(computeAfterKotDiff(parsedCart, parsedSent));
+        setCartItems(safeCart);
+        setSentSnapshotItems(safeSent);
+        setAddedAfterKotItems(persistedDiff);
         setOrderNote('');
       }
     }
@@ -612,15 +664,15 @@ export default function TablesModule() {
 
   const handleSendKOT = (paymentMode = 'Cash/Online') => {
     const userEmail = getLoggedInEmail();
-    const activeOrderId = localStorage.getItem(`table_order_id_${activeOrderTable.id}`);
-    const lastSentCartKey = `table_last_sent_${activeOrderTable.id}`;
+    const keys = getTableStorageKeys(userEmail, activeOrderTable.id);
+    const activeOrderId =
+      localStorage.getItem(keys.orderIdKey) ||
+      localStorage.getItem(`table_order_id_${activeOrderTable.id}`);
 
-    let lastSentItems = [];
-    try {
-      lastSentItems = JSON.parse(localStorage.getItem(lastSentCartKey) || '[]');
-    } catch {
-      lastSentItems = [];
-    }
+    const lastSentItems = safeParseJson(
+      localStorage.getItem(keys.lastSentKey) || localStorage.getItem(`table_last_sent_${activeOrderTable.id}`),
+      []
+    );
 
     const itemsToSend = activeOrderId && lastSentItems.length > 0
       ? computeAfterKotDiff(cartItems, lastSentItems)
@@ -636,6 +688,16 @@ export default function TablesModule() {
     const totalAmount = Math.round(subtotal + totalTax);
     const isAppend = Boolean(activeOrderId && lastSentItems.length > 0);
 
+    const formattedItems = itemsToSend.map(i => ({
+      itemName: i.name,
+      quantity: i.qty,
+      unitPrice: i.price,
+      itemDescription: orderNote || '',
+      taxGroup: i.taxGroup,
+      addedAfterKot: isAppend,
+      isNewItem: Boolean(i.isNewItem)
+    }));
+
     const orderPayload = {
       displayId: `Table ${activeOrderTable.name}`,
       tableName: activeOrderTable.name,
@@ -644,15 +706,11 @@ export default function TablesModule() {
       channel: 'COUNTER',
       orderType: 'Dine-In',
       status: isAppend ? 'Running Addition' : 'New',
+      hasAddedItems: isAppend,
       subtotal: subtotal,
       totalAmount: totalAmount,
-      items: itemsToSend.map(i => ({
-        itemName: i.name,
-        quantity: i.qty,
-        unitPrice: i.price,
-        itemDescription: orderNote || '',
-        taxGroup: i.taxGroup
-      }))
+      items: formattedItems,
+      newlyAddedItems: isAppend ? formattedItems : []
     };
 
     const endpoint = activeOrderId
@@ -674,14 +732,32 @@ export default function TablesModule() {
         const orderId = data.orderId || data.id || activeOrderId || `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
         const updatedSentSnapshot = cartItems.map(item => ({ ...item }));
 
-        localStorage.setItem(`table_order_id_${activeOrderTable.id}`, orderId);
-        localStorage.setItem(lastSentCartKey, JSON.stringify(updatedSentSnapshot));
+        localStorage.setItem(keys.orderIdKey, String(orderId));
+        localStorage.setItem(keys.lastSentKey, JSON.stringify(updatedSentSnapshot));
+        localStorage.setItem(keys.cartKey, JSON.stringify(updatedSentSnapshot));
+        localStorage.setItem(keys.afterKotKey, JSON.stringify([]));
+
+        localStorage.setItem(`table_order_id_${activeOrderTable.id}`, String(orderId));
+        localStorage.setItem(`table_last_sent_${activeOrderTable.id}`, JSON.stringify(updatedSentSnapshot));
         localStorage.setItem(`table_cart_${activeOrderTable.id}`, JSON.stringify(updatedSentSnapshot));
+        localStorage.setItem(`table_after_kot_${activeOrderTable.id}`, JSON.stringify([]));
 
         setKitchenOrderStatuses(prev => ({
           ...prev,
           [activeOrderTable.id]: 'New'
         }));
+
+        window.dispatchEvent(
+          new CustomEvent('kitchenOrderUpdated', {
+            detail: {
+              tableId: activeOrderTable.id,
+              tableName: activeOrderTable.name,
+              orderId,
+              status: 'New',
+              newlyAddedItems: isAppend ? itemsToSend : []
+            }
+          })
+        );
 
         const receiptData = {
           orderId: orderId,
@@ -715,7 +791,10 @@ export default function TablesModule() {
 
   const handleSaveActiveCart = () => {
     if (activeOrderTable) {
-      localStorage.setItem(`table_cart_${activeOrderTable.id}`, JSON.stringify(cartItems));
+      const email = getLoggedInEmail();
+      const keys = getTableStorageKeys(email, activeOrderTable.id);
+      localStorage.setItem(keys.cartKey, JSON.stringify(cartItems));
+      localStorage.setItem(keys.afterKotKey, JSON.stringify(addedAfterKotItems));
       showMsg(t('tbCartSavedToast'), 'success');
     }
   };
@@ -957,7 +1036,7 @@ export default function TablesModule() {
                 cartItems.map((item, idx) => {
                   const itemTotal = item.price * item.qty;
                   const itemTax = (itemTotal * item.taxRate) / 100;
-                  const sentItem = sentSnapshotItems.find(s => s.id === item.id);
+                  const sentItem = sentSnapshotItems.find(s => String(s.id) === String(item.id) || s.name === item.name);
                   const sentQty = sentItem ? sentItem.qty : 0;
                   const extraAfterKot = Math.max(0, item.qty - sentQty);
 
@@ -1112,9 +1191,7 @@ export default function TablesModule() {
                           .replace('{total}', totalAmount)
                       );
                     }
-                    localStorage.removeItem(`table_order_id_${activeOrderTable.id}`);
-                    localStorage.removeItem(`table_cart_${activeOrderTable.id}`);
-                    localStorage.removeItem(`table_last_sent_${activeOrderTable.id}`);
+                    clearTableOrderStorage(activeOrderTable.id);
                     handleSendKOT(`Cash: ₹${c} | Online: ₹${o}`);
                     setShowSplitModal(false);
                   }}
@@ -1243,9 +1320,7 @@ export default function TablesModule() {
             <div className="tb-action-col">
               <button
                 onClick={() => {
-                  localStorage.removeItem(`table_order_id_${selectedTable.id}`);
-                  localStorage.removeItem(`table_cart_${selectedTable.id}`);
-                  localStorage.removeItem(`table_last_sent_${selectedTable.id}`);
+                  clearTableOrderStorage(selectedTable.id);
                   setKitchenOrderStatuses(prev => {
                     const copy = { ...prev };
                     delete copy[selectedTable.id];
