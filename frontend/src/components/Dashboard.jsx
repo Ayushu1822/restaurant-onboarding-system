@@ -710,19 +710,19 @@ export default function Dashboard({ user, onLogout }) {
         /* ================= LIGHT THEME + PURPLE =================
            Brand colours live here. Change these 6 values to re-theme. */
         .dashRoot {
-          --brand: #6d4fd8;
-          --brand-d: #5b3fc4;
-          --brand-l: #8b6cf0;
-          --brand-tint: #ede9fe;
-          --brand-wash: #f5f3ff;
-          --brand-line: #ddd6fe;
+          --brand: #0d9488;
+          --brand-d: #0f766e;
+          --brand-l: #14b8a6;
+          --brand-tint: #ccfbf1;
+          --brand-wash: #f0fdfa;
+          --brand-line: #99f6e4;
           --gold: #d97706; --gold-l: #fbbf24; --ink: #0f172a;
-          --line: #e8e6f3; --muted: #64748b; --icon: #6b6a85;
+          --line: #e2e8f0; --muted: #64748b; --icon: #64748b;
+          --ui-scale: .9; /* change to .85 / .95 to resize the whole dashboard */
           --sp-1: 8px; --sp-2: 12px; --sp-3: 16px; --sp-4: 24px;
           --ease: cubic-bezier(.22, .8, .3, 1);
           --shadow-sm: 0 1px 3px rgba(15,23,42,.06);
           --shadow-md: 0 8px 22px rgba(15,23,42,.10);
-          height: 100vh; height: 100dvh !important;
           -webkit-tap-highlight-color: transparent;
         }
 
@@ -744,7 +744,7 @@ export default function Dashboard({ user, onLogout }) {
         @keyframes dBump     { 0% { transform: scale(1); } 40% { transform: scale(1.3); } 100% { transform: scale(1); } }
         @keyframes dBadge    { 0%, 100% { box-shadow: 0 0 0 0 rgba(251,191,36,.7); } 50% { box-shadow: 0 0 12px 3px rgba(251,191,36,.7); } }
         @keyframes dBlink    { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
-        @keyframes dLogo     { 0%, 100% { text-shadow: 0 0 6px rgba(109,79,216,.25); } 50% { text-shadow: 0 0 14px rgba(109,79,216,.5); } }
+        @keyframes dLogo     { 0%, 100% { text-shadow: 0 0 6px rgba(240,79,80,.4); } 50% { text-shadow: 0 0 14px rgba(240,79,80,.8); } }
 
         /* ---------- Page load ---------- */
         .dashRoot .dashboardSidebar { animation: dSlideLeft .5s var(--ease) both; }
@@ -761,10 +761,10 @@ export default function Dashboard({ user, onLogout }) {
                       border-color .2s var(--ease), color .2s var(--ease), opacity .2s var(--ease);
         }
         .dashRoot button:active { transform: scale(.96) !important; }
-        .dashRoot :focus-visible { outline: 3px solid rgba(109,79,216,.45); outline-offset: 2px; }
+        .dashRoot :focus-visible { outline: 3px solid rgba(13,148,136,.45); outline-offset: 2px; }
 
         /* ---------- Sidebar (white) ---------- */
-        .dashboardSidebar { position: relative; overflow: hidden; height: 100dvh !important; transition: width .3s var(--ease); background-color: #fff !important; border-right: 1px solid var(--line); box-shadow: 2px 0 14px rgba(76,52,160,.06); }
+        .dashboardSidebar { position: relative; overflow: hidden; height: 100% !important; transition: width .3s var(--ease); background-color: #fff !important; border-right: 1px solid var(--line); box-shadow: 2px 0 14px rgba(15,23,42,.06); }
         .sidebarToggle { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 36px; height: 36px; margin: 10px 0 8px 10px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--brand-wash); cursor: pointer; flex: 0 0 auto; }
         .dashboardSidebar > .sidebarToggle { align-self: flex-start; margin-left: 10px; margin-right: auto; }
         .sidebarToggle:hover { background: var(--brand-tint); border-color: var(--brand); transform: scale(1.06); }
@@ -799,7 +799,7 @@ export default function Dashboard({ user, onLogout }) {
         /* ---------- Header (white) ---------- */
         .header { box-shadow: 0 2px 14px rgba(15,23,42,.06); border-bottom: 2px solid transparent !important; border-image: linear-gradient(90deg, transparent, var(--brand-l), var(--gold-l), transparent) 1; }
         .topBrand { display: flex; align-items: center; gap: 10px; min-width: 200px; text-align: left; color: var(--ink); }
-        .topBrandMark { color: var(--brand); font-size: 26px; display: inline-block; animation: dLogo 2.6s ease-in-out infinite; }
+        .topBrandMark { color: #f04f50; font-size: 26px; display: inline-block; animation: dLogo 2.6s ease-in-out infinite; }
         .topBrand strong { display: block; font-size: 16px; line-height: 1.2; letter-spacing: .01em; color: var(--ink); }
         .topBrand small { display: block; color: var(--muted); font-size: 11px; line-height: 1.4; font-weight: 600; }
         .headerActions { display: flex; align-items: center; gap: var(--sp-2); }
@@ -819,12 +819,12 @@ export default function Dashboard({ user, onLogout }) {
         .profileChevron.open { transform: rotate(180deg); }
         .activeDot { position: absolute; right: -3px; bottom: -3px; width: 11px; height: 11px; border-radius: 50%; background: #22c55e; border: 2px solid #fff; animation: dBlink 1.4s ease-in-out infinite, dLive 2s infinite; }
 
-        .profileMenu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 2000; width: min(280px, calc(100vw - 24px)); padding: 20px 12px 8px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 18px 44px rgba(46,30,110,.18); transform-origin: top right; animation: dMenu .22s var(--ease) both; }
+        .profileMenu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 2000; width: min(280px, calc(100vw - 24px)); padding: 20px 12px 8px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 18px 44px rgba(15,23,42,.18); transform-origin: top right; animation: dMenu .22s var(--ease) both; }
         .pmHead { display: flex; flex-direction: column; align-items: center; padding: 0 8px 16px; border-bottom: 1px solid #eef0f6; text-align: center; }
-        .pmAvatar { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 12px; border-radius: 16px; background: linear-gradient(135deg, var(--brand-l), var(--brand-d)); color: #fff; font-size: 22px; font-weight: 800; box-shadow: 0 8px 18px rgba(109,79,216,.32); }
+        .pmAvatar { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 12px; border-radius: 16px; background: linear-gradient(135deg, var(--brand-l), var(--brand-d)); color: #fff; font-size: 22px; font-weight: 800; box-shadow: 0 8px 18px rgba(13,148,136,.32); }
         .pmName { font-size: 15px; font-weight: 800; color: var(--ink); }
         .pmEmail { max-width: 100%; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--muted); }
-        .pmRole { margin-top: 10px; padding: 3px 14px; border-radius: 999px; background: #e8e4fb; color: var(--brand-d); font-size: 11px; font-weight: 700; }
+        .pmRole { margin-top: 10px; padding: 3px 14px; border-radius: 999px; background: #ccfbf1; color: var(--brand-d); font-size: 11px; font-weight: 700; }
         .pmList { padding-top: 8px; }
         .pmItem { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; border: 0; border-radius: 10px; background: transparent; color: #334155; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
         .pmItem svg { flex: 0 0 auto; color: var(--icon); }
@@ -838,21 +838,21 @@ export default function Dashboard({ user, onLogout }) {
 
         /* ---------- Tables bar ---------- */
         .dashRoot .tablesBar { box-shadow: 0 2px 10px rgba(15,23,42,.06); }
-        .dashRoot .tablesBar:hover { background: var(--brand-tint) !important; transform: translateY(-1px); box-shadow: 0 2px 14px rgba(109,79,216,.18); }
+        .dashRoot .tablesBar:hover { background: var(--brand-tint) !important; transform: translateY(-1px); box-shadow: 0 2px 14px rgba(13,148,136,.18); }
         .dashRoot .tblProg { width: 90px; height: 6px; border-radius: 4px; background: #e2e8f0; overflow: hidden; }
         .dashRoot .tblProg i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--brand-l), var(--gold-l)); transition: width .6s var(--ease); }
 
         /* ---------- Orders heading bar (2 rows) ---------- */
         .ordersHeading { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px 12px; border-bottom: 2px solid #cbd5e1; background: #fff; box-shadow: 0 4px 14px rgba(15,23,42,.05); }
         .ordersHeading h1 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 900; letter-spacing: -.02em; color: var(--ink); }
-        .dashRoot .ordersBar { flex-direction: column !important; align-items: stretch !important; flex-wrap: nowrap; gap: 10px; padding: 12px 18px !important; border-bottom: 2px solid var(--brand-line); background: linear-gradient(180deg, #fff, #faf9ff); }
+        .dashRoot .ordersBar { flex-direction: column !important; align-items: stretch !important; flex-wrap: nowrap; gap: 10px; padding: 12px 18px !important; border-bottom: 2px solid var(--brand-line); background: linear-gradient(180deg, #fff, #f0fdfa); }
         .dashRoot .ordersBar h1 { display: flex; align-items: center; white-space: nowrap; }
         .dashRoot .barRow { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
         .dashRoot .liveDot { display: inline-block; width: 9px; height: 9px; margin-right: 10px; border-radius: 50%; background: #10b981; animation: dBlink 1.1s ease-in-out infinite, dLive 1.8s infinite; }
         .dashRoot .liveTag { font-style: normal; margin-left: 10px; padding: 2px 8px; border-radius: 6px; font-size: 10px; font-weight: 900; letter-spacing: .08em; color: #047857; background: #d1fae5; border: 1px solid #6ee7b7; }
         .dashRoot .todayStats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
         .dashRoot .todayTag { font-size: 10px; font-weight: 900; letter-spacing: .1em; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; padding: 3px 8px; border-radius: 6px; }
-        .dashRoot .todayStat { display: flex; align-items: baseline; gap: 6px; padding: 5px 12px; border-radius: 10px; background: #fff; border: 1px solid var(--brand-line); box-shadow: 0 2px 8px rgba(109,79,216,.10); }
+        .dashRoot .todayStat { display: flex; align-items: baseline; gap: 6px; padding: 5px 12px; border-radius: 10px; background: #fff; border: 1px solid var(--brand-line); box-shadow: 0 2px 8px rgba(13,148,136,.10); }
         .dashRoot .todayStat b { font-size: 15px; font-weight: 900; color: var(--ink); }
         .dashRoot .todayStat small { font-size: 11px; font-weight: 800; color: var(--muted); }
         .dashRoot .todayStat.rev b { color: var(--gold); }
@@ -868,27 +868,27 @@ export default function Dashboard({ user, onLogout }) {
         .statusTab { white-space: nowrap; padding: 8px 14px; background: #fff; border: 2px solid #cbd5e1; border-radius: 24px; font-size: 12px; font-weight: 800; color: #334155; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
         .statusTab span { margin-left: 4px; color: var(--muted); font-weight: 900; }
         .statusTab i { font-style: normal; margin-right: 4px; }
-        .statusTab:hover { transform: translateY(-2px); border-color: var(--brand); box-shadow: 0 4px 12px rgba(109,79,216,.2); }
-        .statusTab.selected { color: #fff; background: var(--brand); border-color: var(--brand-d); box-shadow: 0 4px 14px rgba(109,79,216,.4); transform: translateY(-1px); }
+        .statusTab:hover { transform: translateY(-2px); border-color: var(--brand); box-shadow: 0 4px 12px rgba(13,148,136,.2); }
+        .statusTab.selected { color: #fff; background: var(--brand); border-color: var(--brand-d); box-shadow: 0 4px 14px rgba(13,148,136,.4); transform: translateY(-1px); }
         .statusTab.selected span { color: #fff; }
         .dashRoot .statusTab .cnt { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #f1f5f9; animation: dBump .4s ease; }
         .dashRoot .statusTab.selected .cnt { background: rgba(255,255,255,.25); }
         .orderTools > button, .searchOrders { height: 38px; border: 2px solid #cbd5e1; border-radius: 10px; background: #fff; color: var(--ink); font-weight: 700; }
         .orderTools > button { width: 38px; font-size: 18px; cursor: pointer; display: grid; place-items: center; }
-        .orderTools > button:hover, .detailPrintButton:hover { transform: translateY(-2px) rotate(8deg); border-color: var(--brand); color: var(--brand); box-shadow: 0 2px 12px rgba(109,79,216,.25); }
+        .orderTools > button:hover, .detailPrintButton:hover { transform: translateY(-2px) rotate(8deg); border-color: var(--brand); color: var(--brand); box-shadow: 0 2px 12px rgba(13,148,136,.25); }
         .searchOrders { display: flex; align-items: center; gap: 8px; padding: 0 12px; box-sizing: border-box; }
         .searchOrders span { font-size: 18px; color: var(--muted); }
         .searchOrders input { width: 110px; border: 0; outline: 0; color: var(--ink); font-size: 12px; font-weight: 700; background: transparent; transition: width .3s var(--ease); }
         .searchOrders input:focus { width: 160px; }
-        .dashRoot .searchOrders:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(109,79,216,.15); }
+        .dashRoot .searchOrders:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(13,148,136,.15); }
         .orderTools .managePaused { width: auto; height: 36px; flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 2px solid #fecaca; border-radius: 8px; background: #fff; color: #dc2626; font-size: 12px; font-weight: 800; white-space: nowrap; cursor: pointer; }
         .orderTools .managePaused b { background: #fef2f2; color: #dc2626; border-radius: 6px; padding: 2px 6px; border: 1.5px solid #f87171; font-weight: 900; }
 
         /* ---------- Order cards ---------- */
-        .dashRoot .scrollCards { padding: var(--sp-1) 6px var(--sp-3) var(--sp-1) !important; gap: var(--sp-2) !important; scrollbar-width: thin; scrollbar-color: #c4b5fd transparent; }
+        .dashRoot .scrollCards { padding: var(--sp-1) 6px var(--sp-3) var(--sp-1) !important; gap: var(--sp-2) !important; scrollbar-width: thin; scrollbar-color: #99f6e4 transparent; }
         .orderSummary { border-radius: 12px !important; padding: 16px !important; border: 2px solid #cbd5e1 !important; border-left: 5px solid var(--st, #cbd5e1) !important; box-shadow: 0 2px 10px rgba(15,23,42,.06); animation: dFadeUp .45s var(--ease) both; }
-        .orderSummary:hover { transform: translateY(-4px) scale(1.01); border-color: var(--brand) !important; box-shadow: 0 0 0 1px var(--brand), 0 8px 24px rgba(109,79,216,.24) !important; }
-        .orderSummary.isSelected { background: var(--brand-wash) !important; box-shadow: 0 0 0 1px var(--brand), 0 8px 24px rgba(109,79,216,.24) !important; }
+        .orderSummary:hover { transform: translateY(-4px) scale(1.01); border-color: var(--brand) !important; box-shadow: 0 0 0 1px var(--brand), 0 8px 24px rgba(13,148,136,.24) !important; }
+        .orderSummary.isSelected { background: var(--brand-wash) !important; box-shadow: 0 0 0 1px var(--brand), 0 8px 24px rgba(13,148,136,.24) !important; }
         .orderSummary.isLate { animation: dFadeUp .45s var(--ease) both, dLate 2.2s ease-in-out .5s infinite; }
         .orderSummary .orderStatus { padding: 4px 10px !important; font-size: 11px !important; border-radius: 8px !important; font-weight: 900 !important; border: 1.5px solid currentColor !important; }
         .dashRoot .orderStatus.isNew { animation: dPulse 1.8s infinite; box-shadow: 0 0 10px rgba(3,105,161,.4); }
@@ -912,15 +912,15 @@ export default function Dashboard({ user, onLogout }) {
         .detailPanelColumn { overflow: hidden !important; }
         .detailPanelHeading { min-height: 56px; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; padding-top: 4px; }
         .detailPrintButton { width: 38px; height: 38px; border: 2px solid #cbd5e1; border-radius: 10px; background: #fff; font-size: 18px; cursor: pointer; display: grid; place-items: center; color: #334155; }
-        .orderDetailCard { --p: clamp(10px, 1.6vh, 18px); display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; overflow: hidden; padding: 0 !important; gap: 0; text-align: left; background: #fff; border: 2px solid var(--brand-line) !important; border-top: 4px solid var(--brand) !important; border-radius: 16px !important; box-shadow: 0 14px 34px rgba(15,23,42,.12), 0 0 0 4px rgba(109,79,216,.08), 0 0 22px rgba(109,79,216,.14) !important; animation: dSlideRight .4s var(--ease) both; }
+        .orderDetailCard { --p: clamp(10px, 1.6vh, 18px); display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; overflow: hidden; padding: 0 !important; gap: 0; text-align: left; background: #fff; border: 2px solid #5eead4 !important; border-top: 4px solid var(--st) !important; border-radius: 16px !important; box-shadow: 0 14px 34px rgba(15,23,42,.12), 0 0 0 4px rgba(20,184,166,.10), 0 0 22px rgba(20,184,166,.18) !important; animation: dSlideRight .4s var(--ease) both; }
         .orderDetailCard > * { flex-shrink: 0; }
-        .billHead { display: flex; align-items: center; gap: 12px; padding: var(--p) calc(var(--p) + 4px); background: linear-gradient(120deg, var(--brand-tint), #fff 70%); border-bottom: 1px solid var(--brand-line); }
-        .avatar { display: grid; place-items: center; flex: 0 0 auto; width: clamp(34px, 5vh, 46px); height: clamp(34px, 5vh, 46px); border-radius: 50%; color: #fff; font-weight: 900; font-size: 15px; background: linear-gradient(135deg, var(--brand-l), var(--brand-d)); box-shadow: 0 0 0 3px #fff, 0 0 16px rgba(109,79,216,.5); }
+        .billHead { display: flex; align-items: center; gap: 12px; padding: var(--p) calc(var(--p) + 4px); background: linear-gradient(120deg, color-mix(in srgb, var(--st) 18%, #fff), #fff 70%); border-bottom: 3px solid var(--st); }
+        .avatar { display: grid; place-items: center; flex: 0 0 auto; width: clamp(34px, 5vh, 46px); height: clamp(34px, 5vh, 46px); border-radius: 50%; color: #fff; font-weight: 900; font-size: 15px; background: linear-gradient(135deg, var(--st), color-mix(in srgb, var(--st) 55%, #000)); box-shadow: 0 0 0 3px #fff, 0 0 16px var(--st); }
         .billHead h2 { margin: 0 !important; font-size: clamp(15px, 2.3vh, 19px) !important; line-height: 1.2; font-weight: 900; color: var(--ink); }
         .billHead .sub { font-family: ui-monospace, Menlo, monospace; font-size: 12px; font-weight: 800; color: var(--muted); }
-        .orderDetailCard > .billBody { flex: 1 1 0; min-height: 0; flex-shrink: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--p); scrollbar-width: thin; scrollbar-color: #a78bfa var(--brand-wash); }
+        .orderDetailCard > .billBody { flex: 1 1 0; min-height: 0; flex-shrink: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--p); scrollbar-width: thin; scrollbar-color: #2dd4bf var(--brand-wash); }
         .billBody::-webkit-scrollbar { width: 8px; }
-        .billBody::-webkit-scrollbar-thumb { background: #a78bfa; border-radius: 8px; }
+        .billBody::-webkit-scrollbar-thumb { background: #2dd4bf; border-radius: 8px; }
         .billBody::-webkit-scrollbar-track { background: var(--brand-wash); }
         .infoGrid { display: grid; gap: 6px; padding: calc(var(--p) * .8) calc(var(--p) + 4px) 0; }
         .infoRow { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; background: #f8fafc; border: 1px solid #eef2f7; font-size: 12.5px; font-weight: 800; color: #334155; text-decoration: none; }
@@ -932,8 +932,8 @@ export default function Dashboard({ user, onLogout }) {
         .orderNotesEditor { display: flex; flex-direction: row !important; align-items: flex-end; gap: 8px !important; margin: calc(var(--p) * .7) calc(var(--p) + 4px) 0 !important; padding: 8px !important; border: 2px solid #cbd5e1; border-radius: 10px; background: #f8fafc; }
         .orderNotesEditor label { flex: 1; display: flex; flex-direction: column; gap: 3px !important; color: #1e293b; font-size: 11px !important; font-weight: 900; }
         .orderNotesEditor textarea { width: 100%; box-sizing: border-box; height: 34px; padding: 6px 10px !important; border: 2px solid #94a3b8; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; resize: none !important; outline: none; }
-        .saveOrderNotesButton { align-self: flex-end !important; white-space: nowrap; padding: 8px 14px; border: 2px solid var(--brand-d); border-radius: 8px; background: var(--brand); color: #fff; font-size: 12px; font-weight: 900; cursor: pointer; box-shadow: 0 2px 6px rgba(109,79,216,.25); }
-        .saveOrderNotesButton:hover { background: var(--brand-d); transform: translateY(-2px); box-shadow: 0 4px 16px rgba(109,79,216,.5); }
+        .saveOrderNotesButton { align-self: flex-end !important; white-space: nowrap; padding: 8px 14px; border: 2px solid #047857; border-radius: 8px; background: #059669; color: #fff; font-size: 12px; font-weight: 900; cursor: pointer; box-shadow: 0 2px 5px rgba(5,150,105,.2); }
+        .saveOrderNotesButton:hover { background: #047857; transform: translateY(-2px); box-shadow: 0 0 16px rgba(5,150,105,.6); }
         .saveOrderNotesButton:disabled { cursor: wait; opacity: .65; }
         .prepTimeControl { display: flex; justify-content: space-between; align-items: center; min-height: 0 !important; margin: calc(var(--p) * .7) calc(var(--p) + 4px) 0 !important; padding: 5px 10px !important; border: 2px solid var(--brand-line) !important; border-radius: 999px !important; background: var(--brand-wash) !important; color: #1e293b; font-size: 12px; font-weight: 900; }
         .prepTimeControl > div { display: flex; align-items: center; gap: 10px; color: var(--ink); }
@@ -964,14 +964,17 @@ export default function Dashboard({ user, onLogout }) {
 
         /* ---------- Modals / popup / toast ---------- */
         .dashRoot .modalOverlay { animation: dFadeIn .25s ease both; padding: var(--sp-3); box-sizing: border-box; }
-        .dashRoot .popupCard, .dashRoot .profileCard { width: min(92vw, 460px) !important; max-height: 90dvh; overflow-y: auto; box-sizing: border-box; animation: dPop .45s var(--ease) both; box-shadow: 0 30px 70px rgba(0,0,0,.3), 0 0 40px rgba(109,79,216,.2) !important; }
+        .dashRoot .popupCard, .dashRoot .profileCard { width: min(92vw, 460px) !important; max-height: 90dvh; overflow-y: auto; box-sizing: border-box; animation: dPop .45s var(--ease) both; box-shadow: 0 30px 70px rgba(0,0,0,.3), 0 0 40px rgba(13,148,136,.2) !important; }
         .dashRoot .popupCard .bell { display: inline-block; font-size: 38px; margin-bottom: 8px; transform-origin: top center; animation: dRing 1.2s ease .3s 2; filter: drop-shadow(0 0 10px rgba(250,204,21,.8)); }
         .dashRoot .toast { animation: dToast .4s var(--ease) both; max-width: calc(100vw - 32px); }
         .dashRoot .profileRow:hover { background: var(--brand-wash) !important; transform: translateX(3px); }
-        .dashRoot .primaryModalBtn { position: relative; overflow: hidden; background: linear-gradient(135deg, var(--brand), var(--brand-l)) !important; box-shadow: 0 6px 16px rgba(109,79,216,.4); }
-        .dashRoot .primaryModalBtn:hover { box-shadow: 0 0 22px rgba(139,108,240,.8); transform: translateY(-2px); }
-        .dashRoot input:focus, .dashRoot textarea:focus { border-color: var(--brand) !important; box-shadow: 0 0 0 3px rgba(139,108,240,.25) !important; }
+        .dashRoot .primaryModalBtn { position: relative; overflow: hidden; background: linear-gradient(135deg, var(--brand), var(--brand-l)) !important; box-shadow: 0 6px 16px rgba(13,148,136,.4); }
+        .dashRoot .primaryModalBtn:hover { box-shadow: 0 0 22px rgba(20,184,166,.8); transform: translateY(-2px); }
+        .dashRoot input:focus, .dashRoot textarea:focus { border-color: var(--brand) !important; box-shadow: 0 0 0 3px rgba(20,184,166,.25) !important; }
         .dashRoot .navOverlay { display: none; }
+
+        /* ---------- Overall size: scaled like browser zoom, skipped on phones ---------- */
+        @media (min-width: 681px) { .dashRoot { zoom: var(--ui-scale); } }
 
         /* ---------- Responsive ---------- */
         @media (max-height: 780px) {
@@ -997,7 +1000,7 @@ export default function Dashboard({ user, onLogout }) {
         @media (max-width: 680px) {
           .dashboardSidebar:not(.dashboardSidebarExpanded) { width: 50px !important; }
           .dashboardSidebarExpanded { width: 230px !important; position: absolute; inset: 0 auto 0 0; z-index: 1000; box-shadow: 10px 0 30px rgba(15,23,42,0.18); animation: dSlideLeft .3s var(--ease) both; }
-          .dashRoot .navOverlay { display: block; position: fixed; inset: 0; z-index: 900; background: rgba(30,16,56,.4); backdrop-filter: blur(3px); animation: dFadeIn .25s ease both; }
+          .dashRoot .navOverlay { display: block; position: fixed; inset: 0; z-index: 900; background: rgba(2,12,9,.55); backdrop-filter: blur(3px); animation: dFadeIn .25s ease both; }
           .header { padding: 0 12px !important; height: 58px !important; }
           .topBrand { min-width: 0; }
           .topBrand small, .alertButton, .profileName { display: none; }
@@ -1133,7 +1136,7 @@ export default function Dashboard({ user, onLogout }) {
             <span style={{color: '#16a34a'}}>{tableStats.open}/{tableStats.total} {t('tablesOpen')}</span>
             <span style={{color: '#cbd5e1'}}>·</span>
             <span>{tableStats.occupied} {t('tablesOccupied')}</span>
-            <span style={{backgroundColor: '#6d4fd8', color: '#fff', padding: '2px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: '900'}}>{tableStats.billing} {t('tablesBilling')}</span>
+            <span style={{backgroundColor: '#0d9488', color: '#fff', padding: '2px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: '900'}}>{tableStats.billing} {t('tablesBilling')}</span>
           </div>
           <div style={{display: 'flex', alignItems: 'center', gap: '10px'}}><div className="tblProg" title={`${tablePct}% ${t('tablesOccupied')}`}><i style={{width: `${tablePct}%`}} /></div><span style={{color: '#64748b', fontSize: '16px', fontWeight: '900'}}>›</span></div>
         </div>
@@ -1201,7 +1204,7 @@ export default function Dashboard({ user, onLogout }) {
                         <div
                           key={order.orderId || order.id}
                           className={`orderSummary${isSelected ? ' isSelected' : ''}${late ? ' isLate' : ''}`}
-                          style={{ ...styles.orderSummaryCard, '--st': STATUS_COLORS[order.status] || '#16a34a', animationDelay: `${Math.min(idx, 8) * 50}ms`, borderColor: isSelected || isHovered ? '#6d4fd8' : '#cbd5e1', backgroundColor: '#fff' }}
+                          style={{ ...styles.orderSummaryCard, '--st': STATUS_COLORS[order.status] || '#16a34a', animationDelay: `${Math.min(idx, 8) * 50}ms`, borderColor: isSelected || isHovered ? '#0d9488' : '#cbd5e1', backgroundColor: '#fff' }}
                           onClick={() => setSelectedOrder(order)}
                           onMouseEnter={() => setHoveredCardId(order.orderId)}
                           onMouseLeave={() => setHoveredCardId(null)}
@@ -1245,11 +1248,12 @@ export default function Dashboard({ user, onLogout }) {
 
                 {selectedOrder ? (
                   (() => {
+                    const stc = STATUS_COLORS[selectedOrder.status] || '#16a34a';
                     const doneStatus = ['Picked Up', 'Completed'].includes(selectedOrder.status);
-                    const nextColor = STATUS_COLORS[NEXT_STATUS[selectedOrder.status]] || '#6d4fd8';
+                    const nextColor = STATUS_COLORS[NEXT_STATUS[selectedOrder.status]] || stc;
                     const initials = String(selectedOrder.customer || '?').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
                     return (
-                      <div className="orderDetailCard" key={selectedOrder.orderId} id="printable-thermal-receipt">
+                      <div className="orderDetailCard" key={selectedOrder.orderId} id="printable-thermal-receipt" style={{ '--st': stc }}>
                         <div className="billHead">
                           <span className="avatar">{initials}</span>
                           <div style={{ minWidth: 0 }}>
@@ -1418,7 +1422,7 @@ export default function Dashboard({ user, onLogout }) {
             {!isEditingProfile ? (
               <div style={{display: 'flex', flexDirection: 'column', gap: '14px'}}>
                 <div className="profileRow" style={styles.profileRow}><span>{t('businessNameLabel')}</span> <strong>{profileData.businessName}</strong></div>
-                <div className="profileRow" style={styles.profileRow}><span>{t('ownerAdminNameLabel')}</span> <strong style={{color: '#5b3fc4'}}>{profileData.ownerName}</strong></div>
+                <div className="profileRow" style={styles.profileRow}><span>{t('ownerAdminNameLabel')}</span> <strong style={{color: '#059669'}}>{profileData.ownerName}</strong></div>
                 <div className="profileRow" style={styles.profileRow}><span>{t('loginEmailLabel')}</span> <strong>{profileData.email}</strong></div>
                 <div className="profileRow" style={styles.profileRow}><span>{t('phoneNumberLabel')}</span> <strong>{profileData.phone}</strong></div>
                 <div className="profileRow" style={styles.profileRow}><span>{t('whatsappNumberLabel')}</span> <strong>{profileData.whatsappNumber}</strong></div>
@@ -1475,20 +1479,20 @@ export default function Dashboard({ user, onLogout }) {
 }
 
 const styles = {
-  container: { display: 'flex', position: 'fixed', top: 0, left: 0, height: '100vh', width: '100vw', backgroundColor: '#f8fafc', overflow: 'hidden', fontFamily: 'Inter, sans-serif', boxSizing: 'border-box', margin: 0, padding: 0 },
-  sidebar: { width: '56px', backgroundColor: '#fff', display: 'flex', flexDirection: 'column', color: '#334155', height: '100vh', flexShrink: 0 },
-  brandBox: { display: 'none', alignItems: 'center', gap: '12px', padding: '22px 20px', borderBottom: '1px solid #e8e6f3' },
+  container: { display: 'flex', position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#f8fafc', overflow: 'hidden', fontFamily: 'Inter, sans-serif', boxSizing: 'border-box', margin: 0, padding: 0 },
+  sidebar: { width: '56px', backgroundColor: '#fff', display: 'flex', flexDirection: 'column', color: '#334155', height: '100%', flexShrink: 0 },
+  brandBox: { display: 'none', alignItems: 'center', gap: '12px', padding: '22px 20px', borderBottom: '1px solid #e2e8f0' },
   logoIcon: { fontSize: '26px' },
   brandName: { fontSize: '19px', fontWeight: '900', letterSpacing: '0.02em' },
-  brandSub: { fontSize: '11px', color: '#6d4fd8', fontWeight: '800', letterSpacing: '0.05em' },
+  brandSub: { fontSize: '11px', color: '#0d9488', fontWeight: '800', letterSpacing: '0.05em' },
   navLinks: { listStyle: 'none', padding: '10px 0', margin: 0, flex: 1, overflowY: 'auto' },
-  navItem: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#6b6a85', cursor: 'pointer', display: 'flex', justifyContent: 'center', textAlign: 'center', fontWeight: '700', transition: 'all 0.2s', borderRadius: '10px' },
-  navItemHover: { backgroundColor: '#f5f3ff', color: '#5b3fc4' },
-  navItemActive: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#5b3fc4', backgroundColor: '#ede9fe', cursor: 'pointer', display: 'flex', justifyContent: 'center', fontWeight: '900', textAlign: 'center', borderRadius: '10px' },
+  navItem: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#64748b', cursor: 'pointer', display: 'flex', justifyContent: 'center', textAlign: 'center', fontWeight: '700', transition: 'all 0.2s', borderRadius: '10px' },
+  navItemHover: { backgroundColor: '#f0fdfa', color: '#0f766e' },
+  navItemActive: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#0f766e', backgroundColor: '#ccfbf1', cursor: 'pointer', display: 'flex', justifyContent: 'center', fontWeight: '900', textAlign: 'center', borderRadius: '10px' },
   badgeCount: { backgroundColor: '#fbbf24', color: '#422006', fontSize: '12px', padding: '2px 9px', borderRadius: '12px', fontWeight: '900' },
-  mainContent: { flex: 1, display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', minWidth: 0, backgroundColor: '#fff' },
-  header: { height: '65px', backgroundColor: '#fff', borderBottom: '1px solid #e8e6f3', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px', flexShrink: 0, position: 'relative', zIndex: 20 },
-  tablesStatusBar: { backgroundColor: '#faf9ff', border: '2px solid #ddd6fe', margin: '8px 18px', padding: '8px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', flexShrink: 0, fontSize: '12px', transition: 'background 0.2s', borderRadius: '10px' },
+  mainContent: { flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', minWidth: 0, backgroundColor: '#fff' },
+  header: { height: '65px', backgroundColor: '#fff', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px', flexShrink: 0, position: 'relative', zIndex: 20 },
+  tablesStatusBar: { backgroundColor: '#f0fdfa', border: '2px solid #99f6e4', margin: '8px 18px', padding: '8px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', flexShrink: 0, fontSize: '12px', transition: 'background 0.2s', borderRadius: '10px' },
   fallbackNoticeBar: { backgroundColor: '#fffbe8', border: '2px solid #fcd34d', margin: '8px 18px', padding: '10px 14px', fontSize: '13px', color: '#92400e', textAlign: 'left', flexShrink: 0, borderRadius: '10px', fontWeight: '700' },
   pausedItemsBtn: { backgroundColor: '#fff', border: '2px solid #dc2626', padding: '8px 16px', borderRadius: '10px', fontSize: '12px', fontWeight: '800', color: '#dc2626', cursor: 'pointer', display: 'none', alignItems: 'center', gap: '8px', transition: 'all 0.2s' },
   pausedCountBadge: { backgroundColor: '#dc2626', color: '#fff', fontSize: '11px', padding: '2px 7px', borderRadius: '10px', fontWeight: '900' },
@@ -1503,13 +1507,13 @@ const styles = {
     color: status === 'New' ? '#0369a1' : status === 'Accepted' ? '#854d0e' : status === 'Preparing' ? '#c2410c' : status === 'Ready' ? '#6d28d9' : '#15803d',
     fontSize: '12px', fontWeight: '900', padding: '5px 12px', borderRadius: '8px', textTransform: 'uppercase', border: '1.5px solid currentColor'
   }),
-  modalOverlay: { position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(30,16,56,0.55)', backdropFilter: 'blur(5px)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 3000 },
+  modalOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15,23,42,0.6)', backdropFilter: 'blur(5px)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 3000 },
   popupCard: { width: '420px', backgroundColor: '#fff', padding: '28px', borderRadius: '20px', boxShadow: '0 25px 50px rgba(0,0,0,0.25)', border: '1.5px solid #e2e8f0', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' },
   modernProfileCard: { width: '460px', backgroundColor: '#fff', padding: '28px', borderRadius: '20px', boxShadow: '0 25px 50px rgba(0,0,0,0.25)', border: '1.5px solid #e2e8f0', textAlign: 'left' },
   profileRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '10px 14px', borderRadius: '10px', border: '1.5px solid #f1f5f9', fontSize: '13px', fontWeight: '800', color: '#334155' },
   modalLabel: { fontSize: '12px', fontWeight: '900', color: '#334155', display: 'block', marginBottom: '4px' },
   modalInput: { width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1.5px solid #cbd5e1', fontSize: '13px', fontWeight: '800', outline: 'none', background: '#fff', boxSizing: 'border-box' },
-  primaryModalBtn: { flex: 1, backgroundColor: '#6d4fd8', color: '#fff', border: 'none', padding: '11px', borderRadius: '10px', fontWeight: '950', fontSize: '13px', cursor: 'pointer' },
+  primaryModalBtn: { flex: 1, backgroundColor: '#059669', color: '#fff', border: 'none', padding: '11px', borderRadius: '10px', fontWeight: '950', fontSize: '13px', cursor: 'pointer' },
   secondaryModalBtn: { flex: 1, backgroundColor: '#f1f5f9', color: '#334155', border: '1.5px solid #cbd5e1', padding: '11px', borderRadius: '10px', fontWeight: '950', fontSize: '13px', cursor: 'pointer' },
   closeXBtn: { background: 'none', border: 'none', fontSize: '16px', fontWeight: '950', color: '#64748b', cursor: 'pointer' }
 };

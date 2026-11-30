@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -20,9 +20,29 @@ const ICON_MAP = {
   Badge: '🛡️'
 };
 
+function getLoggedInEmail() {
+  return (
+    localStorage.getItem('userEmail') ||
+    localStorage.getItem('user_email') ||
+    sessionStorage.getItem('userEmail') ||
+    sessionStorage.getItem('user_email') ||
+    ''
+  ).trim();
+}
+
+function getAuthHeaders() {
+  const token =
+    localStorage.getItem('auth_token') ||
+    sessionStorage.getItem('auth_token');
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  };
+}
+
 export default function PromotionsModule() {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
-  const userEmail = localStorage.getItem('userEmail') || 'novio@gmail.com';
+  const userEmail = getLoggedInEmail();
 
   const [viewMode, setViewMode] = useState('groups');
   const [selectedGroupFilter, setSelectedGroupFilter] = useState(null);
@@ -71,36 +91,34 @@ export default function PromotionsModule() {
     setTimeout(() => setToast(null), 4000);
   };
 
-  const fetchData = () => {
-    setLoading(true);
-    Promise.all([
-      fetch(`${API_BASE_URL}/api/v1/promotion-groups?email=${userEmail}`).then(res => res.json()).catch(() => []),
-      fetch(`${API_BASE_URL}/api/v1/promotions?email=${userEmail}`).then(res => res.json()).catch(() => [])
-    ]).then(([groupData, promoData]) => {
-      if (Array.isArray(groupData) && groupData.length > 0) {
-        setGroups(groupData);
-      } else {
-        setGroups([
-          { id: '1', name: 'Test 2', type: 'Daily', description: 'Daily test promotions group', promotionsCount: 2, activeCount: 0, inactiveCount: 2 },
-          { id: '2', name: 'Custom offers', type: 'Festival', description: 'Custom offers group', promotionsCount: 3, activeCount: 1, inactiveCount: 2 },
-          { id: '3', name: 'offer leela', type: 'Daily', description: 'Leela special offers', promotionsCount: 1, activeCount: 0, inactiveCount: 1 },
-          { id: '4', name: 'POS Promotion Group', type: 'Special', description: 'ok ok', promotionsCount: 0, activeCount: 0, inactiveCount: 0 },
-          { id: '5', name: 'Promo-Krishna', type: 'Daily', description: 'Do not Delete', promotionsCount: 0, activeCount: 0, inactiveCount: 0 }
-        ]);
-      }
+  const fetchData = useCallback(() => {
+    if (!userEmail) {
+      setGroups([]);
+      setPromotions([]);
+      return;
+    }
 
-      if (Array.isArray(promoData)) {
-        setPromotions(promoData);
-      } else {
-        setPromotions([]);
-      }
+    setLoading(true);
+    const encodedEmail = encodeURIComponent(userEmail);
+    const headers = getAuthHeaders();
+
+    Promise.all([
+      fetch(`${API_BASE_URL}/api/v1/promotion-groups?email=${encodedEmail}`, { headers })
+        .then(res => (res.ok ? res.json() : []))
+        .catch(() => []),
+      fetch(`${API_BASE_URL}/api/v1/promotions?email=${encodedEmail}`, { headers })
+        .then(res => (res.ok ? res.json() : []))
+        .catch(() => [])
+    ]).then(([groupData, promoData]) => {
+      setGroups(Array.isArray(groupData) ? groupData : []);
+      setPromotions(Array.isArray(promoData) ? promoData : []);
       setLoading(false);
     });
-  };
+  }, [userEmail]);
 
   useEffect(() => {
     fetchData();
-  }, [userEmail]);
+  }, [fetchData]);
 
   const handleOpenCreateGroup = () => {
     setEditingGroup(null);
@@ -118,42 +136,79 @@ export default function PromotionsModule() {
     setShowGroupModal(true);
   };
 
-  const handleDeleteGroup = (id, name) => {
-    if (window.confirm(t('pmDeleteGroupConfirm').replace('{name}', name || ''))) {
-      setGroups(groups.filter(g => g.id !== id));
+  const handleDeleteGroup = async (id, name) => {
+    if (!window.confirm(t('pmDeleteGroupConfirm').replace('{name}', name || ''))) return;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/promotion-groups/${id}?email=${encodeURIComponent(userEmail)}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders()
+      });
+      if (!res.ok) throw new Error('Failed to delete group');
+      setGroups(prev => prev.filter(g => g.id !== id));
       showToast(t('pmGroupDeletedToast'), 'error');
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to delete promotion group on server.', 'error');
     }
   };
 
-  const handleSaveGroup = (e) => {
+  const handleSaveGroup = async (e) => {
     e.preventDefault();
+    if (!userEmail) {
+      alert('No logged-in user found! Please sign in first.');
+      return;
+    }
     if (groupName.trim().length < 2) {
       alert(t('pmMinTwoCharsAlert'));
       return;
     }
 
-    if (editingGroup) {
-      setGroups(groups.map(g => g.id === editingGroup.id ? { ...g, name: groupName, type: groupType, description: groupDesc } : g));
-      showToast(t('pmGroupUpdatedToast'));
-    } else {
-      const newGroup = {
-        id: 'group_' + Date.now(),
-        name: groupName,
-        type: groupType,
-        description: groupDesc,
-        promotionsCount: 0,
-        activeCount: 0,
-        inactiveCount: 0,
-        restaurantEmail: userEmail
-      };
-      setGroups([newGroup, ...groups]);
-      showToast(t('pmGroupCreatedToast'));
-    }
+    const payload = {
+      name: groupName.trim(),
+      type: groupType,
+      description: groupDesc,
+      restaurantEmail: userEmail,
+      email: userEmail
+    };
 
-    setShowGroupModal(false);
-    setGroupName('');
-    setGroupDesc('');
-    setEditingGroup(null);
+    try {
+      if (editingGroup) {
+        const res = await fetch(`${API_BASE_URL}/api/v1/promotion-groups/${editingGroup.id}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('Failed to update group');
+        const updated = await res.json().catch(() => ({ ...editingGroup, ...payload }));
+        setGroups(prev => prev.map(g => (g.id === editingGroup.id ? { ...g, ...updated } : g)));
+        showToast(t('pmGroupUpdatedToast'));
+      } else {
+        const res = await fetch(`${API_BASE_URL}/api/v1/promotion-groups`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('Failed to create group');
+        const created = await res.json().catch(() => ({
+          id: 'group_' + Date.now(),
+          ...payload,
+          promotionsCount: 0,
+          activeCount: 0,
+          inactiveCount: 0
+        }));
+        setGroups(prev => [created, ...prev]);
+        showToast(t('pmGroupCreatedToast'));
+      }
+
+      setShowGroupModal(false);
+      setGroupName('');
+      setGroupDesc('');
+      setEditingGroup(null);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to save promotion group to database.', 'error');
+    }
   };
 
   const handleOpenCreatePromo = () => {
@@ -191,11 +246,17 @@ export default function PromotionsModule() {
     setMaxDiscount(p.maxDiscount || '');
     setStartDate(p.startDate || '2026-10-28');
     setExpiryDate(p.expiryDate || '2026-11-27');
+    setTotalRedemptions(p.totalRedemptions || 'Unlimited');
+    setRedemptionsPerCust(p.redemptionsPerCust || 'Unlimited');
     setShowPromoModal(true);
   };
 
-  const handleSavePromo = (e) => {
+  const handleSavePromo = async (e) => {
     e.preventDefault();
+    if (!userEmail) {
+      alert('No logged-in user found! Please sign in first.');
+      return;
+    }
     if (!promoCode || !displayName) {
       alert(t('pmRequiredPromoAlert'));
       return;
@@ -203,68 +264,93 @@ export default function PromotionsModule() {
 
     const targetGroup = selectedGroup || (groups[0] ? groups[0].name : 'Default');
 
-    if (editingPromo) {
-      setPromotions(promotions.map(p => p.id === editingPromo.id ? {
-        ...p,
-        groupName: targetGroup,
-        code: promoCode.toUpperCase(),
-        icon: offerIcon,
-        displayName,
-        displayDesc,
-        terms,
-        internalName,
-        internalDesc,
-        offerType,
-        discountVal,
-        minOrder,
-        maxDiscount,
-        startDate,
-        expiryDate
-      } : p));
-      showToast(t('pmPromoUpdatedToast'));
-    } else {
-      const newPromo = {
-        id: 'promo_' + Date.now(),
-        groupName: targetGroup,
-        code: promoCode.toUpperCase(),
-        icon: offerIcon,
-        displayName,
-        displayDesc,
-        terms,
-        internalName,
-        internalDesc,
-        offerType,
-        discountVal,
-        minOrder,
-        maxDiscount,
-        startDate,
-        expiryDate,
-        status: 'ACTIVE',
-        restaurantEmail: userEmail
-      };
-      setPromotions([newPromo, ...promotions]);
-      showToast(t('pmPromoCreatedToast'));
-    }
+    const payload = {
+      groupName: targetGroup,
+      code: promoCode.toUpperCase().trim(),
+      icon: offerIcon,
+      displayName,
+      displayDesc,
+      terms,
+      internalName,
+      internalDesc,
+      offerType,
+      discountVal,
+      minOrder,
+      maxDiscount,
+      startDate,
+      expiryDate,
+      totalRedemptions,
+      redemptionsPerCust,
+      status: editingPromo ? editingPromo.status || 'ACTIVE' : 'ACTIVE',
+      restaurantEmail: userEmail,
+      email: userEmail
+    };
 
-    setShowPromoModal(false);
-    setEditingPromo(null);
-  };
-
-  const handleToggleStatus = (id) => {
-    setPromotions(promotions.map(p => {
-      if (p.id === id) {
-        const nextStatus = p.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-        return { ...p, status: nextStatus };
+    try {
+      if (editingPromo) {
+        const res = await fetch(`${API_BASE_URL}/api/v1/promotions/${editingPromo.id}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('Failed to update promotion');
+        const updated = await res.json().catch(() => ({ ...editingPromo, ...payload }));
+        setPromotions(prev => prev.map(p => (p.id === editingPromo.id ? { ...p, ...updated } : p)));
+        showToast(t('pmPromoUpdatedToast'));
+      } else {
+        const res = await fetch(`${API_BASE_URL}/api/v1/promotions`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('Failed to create promotion');
+        const created = await res.json().catch(() => ({
+          id: 'promo_' + Date.now(),
+          ...payload
+        }));
+        setPromotions(prev => [created, ...prev]);
+        showToast(t('pmPromoCreatedToast'));
       }
-      return p;
-    }));
-    showToast(t('pmStatusUpdatedToast'));
+
+      setShowPromoModal(false);
+      setEditingPromo(null);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to save promotion to database.', 'error');
+    }
   };
 
-  const handleDeletePromo = (id) => {
-    if (window.confirm(t('pmDeletePromoConfirm'))) {
-      setPromotions(promotions.filter(p => p.id !== id));
+  const handleToggleStatus = async (promo) => {
+    const nextStatus = promo.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/promotions/${promo.id}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ ...promo, status: nextStatus, restaurantEmail: userEmail, email: userEmail })
+      });
+      if (!res.ok) throw new Error('Failed to update status');
+      setPromotions(prev => prev.map(p => (p.id === promo.id ? { ...p, status: nextStatus } : p)));
+      showToast(t('pmStatusUpdatedToast'));
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to update promotion status.', 'error');
+    }
+  };
+
+  const handleDeletePromo = async (id) => {
+    if (!window.confirm(t('pmDeletePromoConfirm'))) return;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/promotions/${id}?email=${encodeURIComponent(userEmail)}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders()
+      });
+      if (!res.ok) throw new Error('Failed to delete promotion');
+      setPromotions(prev => prev.filter(p => p.id !== id));
       showToast(t('pmPromoDeletedToast'), 'error');
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to delete promotion on server.', 'error');
     }
   };
 
@@ -347,47 +433,51 @@ export default function PromotionsModule() {
           <div className="pm-empty">{t('pmLoadingText')}</div>
         ) : viewMode === 'groups' ? (
           <div className="pm-grid">
-            {filteredGroups.map(g => {
-              const gName = getLocalizedField(g, 'name') || g.name;
-              const gDesc = getLocalizedField(g, 'description') || g.description || t('pmDefaultGroupDesc');
-              const groupPromos = promotions.filter(p => p.groupName === g.name);
-              const activePromos = groupPromos.filter(p => p.status === 'ACTIVE').length;
-              const inactivePromos = groupPromos.filter(p => p.status !== 'ACTIVE').length;
+            {filteredGroups.length === 0 ? (
+              <div className="pm-empty">No promotion groups found for this account. Click "+ {t('pmCreateGroupBtn')}" above to create one.</div>
+            ) : (
+              filteredGroups.map(g => {
+                const gName = getLocalizedField(g, 'name') || g.name;
+                const gDesc = getLocalizedField(g, 'description') || g.description || t('pmDefaultGroupDesc');
+                const groupPromos = promotions.filter(p => p.groupName === g.name);
+                const activePromos = groupPromos.filter(p => p.status === 'ACTIVE').length;
+                const inactivePromos = groupPromos.filter(p => p.status !== 'ACTIVE').length;
 
-              return (
-                <div key={g.id} className="pm-card pm-animate-card">
-                  <div className="pm-card-top">
-                    <div className="pm-card-icon-title">
-                      <div className="pm-mini-icon">☀️</div>
-                      <div>
-                        <h3 className="pm-card-name">{gName}</h3>
-                        <span className="pm-card-type">{translateDbValue(g.type)}</span>
+                return (
+                  <div key={g.id} className="pm-card pm-animate-card">
+                    <div className="pm-card-top">
+                      <div className="pm-card-icon-title">
+                        <div className="pm-mini-icon">☀️</div>
+                        <div>
+                          <h3 className="pm-card-name">{gName}</h3>
+                          <span className="pm-card-type">{translateDbValue(g.type)}</span>
+                        </div>
+                      </div>
+                      <div className="pm-group-actions-top">
+                        <button className="pm-edit-btn" title={t('pmEditGroupTitle')} onClick={() => handleOpenEditGroup(g)}>✏️</button>
+                        <button className="pm-delete-btn" title={t('pmDeleteGroupTitle')} onClick={() => handleDeleteGroup(g.id, gName)}>🗑️</button>
                       </div>
                     </div>
-                    <div className="pm-group-actions-top">
-                      <button className="pm-edit-btn" title={t('pmEditGroupTitle')} onClick={() => handleOpenEditGroup(g)}>✏️</button>
-                      <button className="pm-delete-btn" title={t('pmDeleteGroupTitle')} onClick={() => handleDeleteGroup(g.id, gName)}>🗑️</button>
+
+                    <p className="pm-card-desc">{gDesc}</p>
+
+                    <div className="pm-card-stats">
+                      <div className="pm-stat-item">🏷️ {groupPromos.length} {t('pmPromotionsWord')}</div>
+                      <div className="pm-stat-row">
+                        <span className="pm-green-dot">🟢 {activePromos} {t('pmActiveWord')}</span>
+                        <span className="pm-gray-dot">❌ {inactivePromos} {t('pmInactiveWord')}</span>
+                      </div>
+                    </div>
+
+                    <div className="pm-card-bottom">
+                      <button className="pm-view-promo-btn" onClick={() => handleViewPromotionsForGroup(g.name)}>
+                        {t('pmViewPromotionsBtn')} {'>'}
+                      </button>
                     </div>
                   </div>
-
-                  <p className="pm-card-desc">{gDesc}</p>
-
-                  <div className="pm-card-stats">
-                    <div className="pm-stat-item">🏷️ {groupPromos.length} {t('pmPromotionsWord')}</div>
-                    <div className="pm-stat-row">
-                      <span className="pm-green-dot">🟢 {activePromos} {t('pmActiveWord')}</span>
-                      <span className="pm-gray-dot">❌ {inactivePromos} {t('pmInactiveWord')}</span>
-                    </div>
-                  </div>
-
-                  <div className="pm-card-bottom">
-                    <button className="pm-view-promo-btn" onClick={() => handleViewPromotionsForGroup(g.name)}>
-                      {t('pmViewPromotionsBtn')} {'>'}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         ) : (
           <div className="pm-grid">
@@ -424,7 +514,7 @@ export default function PromotionsModule() {
                       <div className="pm-stat-item" style={{ color: '#047857' }}>{t('pmGroupLabel')}: <b>{p.groupName}</b></div>
                     </div>
                     <div className="pm-card-bottom-actions">
-                      <button className="pm-action-toggle" onClick={() => handleToggleStatus(p.id)}>
+                      <button className="pm-action-toggle" onClick={() => handleToggleStatus(p)}>
                         {p.status === 'INACTIVE' ? `${t('pmActivateBtn')} 🟢` : `${t('pmPauseBtn')} ⏸️`}
                       </button>
                       <button className="pm-action-delete" onClick={() => handleDeletePromo(p.id)}>
