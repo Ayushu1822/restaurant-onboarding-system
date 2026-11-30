@@ -772,7 +772,7 @@ export default function Dashboard({ user, onLogout }) {
         @keyframes dPop      { 0% { opacity: 0; transform: scale(.86) translateY(10px); } 70% { transform: scale(1.03); } 100% { opacity: 1; transform: none; } }
         @keyframes dMenu     { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
         @keyframes dToast    { from { opacity: 0; transform: translateY(24px) scale(.96); } to { opacity: 1; transform: none; } }
-        @keyframes dPulse    { 0% { box-shadow: 0 0 0 0 rgba(27,118,82,.45); } 70% { box-shadow: 0 0 0 9px rgba(27,118,82,0); } 100% { box-shadow: 0 0 0 0 rgba(27,118,82,0); } }
+        @keyframes dPulse    { 0% { box-shadow: 0 0 0 0 rgba(3,105,161,.45); } 70% { box-shadow: 0 0 0 9px rgba(3,105,161,0); } 100% { box-shadow: 0 0 0 0 rgba(3,105,161,0); } }
         @keyframes dRing     { 0%,100% { transform: rotate(0); } 15% { transform: rotate(16deg); } 30% { transform: rotate(-14deg); } 45% { transform: rotate(10deg); } 60% { transform: rotate(-6deg); } }
         @keyframes dShimmer  { from { background-position: 200% 0; } to { background-position: -200% 0; } }
         @keyframes dFloat    { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
@@ -797,7 +797,7 @@ export default function Dashboard({ user, onLogout }) {
         .dashRoot :focus-visible { outline: 3px solid rgba(27,118,82,.45); outline-offset: 2px; }
 
         /* ---------- Sidebar (white) ---------- */
-        .dashboardSidebar { position: relative; overflow: hidden; height: auto !important; transition: width .3s var(--ease); background-color: #fff !important; border: 0; box-shadow: 0 4px 18px rgba(15,23,42,.06); }
+        .dashboardSidebar { position: relative; overflow: hidden; height: 100% !important; transition: width .3s var(--ease); background-color: #fff !important; border-right: 1px solid #e8eef3; box-shadow: 2px 0 14px rgba(15,23,42,.04); }
         .sidebarToggle { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 36px; height: 36px; margin: 10px 0 8px 10px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--brand-wash); cursor: pointer; flex: 0 0 auto; }
         .dashboardSidebar > .sidebarToggle { align-self: flex-start; margin-left: 10px; margin-right: auto; }
         .sidebarToggle:hover { background: var(--brand-tint); border-color: var(--brand); transform: scale(1.06); }
@@ -1019,85 +1019,6 @@ export default function Dashboard({ user, onLogout }) {
         .dashRoot input:focus, .dashRoot textarea:focus { border-color: var(--brand) !important; box-shadow: 0 0 0 3px rgba(47,148,104,.25) !important; }
         .dashRoot .navOverlay { display: none; }
 
-
-        /* ================= MOCKUP-MATCH LAYOUT (floating header + sidebar, soft cards) ================= */
-        .dashRoot { --hdr-top: 16px; --hdr-h: 68px; --mint: #e8f7ef; --mint-b: #a9ddc4; --halo: #cfeadc; --grey-row: #f2f2f2; --btn-line: #d6dbe0; }
-
-        /* sidebar: floating white card under the header */
-        .sidebarNavLinks { flex: 1 1 auto !important; justify-content: flex-start !important; overflow-y: auto !important; padding: 4px 0 12px !important; scrollbar-width: none; }
-        .sidebarNavLinks::-webkit-scrollbar { display: none; }
-        .navItem { flex: 0 0 auto !important; height: 46px !important; max-height: none !important; margin: 3px 8px !important; border-radius: 14px; }
-        .navItem.navItemActive { background: var(--mint) !important; border-color: var(--brand); }
-        .sidebarToggle { background: #fff; }
-
-        /* header card */
-        .dashRoot .header { gap: 16px; }
-        .headerSearch { background: #efefef; border: 0; border-radius: 14px; height: 44px; }
-        .alertButton { border: 1.5px solid var(--btn-line); border-radius: 14px; }
-        .profileInitials, .pmAvatar { background: var(--brand); border-radius: 14px; }
-
-        /* hero */
-        .ordersHero { margin: 0 16px 18px; padding: 24px 28px; border-radius: 28px; background: var(--brand-d); box-shadow: none; }
-        .liveTag { padding: 5px 16px; background: rgba(255,255,255,.16); border: 0; color: #fff; }
-        .liveDot { display: none; }
-        .heroTile { background: rgba(255,255,255,.12); border: 0; border-radius: 18px; backdrop-filter: none; }
-        .dashRoot .tblProg { background: rgba(255,255,255,.2); }
-        .dashRoot .tblProg i { background: #8fd6b4; }
-
-        /* status tabs */
-        .statusTab { padding: 10px 16px; border: 1.5px solid transparent; border-radius: 16px; color: #64748b; font-weight: 500; }
-        .statusTab:hover { background: rgba(255,255,255,.7); }
-        .statusTab.selected { background: #fff; border-color: var(--brand-line); box-shadow: none; color: var(--ink); font-weight: 700; }
-        .dashRoot .tabDot { background: var(--brand-l) !important; }
-        .dashRoot .statusTab .cnt, .dashRoot .statusTab.selected .cnt { min-width: 0; height: auto; padding: 0; border-radius: 0; background: transparent; color: inherit; font-size: 13px; font-weight: inherit; }
-
-        /* order cards */
-        .dashRoot .scrollCards { padding: 10px 14px 20px 10px !important; }
-        .orderSummary { padding: 0 0 22px !important; border: 2px solid #cdeedd !important; border-radius: 26px !important; box-shadow: none; }
-        .orderSummary:hover { border-color: var(--brand-line) !important; box-shadow: 0 10px 24px rgba(27,118,82,.12); }
-        .orderSummary.isSelected { border: 2px solid var(--brand) !important; box-shadow: 0 0 0 8px var(--halo); }
-        .stMark { display: none; }
-        .ocHead { margin: 0; padding: 20px 24px; gap: 16px; border-radius: 0; background: var(--mint); }
-        .dashRoot .orderSummary .avatar { width: 54px; height: 54px; font-size: 16px; background: var(--brand) !important; }
-        .ocWho strong { font-size: 18px; }
-        .ocId { font-size: 14px; }
-        .dashRoot .orderTypeTag, .dashRoot .channelTag { padding: 4px 14px; background: #fff !important; color: var(--brand-d) !important; border: 1.5px solid var(--brand-line); font-size: 13px; font-weight: 500; }
-        .dashRoot .orderStatus { padding: 6px 18px !important; background: var(--brand) !important; color: #fff !important; border: 0 !important; font-size: 13px !important; font-weight: 600 !important; }
-        .agoPill { padding: 0; background: transparent; border: 0; color: #64748b; font-size: 14px; font-weight: 500; }
-        .orderSummaryItems { margin: 16px 20px 0; }
-        .oiRow { padding: 13px 16px; background: var(--grey-row); border: 0; border-radius: 14px; }
-        .oiQty { background: var(--brand); border-radius: 8px; }
-        .oiPrice { color: #6b7280; }
-        .orderSummaryFooter { margin: 16px 22px 0; padding-top: 0; border-top: 0; }
-        .ocTotal strong { font-size: 26px; }
-        .cardAction, .orderSummary.isSelected .cardAction { min-width: 180px; padding: 16px 24px; border: 1.5px solid var(--btn-line); border-radius: 16px; background: #fff; color: #1e293b; box-shadow: none; font-size: 16px; font-weight: 500; }
-        .cardAction:hover { background: var(--brand-wash); border-color: var(--brand-line); }
-
-        /* selected order panel */
-        .detailPanelColumn { padding: 10px 12px 12px 10px; box-sizing: border-box; }
-        .orderDetailCard { border: 2px solid var(--brand) !important; border-radius: 28px !important; box-shadow: 0 0 0 8px var(--halo) !important; }
-        .billHead { background: var(--brand-d); padding: 22px 26px; }
-        .billHead .avatar { width: 60px; height: 60px; background: var(--deep) !important; border: 2px solid #fff; box-shadow: none; }
-        .dashRoot .bhStatus { padding: 8px 20px; background: #fff !important; color: var(--brand-d) !important; font-size: 14px; }
-        .orderDetailCard > .billBody { padding: 22px 24px 8px; }
-        .infoTile { border: 1.5px solid var(--mint-b); border-radius: 20px; }
-        .infoTile.phone, .infoTile.addr { background: var(--mint); }
-        .infoTile i { background: transparent; }
-        .prepTimeControl { background: var(--mint) !important; border: 1.5px solid var(--mint-b) !important; color: var(--brand-d); }
-        .prepTimeControl button { border: 1.5px solid var(--mint-b); }
-        .orderDetailCard > .billBody > * { flex-shrink: 0; }
-        .detailItem { background: var(--grey-row); }
-        .detailItem:hover { background: #ececec; }
-        .qtyBadge { background: var(--brand); }
-        .noteAdd, .orderNotesEditor { border: 1.5px dashed var(--brand); background: var(--mint); }
-        .noteAdd:hover { background: var(--brand-tint); }
-        .orderTotals { margin: 10px 24px 0 !important; padding: 18px 22px !important; background: var(--mint) !important; border: 1.5px solid var(--mint-b); border-radius: 22px; }
-        .orderTotals .totalLine { border-top: 1.5px dashed var(--brand) !important; }
-        .orderTotals .totalLine strong:last-child { color: var(--brand-d) !important; }
-        .prepareButton { min-height: 60px !important; border: 1.5px solid var(--btn-line) !important; border-radius: 18px !important; background: #fff !important; color: #1e293b; box-shadow: none !important; font-weight: 500; }
-        .prepareButton:hover { transform: none; background: var(--brand-wash) !important; border-color: var(--brand-line) !important; box-shadow: none !important; }
-        .printBtn { min-height: 60px; border: 1.5px solid var(--btn-line); border-radius: 18px; font-weight: 500; }
-
         /* ---------- Overall size: scaled like browser zoom, skipped on phones ---------- */
         @media (min-width: 681px) { .dashRoot { zoom: var(--ui-scale); } }
 
@@ -1118,7 +1039,7 @@ export default function Dashboard({ user, onLogout }) {
           .dashboardSidebar:not(.dashboardSidebarExpanded) { width: 50px !important; }
           .dashboardSidebarExpanded { width: 230px !important; position: absolute; inset: 0 auto 0 0; z-index: 1000; box-shadow: 10px 0 30px rgba(15,23,42,0.18); animation: dSlideLeft .3s var(--ease) both; }
           .dashRoot .navOverlay { display: block; position: fixed; inset: 0; z-index: 900; background: rgba(2,12,9,.55); backdrop-filter: blur(3px); animation: dFadeIn .25s ease both; }
-          .header { padding: 0 12px !important; left: 10px !important; right: 10px !important; gap: 8px; }
+          .header { padding: 0 12px !important; height: 58px !important; gap: 8px; }
           .topBrand { min-width: 0; }
           .topBrand small, .alertButton, .profileName { display: none; }
           .topBrand strong { font-size: 15px; }
@@ -1139,34 +1060,6 @@ export default function Dashboard({ user, onLogout }) {
           .dashRoot .toast { left: 16px; right: 16px; bottom: 16px !important; }
           .dashRoot .profileRow { flex-direction: column; align-items: flex-start !important; gap: 4px; }
           .ocHead { flex-wrap: wrap; }
-        }
-        /* ---------- Extra responsive rules for the floating layout ---------- */
-        @media (min-width: 681px) and (max-width: 900px) {
-          .splitViewWrapper { flex-direction: column; overflow-y: auto !important; gap: 16px !important; }
-          .masterListColumn { flex: 0 0 auto !important; min-height: 260px; max-height: 62vh; }
-          .detailPanelColumn { flex: 0 0 auto !important; overflow: visible !important; }
-          .orderDetailCard { max-height: none; }
-        }
-        @media (max-width: 680px) {
-          .dashRoot { --hdr-top: 10px; --hdr-h: 56px; }
-          .dashboardSidebar:not(.dashboardSidebarExpanded) { margin-left: 8px !important; border-radius: 18px !important; }
-          .dashboardSidebarExpanded { margin: 0 !important; max-height: none !important; border-radius: 0 22px 22px 0 !important; }
-          .dashRoot .scrollCards { padding: 8px 10px 16px 8px !important; }
-          .orderSummary.isSelected { box-shadow: 0 0 0 5px var(--halo); }
-          .orderDetailCard { box-shadow: 0 0 0 5px var(--halo) !important; }
-          .ocHead { padding: 14px 14px; gap: 10px; flex-wrap: nowrap !important; }
-          .dashRoot .orderSummary .avatar { width: 44px; height: 44px; font-size: 14px; }
-          .ocWho strong { font-size: 16px; }
-          .dashRoot .orderStatus { padding: 5px 12px !important; }
-          .orderSummaryFooter { flex-wrap: wrap; }
-          .cardAction, .orderSummary.isSelected .cardAction { flex: 1 1 100%; }
-          .billHead { padding: 16px 16px; gap: 12px; flex-wrap: nowrap; }
-          .billHead .avatar { width: 48px; height: 48px; font-size: 16px; }
-          .billHead h2 { font-size: 18px !important; }
-          .dashRoot .bhStatus { padding: 6px 12px; font-size: 12px; }
-          .orderDetailCard > .billBody { padding: 18px 16px 8px; }
-          .orderTotals { margin: 10px 16px 0 !important; }
-          .detailActionBar { padding: 16px 16px 20px !important; }
         }
         @media (hover: none) {
           .dashRoot .orderSummary:hover, .dashRoot .navItem:hover, .dashRoot .statusTab:hover { transform: none; }
@@ -1535,7 +1428,7 @@ export default function Dashboard({ user, onLogout }) {
         )}
 
         {activeTab !== 'Online Orders' && (
-          <div className="moduleFade" key={activeTab} style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflow: 'auto', boxSizing: 'border-box', padding: '0 16px 16px' }}>
+          <div className="moduleFade" key={activeTab} style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflow: 'auto' }}>
             {activeTab === 'Counter POS' && <CounterPOS />}
             {activeTab === 'Tables' && <TablesModule />}
             {activeTab === 'Kitchen' && <KitchenModule />}
@@ -1674,8 +1567,8 @@ export default function Dashboard({ user, onLogout }) {
 }
 
 const styles = {
-  container: { display: 'flex', position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#efefed', overflow: 'hidden', fontFamily: "'Plus Jakarta Sans', Inter, system-ui, sans-serif", boxSizing: 'border-box', margin: 0, padding: 0 },
-  sidebar: { width: '56px', backgroundColor: '#fff', display: 'flex', flexDirection: 'column', color: '#334155', height: 'auto', alignSelf: 'flex-start', margin: 'calc(var(--hdr-top) + var(--hdr-h) + 16px) 0 16px 16px', maxHeight: 'calc(100% - var(--hdr-top) - var(--hdr-h) - 32px)', borderRadius: '22px', flexShrink: 0 },
+  container: { display: 'flex', position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#eef3f8', overflow: 'hidden', fontFamily: "'Plus Jakarta Sans', Inter, system-ui, sans-serif", boxSizing: 'border-box', margin: 0, padding: 0 },
+  sidebar: { width: '56px', backgroundColor: '#fff', display: 'flex', flexDirection: 'column', color: '#334155', height: '100%', flexShrink: 0 },
   brandBox: { display: 'none', alignItems: 'center', gap: '12px', padding: '22px 20px', borderBottom: '1px solid #e2e8f0' },
   logoIcon: { fontSize: '26px' },
   brandName: { fontSize: '19px', fontWeight: '900', letterSpacing: '0.02em' },
@@ -1685,13 +1578,13 @@ const styles = {
   navItemHover: { backgroundColor: '#eefaf3', color: '#10593c' },
   navItemActive: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#10593c', backgroundColor: '#d5f0e3', cursor: 'pointer', display: 'flex', justifyContent: 'center', fontWeight: '900', textAlign: 'center', borderRadius: '12px' },
   badgeCount: { backgroundColor: '#fbbf24', color: '#422006', fontSize: '12px', padding: '2px 9px', borderRadius: '12px', fontWeight: '900' },
-  mainContent: { flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', minWidth: 0, backgroundColor: 'transparent', boxSizing: 'border-box', paddingTop: 'calc(var(--hdr-top) + var(--hdr-h) + 16px)' },
-  header: { height: 'var(--hdr-h)', backgroundColor: '#fff', border: 0, borderRadius: '22px', boxShadow: '0 4px 18px rgba(15,23,42,.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 22px', boxSizing: 'border-box', flexShrink: 0, position: 'absolute', top: 'var(--hdr-top)', left: '16px', right: '16px', zIndex: 20 },
+  mainContent: { flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', minWidth: 0, backgroundColor: '#eef3f8' },
+  header: { height: '72px', backgroundColor: '#fff', borderBottom: '1px solid #e8eef3', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 28px', flexShrink: 0, position: 'relative', zIndex: 20 },
   fallbackNoticeBar: { backgroundColor: '#fffbe8', border: '2px solid #fcd34d', margin: '8px 18px', padding: '10px 14px', fontSize: '13px', color: '#92400e', textAlign: 'left', flexShrink: 0, borderRadius: '10px', fontWeight: '700' },
   pausedItemsBtn: { backgroundColor: '#fff', border: '2px solid #dc2626', padding: '8px 16px', borderRadius: '10px', fontSize: '12px', fontWeight: '800', color: '#dc2626', cursor: 'pointer', display: 'none', alignItems: 'center', gap: '8px', transition: 'all 0.2s' },
   pausedCountBadge: { backgroundColor: '#dc2626', color: '#fff', fontSize: '11px', padding: '2px 7px', borderRadius: '10px', fontWeight: '900' },
   onlineOrdersContainer: { display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', backgroundColor: 'transparent', minWidth: 0 },
-  splitViewWrapper: { display: 'flex', flex: 1, padding: '0 16px 16px', gap: '22px', overflow: 'hidden', minHeight: 0, minWidth: 0 },
+  splitViewWrapper: { display: 'flex', flex: 1, padding: '0 18px 18px', gap: '20px', overflow: 'hidden', minHeight: 0, minWidth: 0 },
   masterListColumn: { flex: '1 1 50%', display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0, minWidth: 0 },
   detailPanelColumn: { flex: '1 1 50%', display: 'flex', flexDirection: 'column', overflowY: 'hidden', minHeight: 0, minWidth: 0 },
   scrollableCards: { display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', flex: 1, padding: '0 6px 10px 0' },
