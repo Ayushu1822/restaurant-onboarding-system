@@ -34,7 +34,8 @@ function getTableStorageKeys(email, tableId) {
     orderIdKey: `table_order_id_${scope}_${tableId}`,
     cartKey: `table_cart_${scope}_${tableId}`,
     lastSentKey: `table_last_sent_${scope}_${tableId}`,
-    afterKotKey: `table_after_kot_${scope}_${tableId}`
+    afterKotKey: `table_after_kot_${scope}_${tableId}`,
+    afterKotHistoryKey: `table_after_kot_history_${scope}_${tableId}`
   };
 }
 
@@ -94,6 +95,33 @@ function safeParseJson(raw, fallback) {
   } catch {
     return fallback;
   }
+}
+
+function mergeCumulativeAddedItems(existingHistory, newDeltaItems) {
+  const merged = Array.isArray(existingHistory)
+    ? existingHistory.map(item => ({ ...item }))
+    : [];
+
+  (newDeltaItems || []).forEach(delta => {
+    const matchIndex = merged.findIndex(
+      entry => String(entry.id) === String(delta.id) || entry.name === delta.name
+    );
+    if (matchIndex >= 0) {
+      merged[matchIndex] = {
+        ...merged[matchIndex],
+        qty: (Number(merged[matchIndex].qty) || 0) + (Number(delta.qty) || 0),
+        isNewItem: merged[matchIndex].isNewItem || Boolean(delta.isNewItem)
+      };
+    } else {
+      merged.push({
+        ...delta,
+        qty: Number(delta.qty) || 1,
+        isNewItem: delta.isNewItem !== undefined ? Boolean(delta.isNewItem) : true
+      });
+    }
+  });
+
+  return merged;
 }
 
 export default function TablesModule() {
@@ -200,12 +228,13 @@ export default function TablesModule() {
     localStorage.removeItem(keys.cartKey);
     localStorage.removeItem(keys.lastSentKey);
     localStorage.removeItem(keys.afterKotKey);
+    localStorage.removeItem(keys.afterKotHistoryKey);
 
-    // Also clean legacy unscoped keys if present
     localStorage.removeItem(`table_order_id_${tableId}`);
     localStorage.removeItem(`table_cart_${tableId}`);
     localStorage.removeItem(`table_last_sent_${tableId}`);
     localStorage.removeItem(`table_after_kot_${tableId}`);
+    localStorage.removeItem(`table_after_kot_history_${tableId}`);
   }, []);
 
   const fetchKitchenStatuses = useCallback(async (email, currentAreasState) => {
@@ -430,15 +459,20 @@ export default function TablesModule() {
   const syncCartState = (tableId, nextCart, nextSentSnapshot = sentSnapshotItems) => {
     const email = getLoggedInEmail();
     const keys = getTableStorageKeys(email, tableId);
-    const diffs = computeAfterKotDiff(nextCart, nextSentSnapshot);
+    const savedHistory = safeParseJson(
+      localStorage.getItem(keys.afterKotHistoryKey) || localStorage.getItem(`table_after_kot_history_${tableId}`),
+      []
+    );
+    const currentDelta = computeAfterKotDiff(nextCart, nextSentSnapshot);
+    const cumulativeDisplay = mergeCumulativeAddedItems(savedHistory, currentDelta);
 
     setCartItems(nextCart);
-    setAddedAfterKotItems(diffs);
+    setAddedAfterKotItems(cumulativeDisplay);
 
     localStorage.setItem(keys.cartKey, JSON.stringify(nextCart));
-    localStorage.setItem(keys.afterKotKey, JSON.stringify(diffs));
+    localStorage.setItem(keys.afterKotKey, JSON.stringify(cumulativeDisplay));
     localStorage.setItem(`table_cart_${tableId}`, JSON.stringify(nextCart));
-    localStorage.setItem(`table_after_kot_${tableId}`, JSON.stringify(diffs));
+    localStorage.setItem(`table_after_kot_${tableId}`, JSON.stringify(cumulativeDisplay));
   };
 
   const syncToDatabase = async (updatedAreasAndTables) => {
@@ -516,19 +550,28 @@ export default function TablesModule() {
           localStorage.getItem(keys.lastSentKey) || localStorage.getItem(`table_last_sent_${foundTable.id}`),
           []
         );
+        const savedHistory = safeParseJson(
+          localStorage.getItem(keys.afterKotHistoryKey) || localStorage.getItem(`table_after_kot_history_${foundTable.id}`),
+          []
+        );
         const savedAfterKot = safeParseJson(
           localStorage.getItem(keys.afterKotKey) || localStorage.getItem(`table_after_kot_${foundTable.id}`),
-          null
+          []
         );
 
         const safeCart = Array.isArray(savedCart) ? savedCart : [];
         const safeSent = Array.isArray(savedSent) ? savedSent : [];
-        const computedDiff = computeAfterKotDiff(safeCart, safeSent);
-        const persistedDiff = Array.isArray(savedAfterKot) && savedAfterKot.length > 0 ? savedAfterKot : computedDiff;
+        const baseHistory = Array.isArray(savedHistory) && savedHistory.length > 0
+          ? savedHistory
+          : Array.isArray(savedAfterKot)
+            ? savedAfterKot
+            : [];
+        const liveDelta = computeAfterKotDiff(safeCart, safeSent);
+        const displayList = mergeCumulativeAddedItems(baseHistory, liveDelta);
 
         setCartItems(safeCart);
         setSentSnapshotItems(safeSent);
-        setAddedAfterKotItems(persistedDiff);
+        setAddedAfterKotItems(displayList);
         setOrderNote('');
       }
     }
@@ -674,6 +717,11 @@ export default function TablesModule() {
       []
     );
 
+    const existingHistory = safeParseJson(
+      localStorage.getItem(keys.afterKotHistoryKey) || localStorage.getItem(`table_after_kot_history_${activeOrderTable.id}`),
+      []
+    );
+
     const itemsToSend = activeOrderId && lastSentItems.length > 0
       ? computeAfterKotDiff(cartItems, lastSentItems)
       : [...cartItems];
@@ -688,6 +736,10 @@ export default function TablesModule() {
     const totalAmount = Math.round(subtotal + totalTax);
     const isAppend = Boolean(activeOrderId && lastSentItems.length > 0);
 
+    const updatedCumulativeHistory = isAppend
+      ? mergeCumulativeAddedItems(existingHistory, itemsToSend)
+      : [];
+
     const formattedItems = itemsToSend.map(i => ({
       itemName: i.name,
       quantity: i.qty,
@@ -695,6 +747,16 @@ export default function TablesModule() {
       itemDescription: orderNote || '',
       taxGroup: i.taxGroup,
       addedAfterKot: isAppend,
+      isNewItem: Boolean(i.isNewItem)
+    }));
+
+    const formattedCumulativeItems = updatedCumulativeHistory.map(i => ({
+      itemName: i.name,
+      quantity: i.qty,
+      unitPrice: i.price,
+      itemDescription: orderNote || '',
+      taxGroup: i.taxGroup,
+      addedAfterKot: true,
       isNewItem: Boolean(i.isNewItem)
     }));
 
@@ -706,11 +768,11 @@ export default function TablesModule() {
       channel: 'COUNTER',
       orderType: 'Dine-In',
       status: isAppend ? 'Running Addition' : 'New',
-      hasAddedItems: isAppend,
+      hasAddedItems: updatedCumulativeHistory.length > 0,
       subtotal: subtotal,
       totalAmount: totalAmount,
       items: formattedItems,
-      newlyAddedItems: isAppend ? formattedItems : []
+      newlyAddedItems: formattedCumulativeItems
     };
 
     const endpoint = activeOrderId
@@ -735,12 +797,14 @@ export default function TablesModule() {
         localStorage.setItem(keys.orderIdKey, String(orderId));
         localStorage.setItem(keys.lastSentKey, JSON.stringify(updatedSentSnapshot));
         localStorage.setItem(keys.cartKey, JSON.stringify(updatedSentSnapshot));
-        localStorage.setItem(keys.afterKotKey, JSON.stringify([]));
+        localStorage.setItem(keys.afterKotHistoryKey, JSON.stringify(updatedCumulativeHistory));
+        localStorage.setItem(keys.afterKotKey, JSON.stringify(updatedCumulativeHistory));
 
         localStorage.setItem(`table_order_id_${activeOrderTable.id}`, String(orderId));
         localStorage.setItem(`table_last_sent_${activeOrderTable.id}`, JSON.stringify(updatedSentSnapshot));
         localStorage.setItem(`table_cart_${activeOrderTable.id}`, JSON.stringify(updatedSentSnapshot));
-        localStorage.setItem(`table_after_kot_${activeOrderTable.id}`, JSON.stringify([]));
+        localStorage.setItem(`table_after_kot_history_${activeOrderTable.id}`, JSON.stringify(updatedCumulativeHistory));
+        localStorage.setItem(`table_after_kot_${activeOrderTable.id}`, JSON.stringify(updatedCumulativeHistory));
 
         setKitchenOrderStatuses(prev => ({
           ...prev,
@@ -754,7 +818,7 @@ export default function TablesModule() {
               tableName: activeOrderTable.name,
               orderId,
               status: 'New',
-              newlyAddedItems: isAppend ? itemsToSend : []
+              newlyAddedItems: updatedCumulativeHistory
             }
           })
         );
@@ -766,7 +830,7 @@ export default function TablesModule() {
           captain: activeOrderTable.captain || 'Unassigned',
           orderType: 'Dine-In',
           items: [...cartItems],
-          newlyAddedItems: isAppend ? itemsToSend : [],
+          newlyAddedItems: updatedCumulativeHistory,
           previousSentItems: isAppend ? lastSentItems : [],
           subtotal: cartItems.reduce((acc, i) => acc + (i.price * i.qty), 0),
           totalTax: cartItems.reduce((acc, i) => acc + ((i.price * i.qty * i.taxRate) / 100), 0),
@@ -822,7 +886,7 @@ export default function TablesModule() {
     const addedHtml = completedOrderReceipt.newlyAddedItems && completedOrderReceipt.newlyAddedItems.length > 0
       ? `
         <div class="line"></div>
-        <div class="bold" style="margin-bottom: 4px;">Added After Previous KOT:</div>
+        <div class="bold" style="margin-bottom: 4px;">Added After Initial KOT:</div>
         ${completedOrderReceipt.newlyAddedItems.map(it => `
           <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
             <span>+${it.qty}x ${it.name}</span>
@@ -911,6 +975,7 @@ export default function TablesModule() {
     const totalTaxAmount = cartItems.reduce((acc, item) => acc + ((item.price * item.qty * item.taxRate) / 100), 0);
     const totalAmount = Math.round(subtotal + totalTaxAmount);
     const liveKitchenStatus = kitchenOrderStatuses[activeOrderTable.id];
+    const pendingNewDelta = computeAfterKotDiff(cartItems, sentSnapshotItems);
 
     return (
       <div className="tb-pos">
@@ -1012,7 +1077,7 @@ export default function TablesModule() {
             {addedAfterKotItems.length > 0 && (
               <div className="tb-added-after-box">
                 <div className="tb-added-after-head">
-                  <span>✨ Added After Last KOT</span>
+                  <span>✨ Added After Initial KOT (All Rounds)</span>
                   <span>{addedAfterKotItems.reduce((sum, i) => sum + i.qty, 0)} unit(s)</span>
                 </div>
                 <div className="tb-added-after-list">
@@ -1036,17 +1101,18 @@ export default function TablesModule() {
                 cartItems.map((item, idx) => {
                   const itemTotal = item.price * item.qty;
                   const itemTax = (itemTotal * item.taxRate) / 100;
-                  const sentItem = sentSnapshotItems.find(s => String(s.id) === String(item.id) || s.name === item.name);
-                  const sentQty = sentItem ? sentItem.qty : 0;
-                  const extraAfterKot = Math.max(0, item.qty - sentQty);
+                  const historyMatch = addedAfterKotItems.find(
+                    a => String(a.id) === String(item.id) || a.name === item.name
+                  );
+                  const totalAddedAfterInitialKot = historyMatch ? Number(historyMatch.qty) || 0 : 0;
 
                   return (
                     <div key={item.id ?? idx} className="tb-cart-item">
                       <div className="tb-cart-top">
                         <div className="tb-cart-name">
                           {item.name}
-                          {extraAfterKot > 0 && (
-                            <span className="tb-after-tag">+{extraAfterKot} after KOT</span>
+                          {totalAddedAfterInitialKot > 0 && (
+                            <span className="tb-after-tag">+{totalAddedAfterInitialKot} added after KOT</span>
                           )}
                         </div>
                         <div className="tb-qty-wrap">
@@ -1078,7 +1144,6 @@ export default function TablesModule() {
                       <div className="tb-cart-bottom">
                         <span>
                           ₹{item.price} x {item.qty} = ₹{itemTotal}
-                          {sentQty > 0 ? ` (In KOT: ${sentQty})` : ''}
                         </span>
                         <span className="tb-cart-tax">{t('posTaxLabel')}: +₹{itemTax.toFixed(2)}</span>
                       </div>
@@ -1133,7 +1198,7 @@ export default function TablesModule() {
                 disabled={cartItems.length === 0}
                 className="tb-kot-btn"
               >
-                🖨️ {addedAfterKotItems.length > 0 ? `Send Added Items to KOT (+${addedAfterKotItems.reduce((s, i) => s + i.qty, 0)})` : t('tbSendKotReceiptBtn')}
+                🖨️ {pendingNewDelta.length > 0 ? `Send Added Items to KOT (+${pendingNewDelta.reduce((s, i) => s + i.qty, 0)})` : t('tbSendKotReceiptBtn')}
               </button>
             </div>
           </div>
@@ -1462,7 +1527,7 @@ export default function TablesModule() {
               {completedOrderReceipt.newlyAddedItems && completedOrderReceipt.newlyAddedItems.length > 0 && (
                 <>
                   <div className="tb-receipt-line"></div>
-                  <div className="tb-receipt-bold">Added After Previous KOT:</div>
+                  <div className="tb-receipt-bold">Added After Initial KOT (All Rounds):</div>
                   {completedOrderReceipt.newlyAddedItems.map((it, idx) => (
                     <div key={`added-${idx}`} className="tb-receipt-row">
                       <span>+{it.qty}x {it.name}</span>
