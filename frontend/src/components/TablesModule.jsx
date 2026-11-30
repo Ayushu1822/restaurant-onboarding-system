@@ -36,7 +36,8 @@ function getTableStorageKeys(email, tableId) {
     lastSentKey: `table_last_sent_${scope}_${tableId}`,
     afterKotKey: `table_after_kot_${scope}_${tableId}`,
     afterKotHistoryKey: `table_after_kot_history_${scope}_${tableId}`,
-    clearedOrderIdsKey: `table_cleared_orders_${scope}_${tableId}`
+    clearedOrderIdsKey: `table_cleared_orders_${scope}_${tableId}`,
+    clearedAtKey: `table_cleared_at_${scope}_${tableId}`
   };
 }
 
@@ -76,6 +77,21 @@ function isOrderCompletedStatus(rawStatus) {
     upper === 'DELIVERED' ||
     upper === 'PICKED UP'
   );
+}
+
+function getOrderTimestampMs(order) {
+  const raw =
+    order?.updatedAt ||
+    order?.updated_at ||
+    order?.completedAt ||
+    order?.completed_at ||
+    order?.createdAt ||
+    order?.created_at ||
+    order?.timestamp ||
+    '';
+  if (!raw) return 0;
+  const parsed = Date.parse(raw);
+  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 function matchTableFromOrder(order, tableName, tableId) {
@@ -253,30 +269,28 @@ export default function TablesModule() {
     areasRef.current = areasAndTables;
   }, [areasAndTables]);
 
-  const manualStatusOverridesRef = useRef({});
+  const clearedTablesRef = useRef({});
+  const recentOrderUpdatesRef = useRef({});
 
   const showMsg = useCallback((text, type) => {
     setMessage({ text, type });
     window.setTimeout(() => setMessage({ text: '', type: '' }), 4000);
   }, []);
 
-  const markTableOrdersCleared = useCallback((tableId, matchingOrders = []) => {
+  const markTableOrdersCleared = useCallback(async (tableId, tableName = '') => {
     const email = getLoggedInEmail();
     const keys = getTableStorageKeys(email, tableId);
     const activeOrderId =
       localStorage.getItem(keys.orderIdKey) ||
       localStorage.getItem(`table_order_id_${tableId}`);
 
+    const nowMs = Date.now();
+    clearedTablesRef.current[tableId] = nowMs;
+    localStorage.setItem(keys.clearedAtKey, String(nowMs));
+
     const existingCleared = safeParseJson(localStorage.getItem(keys.clearedOrderIdsKey), []);
     const clearedSet = new Set(Array.isArray(existingCleared) ? existingCleared.map(String) : []);
-
     if (activeOrderId) clearedSet.add(String(activeOrderId));
-    matchingOrders.forEach(ord => {
-      const oid = ord?.id ?? ord?.orderId;
-      if (oid !== undefined && oid !== null) clearedSet.add(String(oid));
-    });
-
-    localStorage.setItem(keys.clearedOrderIdsKey, JSON.stringify([...clearedSet]));
 
     localStorage.removeItem(keys.orderIdKey);
     localStorage.removeItem(keys.cartKey);
@@ -290,15 +304,52 @@ export default function TablesModule() {
     localStorage.removeItem(`table_after_kot_${tableId}`);
     localStorage.removeItem(`table_after_kot_history_${tableId}`);
 
-    manualStatusOverridesRef.current[tableId] = { status: '', timestamp: Date.now() };
+    setKitchenOrderStatuses(prev => {
+      const copy = { ...prev };
+      delete copy[tableId];
+      return copy;
+    });
+
+    try {
+      const encodedEmail = encodeURIComponent(email);
+      const res = await fetch(`${API_BASE_URL}/api/v1/orders?email=${encodedEmail}`, {
+        headers: getAuthHeaders()
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const orders = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.orders)
+            ? data.orders
+            : Array.isArray(data?.content)
+              ? data.content
+              : [];
+
+        const tableOrders = orders.filter(ord => matchTableFromOrder(ord, tableName, tableId));
+        for (const ord of tableOrders) {
+          const oid = ord?.id ?? ord?.orderId;
+          if (oid !== undefined && oid !== null) {
+            clearedSet.add(String(oid));
+            await fetch(`${API_BASE_URL}/api/v1/orders/${encodeURIComponent(String(oid))}`, {
+              method: 'DELETE',
+              headers: getAuthHeaders()
+            }).catch(() => {});
+          }
+        }
+      }
+    } catch {
+      // Ignore network errors while clearing
+    }
+
+    localStorage.setItem(keys.clearedOrderIdsKey, JSON.stringify([...clearedSet]));
     localStorage.setItem('table_cleared_event', String(Date.now()));
   }, []);
 
   const resolveTableIdFromEvent = useCallback((detail) => {
     if (!detail) return '';
+    const areasList = areasRef.current?.areas || [];
     if (detail.tableId) {
       const directId = String(detail.tableId);
-      const areasList = areasRef.current?.areas || [];
       for (const area of areasList) {
         for (const tbl of area.tables || []) {
           if (String(tbl.id) === directId) return String(tbl.id);
@@ -307,7 +358,6 @@ export default function TablesModule() {
     }
     const targetName = String(detail.tableName || '').trim().toLowerCase();
     if (!targetName) return detail.tableId ? String(detail.tableId) : '';
-    const areasList = areasRef.current?.areas || [];
     for (const area of areasList) {
       for (const tbl of area.tables || []) {
         if (String(tbl.name || '').trim().toLowerCase() === targetName) {
@@ -342,9 +392,17 @@ export default function TablesModule() {
 
       areasList.forEach(area => {
         (area.tables || []).forEach(tbl => {
+          const tableStatus = String(tbl.status || 'Available');
+          if (tableStatus === 'Available') {
+            return;
+          }
+
           const keys = getTableStorageKeys(targetEmail, tbl.id);
           const clearedList = safeParseJson(localStorage.getItem(keys.clearedOrderIdsKey), []);
           const clearedSet = new Set(Array.isArray(clearedList) ? clearedList.map(String) : []);
+          const clearedAtStorage = Number(localStorage.getItem(keys.clearedAtKey) || 0);
+          const clearedAtRef = Number(clearedTablesRef.current[tbl.id] || 0);
+          const clearedAt = Math.max(clearedAtStorage, clearedAtRef);
 
           const matchingOrders = orders.filter(ord => {
             if (!matchTableFromOrder(ord, tbl.name, tbl.id)) return false;
@@ -352,33 +410,36 @@ export default function TablesModule() {
             if (oid !== undefined && oid !== null && clearedSet.has(String(oid))) {
               return false;
             }
+            const ordMs = getOrderTimestampMs(ord);
+            if (clearedAt > 0 && ordMs > 0 && ordMs <= clearedAt) {
+              return false;
+            }
             return true;
           });
 
-          const override = manualStatusOverridesRef.current[tbl.id];
-          if (override && now - override.timestamp < 8000) {
-            if (override.status) {
-              nextStatusMap[tbl.id] = override.status;
-            }
-            return;
-          }
-
           if (matchingOrders.length > 0) {
             const latestOrder = matchingOrders[matchingOrders.length - 1];
+            const oid = latestOrder?.id ?? latestOrder?.orderId;
+            const recentUpdate = oid !== undefined && oid !== null
+              ? recentOrderUpdatesRef.current[String(oid)]
+              : null;
+
             const rawSt =
-              latestOrder.kitchenStatus ||
-              latestOrder.kotStatus ||
-              latestOrder.status ||
-              latestOrder.orderStatus ||
-              '';
+              recentUpdate && now - recentUpdate.timestamp < 8000
+                ? recentUpdate.status
+                : latestOrder.kitchenStatus ||
+                  latestOrder.kotStatus ||
+                  latestOrder.status ||
+                  latestOrder.orderStatus ||
+                  '';
+
             const normalized = normalizeKitchenStatus(rawSt);
             if (normalized) {
               nextStatusMap[tbl.id] = normalized;
             }
 
-            const backendOrderId = latestOrder.orderId || latestOrder.id;
-            if (backendOrderId && !isOrderCompletedStatus(rawSt) && !localStorage.getItem(keys.orderIdKey)) {
-              localStorage.setItem(keys.orderIdKey, String(backendOrderId));
+            if (oid && !isOrderCompletedStatus(rawSt) && !localStorage.getItem(keys.orderIdKey)) {
+              localStorage.setItem(keys.orderIdKey, String(oid));
             }
           }
         });
@@ -519,13 +580,15 @@ export default function TablesModule() {
 
     const handleKitchenStatusEvent = (event) => {
       const detail = event?.detail;
+      if (detail?.orderId && detail?.status) {
+        recentOrderUpdatesRef.current[String(detail.orderId)] = {
+          status: detail.status,
+          timestamp: Date.now()
+        };
+      }
       const mappedTableId = resolveTableIdFromEvent(detail);
       if (mappedTableId && detail?.status) {
         const nextSt = detail.status === 'Cleared' ? '' : normalizeKitchenStatus(detail.status);
-        manualStatusOverridesRef.current[mappedTableId] = {
-          status: nextSt,
-          timestamp: Date.now()
-        };
         setKitchenOrderStatuses(prev => {
           const copy = { ...prev };
           if (nextSt) {
@@ -925,6 +988,9 @@ export default function TablesModule() {
         const orderId = data.orderId || data.id || activeOrderId || `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
         const updatedSentSnapshot = cartItems.map(item => ({ ...item }));
 
+        delete clearedTablesRef.current[activeOrderTable.id];
+        localStorage.removeItem(keys.clearedAtKey);
+
         localStorage.setItem(keys.orderIdKey, String(orderId));
         localStorage.setItem(keys.lastSentKey, JSON.stringify(updatedSentSnapshot));
         localStorage.setItem(keys.cartKey, JSON.stringify(updatedSentSnapshot));
@@ -936,11 +1002,6 @@ export default function TablesModule() {
         localStorage.setItem(`table_cart_${activeOrderTable.id}`, JSON.stringify(updatedSentSnapshot));
         localStorage.setItem(`table_after_kot_history_${activeOrderTable.id}`, JSON.stringify(updatedCumulativeHistory));
         localStorage.setItem(`table_after_kot_${activeOrderTable.id}`, JSON.stringify(updatedCumulativeHistory));
-
-        manualStatusOverridesRef.current[activeOrderTable.id] = {
-          status: 'New',
-          timestamp: Date.now()
-        };
 
         setKitchenOrderStatuses(prev => ({
           ...prev,
@@ -1377,7 +1438,7 @@ export default function TablesModule() {
                           .replace('{total}', totalAmount)
                       );
                     }
-                    markTableOrdersCleared(activeOrderTable.id);
+                    markTableOrdersCleared(activeOrderTable.id, activeOrderTable.name);
                     handleSendKOT(`Cash: ₹${c} | Online: ₹${o}`);
                     setShowSplitModal(false);
                   }}
@@ -1438,7 +1499,7 @@ export default function TablesModule() {
                 {areaTables.map(table => {
                   const status = table.status || 'Available';
                   const captainName = table.captain || 'Unassigned';
-                  const kitchenStatus = kitchenOrderStatuses[table.id];
+                  const kitchenStatus = status !== 'Available' ? kitchenOrderStatuses[table.id] : '';
 
                   return (
                     <div
@@ -1479,7 +1540,7 @@ export default function TablesModule() {
               <button onClick={() => setSelectedTable(null)} className="tb-close-x">✕</button>
             </div>
 
-            {kitchenOrderStatuses[selectedTable.id] && (
+            {(selectedTable.status || 'Available') !== 'Available' && kitchenOrderStatuses[selectedTable.id] && (
               <div className="tb-block">
                 <label className="tb-label">KITCHEN ORDER STATUS</label>
                 <div className={`tb-kitchen-status-row is-${kitchenOrderStatuses[selectedTable.id].toLowerCase()}`}>
@@ -1505,13 +1566,8 @@ export default function TablesModule() {
             <label className="tb-label">{t('tbActionsUpper')}</label>
             <div className="tb-action-col">
               <button
-                onClick={() => {
-                  markTableOrdersCleared(selectedTable.id);
-                  setKitchenOrderStatuses(prev => {
-                    const copy = { ...prev };
-                    delete copy[selectedTable.id];
-                    return copy;
-                  });
+                onClick={async () => {
+                  await markTableOrdersCleared(selectedTable.id, selectedTable.name);
                   handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Available', selectedTable.captain, false);
                 }}
                 className="tb-action-clear"
