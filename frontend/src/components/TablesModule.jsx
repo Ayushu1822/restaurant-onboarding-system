@@ -1,5 +1,5 @@
 // FILE: src/components/TablesModule.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -8,27 +8,85 @@ const API_BASE_URL = (
   'http://localhost:8080'
 ).replace(/\/$/, '');
 
+function getLoggedInEmail() {
+  return (
+    localStorage.getItem('userEmail') ||
+    localStorage.getItem('user_email') ||
+    sessionStorage.getItem('userEmail') ||
+    sessionStorage.getItem('user_email') ||
+    ''
+  ).trim();
+}
+
+function getAuthHeaders() {
+  const token =
+    localStorage.getItem('auth_token') ||
+    sessionStorage.getItem('auth_token');
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  };
+}
+
+function normalizeKitchenStatus(rawStatus) {
+  if (!rawStatus) return '';
+  const cleaned = String(rawStatus).trim();
+  const upper = cleaned.toUpperCase();
+  if (upper === 'NEW' || upper === 'PENDING') return 'New';
+  if (upper === 'PREPARING' || upper === 'IN_PROGRESS' || upper === 'IN PROGRESS' || upper === 'COOKING' || upper === 'ACCEPTED' || upper === 'RUNNING ADDITION') {
+    return 'Preparing';
+  }
+  if (upper === 'COMPLETED' || upper === 'DONE' || upper === 'READY' || upper === 'SERVED') {
+    return 'Completed';
+  }
+  return cleaned;
+}
+
+function matchTableFromOrder(order, tableName, tableId) {
+  if (!order) return false;
+  const targetName = String(tableName || '').trim().toLowerCase();
+  const targetId = String(tableId || '').trim().toLowerCase();
+
+  const candidates = [
+    order.tableName,
+    order.table,
+    order.tableNumber,
+    order.displayId,
+    order.customerName
+  ]
+    .filter(Boolean)
+    .map(v => String(v).trim().toLowerCase());
+
+  if (targetId && candidates.includes(targetId)) return true;
+  if (!targetName) return false;
+
+  return candidates.some(val => {
+    if (val === targetName || val === `table ${targetName}` || val === `t ${targetName}`) {
+      return true;
+    }
+    const regex = new RegExp(`(?:^|\\b|table\\s*)${targetName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\b|\\s*\\(|$)`, 'i');
+    return regex.test(val);
+  });
+}
+
 export default function TablesModule() {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ text: '', type: '' });
   const [restaurantId, setRestaurantId] = useState('');
   const [fullProfile, setFullProfile] = useState({});
 
   const [captainsList, setCaptainsList] = useState([]);
   const [menuItems, setMenuItems] = useState([]);
-  
-  const [hoveredId, setHoveredId] = useState(null);
-  const [hoveredMenuId, setHoveredMenuId] = useState(null);
-  
+  const [kitchenOrderStatuses, setKitchenOrderStatuses] = useState({});
+  const [menuSearchQuery, setMenuSearchQuery] = useState('');
+
   const [selectedTable, setSelectedTable] = useState(null);
   const [activeOrderTable, setActiveOrderTable] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showCaptainManageModal, setShowCaptainManageModal] = useState(false);
   const [editingCaptain, setEditingCaptain] = useState(null);
 
-  // 🧾 Receipt & Print Modal State & Settings Config
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [completedOrderReceipt, setCompletedOrderReceipt] = useState(null);
   const [receiptConfig, setReceiptConfig] = useState({
@@ -70,24 +128,17 @@ export default function TablesModule() {
     paymentReference: false
   });
 
-  const [printRules, setPrintRules] = useState({
-    tableOrders: { receiptTrigger: 'manual', kotTrigger: 'auto' }
-  });
-
-  // 💳 Cash vs Online Split Payment State
   const [showSplitModal, setShowSplitModal] = useState(false);
   const [cashAmount, setCashAmount] = useState('');
   const [onlineAmount, setOnlineAmount] = useState('');
 
-  // Counter POS Order Type state (Dine-In vs Takeaway)
-  const [orderType, setOrderType] = useState('Dine-In');
-
   const [newTableForm, setNewTableForm] = useState({ tableName: '', areaName: 'Main', pax: 4 });
   const [newCaptainForm, setNewCaptainForm] = useState({ name: '', phone: '' });
   const [cartItems, setCartItems] = useState([]);
+  const [sentSnapshotItems, setSentSnapshotItems] = useState([]);
+  const [addedAfterKotItems, setAddedAfterKotItems] = useState([]);
   const [orderNote, setOrderNote] = useState('');
 
-  // Areas & Tables Structured State
   const [areasAndTables, setAreasAndTables] = useState({
     autoOpenQrScan: true,
     areas: [
@@ -105,59 +156,79 @@ export default function TablesModule() {
     ]
   });
 
-  useEffect(() => {
-    const userEmail = localStorage.getItem('userEmail');
-    if (!userEmail) {
-      alert(t('tbNoLoggedInUserAlert'));
-      setLoading(false);
-      return;
+  const showMsg = useCallback((text, type) => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage({ text: '', type: '' }), 4000);
+  }, []);
+
+  const fetchKitchenStatuses = useCallback(async (email, currentAreasState) => {
+    if (!email) return;
+    try {
+      const encodedEmail = encodeURIComponent(email);
+      const res = await fetch(`${API_BASE_URL}/api/v1/orders?email=${encodedEmail}`, {
+        headers: getAuthHeaders()
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const orders = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.orders)
+          ? data.orders
+          : Array.isArray(data?.content)
+            ? data.content
+            : [];
+
+      const nextStatusMap = {};
+      const areasList = currentAreasState?.areas || [];
+
+      areasList.forEach(area => {
+        (area.tables || []).forEach(tbl => {
+          const matchingOrders = orders.filter(ord => matchTableFromOrder(ord, tbl.name, tbl.id));
+          if (matchingOrders.length > 0) {
+            const latestOrder = matchingOrders[matchingOrders.length - 1];
+            const rawSt =
+              latestOrder.kitchenStatus ||
+              latestOrder.kotStatus ||
+              latestOrder.status ||
+              latestOrder.orderStatus ||
+              '';
+            const normalized = normalizeKitchenStatus(rawSt);
+            if (normalized) {
+              nextStatusMap[tbl.id] = normalized;
+            }
+          }
+        });
+      });
+
+      setKitchenOrderStatuses(nextStatusMap);
+    } catch (err) {
+      console.error('Error fetching kitchen order statuses:', err);
     }
-    loadAllData(userEmail);
+  }, []);
 
-    const handleSettingsUpdate = () => {
-      loadAllData(userEmail);
-    };
-    window.addEventListener('settingsUpdated', handleSettingsUpdate);
-    window.addEventListener('storage', handleSettingsUpdate);
-
-    return () => {
-      window.removeEventListener('settingsUpdated', handleSettingsUpdate);
-      window.removeEventListener('storage', handleSettingsUpdate);
-    };
-  }, [t]);
-
-  const loadAllData = (email) => {
-    fetchProfile(email);
-    fetchCaptains(email);
-    fetchLiveMenu(email);
-  };
-
-  const fetchProfile = async (email) => {
+  const fetchProfile = useCallback(async (email) => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/restaurants/email/${email}`);
+      const res = await fetch(`${API_BASE_URL}/api/v1/restaurants/email/${encodeURIComponent(email)}`, {
+        headers: getAuthHeaders()
+      });
       if (!res.ok) throw new Error('Failed to fetch restaurant profile');
       const data = await res.json();
-      
+
       setFullProfile(data);
       setRestaurantId(data.restaurantId);
 
       if (data.receiptConfig) {
         let parsedCfg = data.receiptConfig;
         if (typeof parsedCfg === 'string') {
-          try { parsedCfg = JSON.parse(parsedCfg); } catch (e) { parsedCfg = {}; }
+          try { parsedCfg = JSON.parse(parsedCfg); } catch { parsedCfg = {}; }
         }
         setReceiptConfig(prev => ({ ...prev, ...parsedCfg }));
       }
 
-      if (data.printRules) {
-        const parsedRules = typeof data.printRules === 'string' ? JSON.parse(data.printRules) : data.printRules;
-        setPrintRules(prev => ({ ...prev, ...parsedRules }));
-      }
-
       let parsedAreas = data.areasAndTables;
       if (typeof parsedAreas === 'string') {
-        try { parsedAreas = JSON.parse(parsedAreas); } catch (e) {}
+        try { parsedAreas = JSON.parse(parsedAreas); } catch {}
       }
 
       if (parsedAreas && parsedAreas.areas) {
@@ -170,6 +241,9 @@ export default function TablesModule() {
           }))
         }));
         setAreasAndTables(parsedAreas);
+        fetchKitchenStatuses(email, parsedAreas);
+      } else {
+        fetchKitchenStatuses(email, areasAndTables);
       }
     } catch (err) {
       console.error('Error fetching profile:', err);
@@ -177,19 +251,23 @@ export default function TablesModule() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [fetchKitchenStatuses, showMsg, t]);
 
-  const fetchCaptains = (email) => {
-    fetch(`${API_BASE_URL}/api/v1/staff?email=${email}`)
+  const fetchCaptains = useCallback((email) => {
+    fetch(`${API_BASE_URL}/api/v1/staff?email=${encodeURIComponent(email)}`, {
+      headers: getAuthHeaders()
+    })
       .then(res => res.json())
       .then(data => {
         if (Array.isArray(data)) setCaptainsList(data);
       })
-      .catch(err => console.log("Captains fetch error:", err));
-  };
+      .catch(err => console.log('Captains fetch error:', err));
+  }, []);
 
-  const fetchLiveMenu = (email) => {
-    fetch(`${API_BASE_URL}/api/v1/menu?email=${email}`)
+  const fetchLiveMenu = useCallback((email) => {
+    fetch(`${API_BASE_URL}/api/v1/menu?email=${encodeURIComponent(email)}`, {
+      headers: getAuthHeaders()
+    })
       .then(res => res.json())
       .then(data => {
         if (Array.isArray(data) && data.length > 0) {
@@ -198,7 +276,7 @@ export default function TablesModule() {
             const rawPrice = item.price ?? item.itemPrice ?? item.cost ?? item.rate ?? item.amount ?? item.unitPrice ?? 0;
             const parsedPrice = Number(rawPrice);
             const taxGroupName = item.taxGroup || storedTaxMap[item.id] || storedTaxMap[item.itemName] || 'Standard Restaurant (5%)';
-            
+
             let taxRate = 5;
             const match = taxGroupName.match(/\((\d+)%\)/);
             if (match && match[1]) {
@@ -213,7 +291,7 @@ export default function TablesModule() {
             return {
               id: item.id || item.menuId || idx,
               name: localizedName,
-              price: isNaN(parsedPrice) ? 0 : parsedPrice,
+              price: Number.isNaN(parsedPrice) ? 0 : parsedPrice,
               category: localizedCat,
               taxGroup: taxGroupName,
               taxRate: taxRate
@@ -225,13 +303,77 @@ export default function TablesModule() {
         }
       })
       .catch(err => {
-        console.error("Failed to fetch menu:", err);
+        console.error('Failed to fetch menu:', err);
         setMenuItems([]);
       });
+  }, [getLocalizedField]);
+
+  const loadAllData = useCallback((email) => {
+    fetchProfile(email);
+    fetchCaptains(email);
+    fetchLiveMenu(email);
+  }, [fetchCaptains, fetchLiveMenu, fetchProfile]);
+
+  useEffect(() => {
+    const userEmail = getLoggedInEmail();
+    if (!userEmail) {
+      alert(t('tbNoLoggedInUserAlert'));
+      setLoading(false);
+      return;
+    }
+    loadAllData(userEmail);
+
+    const handleSettingsUpdate = () => {
+      loadAllData(userEmail);
+    };
+    const handleKitchenStatusEvent = (event) => {
+      const detail = event?.detail;
+      if (detail && detail.tableId && detail.status) {
+        setKitchenOrderStatuses(prev => ({
+          ...prev,
+          [detail.tableId]: normalizeKitchenStatus(detail.status)
+        }));
+      } else {
+        fetchKitchenStatuses(userEmail, areasAndTables);
+      }
+    };
+
+    const pollInterval = window.setInterval(() => {
+      fetchKitchenStatuses(userEmail, areasAndTables);
+    }, 10000);
+
+    window.addEventListener('settingsUpdated', handleSettingsUpdate);
+    window.addEventListener('kitchenOrderUpdated', handleKitchenStatusEvent);
+    window.addEventListener('storage', handleSettingsUpdate);
+
+    return () => {
+      window.clearInterval(pollInterval);
+      window.removeEventListener('settingsUpdated', handleSettingsUpdate);
+      window.removeEventListener('kitchenOrderUpdated', handleKitchenStatusEvent);
+      window.removeEventListener('storage', handleSettingsUpdate);
+    };
+  }, [areasAndTables, fetchKitchenStatuses, loadAllData, t]);
+
+  const computeAfterKotDiff = (currentCart, sentItems) => {
+    const diffs = [];
+    currentCart.forEach(current => {
+      const previous = sentItems.find(p => p.id === current.id);
+      if (!previous) {
+        diffs.push({ ...current, isNewItem: true });
+      } else if (current.qty > previous.qty) {
+        diffs.push({ ...current, qty: current.qty - previous.qty, isNewItem: false });
+      }
+    });
+    return diffs;
+  };
+
+  const syncCartState = (tableId, nextCart, nextSentSnapshot = sentSnapshotItems) => {
+    setCartItems(nextCart);
+    localStorage.setItem(`table_cart_${tableId}`, JSON.stringify(nextCart));
+    setAddedAfterKotItems(computeAfterKotDiff(nextCart, nextSentSnapshot));
   };
 
   const syncToDatabase = async (updatedAreasAndTables) => {
-    setSaving(true);
     try {
       const payload = {
         ...fullProfile,
@@ -241,7 +383,7 @@ export default function TablesModule() {
 
       const res = await fetch(`${API_BASE_URL}/api/v1/restaurants/${restaurantId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(payload)
       });
 
@@ -252,8 +394,6 @@ export default function TablesModule() {
     } catch (err) {
       console.error('Error saving changes:', err);
       showMsg(t('tbSaveDbErrorToast'), 'error');
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -294,18 +434,24 @@ export default function TablesModule() {
 
       if (foundTable) {
         setActiveOrderTable(foundTable);
+        setMenuSearchQuery('');
+
+        let parsedCart = [];
         const savedCart = localStorage.getItem(`table_cart_${foundTable.id}`);
         if (savedCart) {
-          try {
-            setCartItems(JSON.parse(savedCart));
-          } catch (e) {
-            setCartItems([]);
-          }
-        } else {
-          setCartItems([]);
+          try { parsedCart = JSON.parse(savedCart) || []; } catch { parsedCart = []; }
         }
+
+        let parsedSent = [];
+        const savedSent = localStorage.getItem(`table_last_sent_${foundTable.id}`);
+        if (savedSent) {
+          try { parsedSent = JSON.parse(savedSent) || []; } catch { parsedSent = []; }
+        }
+
+        setCartItems(parsedCart);
+        setSentSnapshotItems(parsedSent);
+        setAddedAfterKotItems(computeAfterKotDiff(parsedCart, parsedSent));
         setOrderNote('');
-        setOrderType('Dine-In');
       }
     }
   };
@@ -372,95 +518,85 @@ export default function TablesModule() {
     e.preventDefault();
     if (!newCaptainForm.name) return alert(t('tbEnterCaptainNameAlert'));
 
-    const userEmail = localStorage.getItem('userEmail') || '';
+    const userEmail = getLoggedInEmail();
     if (editingCaptain) {
       fetch(`${API_BASE_URL}/api/v1/staff/${editingCaptain.id || editingCaptain._id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          name: newCaptainForm.name, 
-          role: 'CAPTAIN', 
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          name: newCaptainForm.name,
+          role: 'CAPTAIN',
           phone: newCaptainForm.phone,
-          restaurantEmail: userEmail 
+          restaurantEmail: userEmail
         })
       })
-      .then(res => {
-        if (res.ok) {
-          setEditingCaptain(null);
-          setNewCaptainForm({ name: '', phone: '' });
-          fetchCaptains(userEmail);
-          alert(t('tbCaptainUpdatedAlert'));
-        } else {
-          alert(t('tbCaptainUpdateFailAlert'));
-        }
-      })
-      .catch(err => alert('Error: ' + err.message));
+        .then(res => {
+          if (res.ok) {
+            setEditingCaptain(null);
+            setNewCaptainForm({ name: '', phone: '' });
+            fetchCaptains(userEmail);
+            alert(t('tbCaptainUpdatedAlert'));
+          } else {
+            alert(t('tbCaptainUpdateFailAlert'));
+          }
+        })
+        .catch(err => alert('Error: ' + err.message));
     } else {
       fetch(`${API_BASE_URL}/api/v1/staff`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          name: newCaptainForm.name, 
-          role: 'CAPTAIN', 
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          name: newCaptainForm.name,
+          role: 'CAPTAIN',
           phone: newCaptainForm.phone,
-          restaurantEmail: userEmail 
+          restaurantEmail: userEmail
         })
       })
-      .then(res => {
-        if (res.ok) {
-          setNewCaptainForm({ name: '', phone: '' });
-          fetchCaptains(userEmail);
-          alert(t('tbCaptainAddedAlert'));
-        } else {
-          alert(t('tbCaptainAddFailAlert'));
-        }
-      })
-      .catch(err => alert('Error: ' + err.message));
+        .then(res => {
+          if (res.ok) {
+            setNewCaptainForm({ name: '', phone: '' });
+            fetchCaptains(userEmail);
+            alert(t('tbCaptainAddedAlert'));
+          } else {
+            alert(t('tbCaptainAddFailAlert'));
+          }
+        })
+        .catch(err => alert('Error: ' + err.message));
     }
   };
 
   const handleDeleteCaptain = (captainId) => {
     if (!window.confirm(t('tbDeleteCaptainConfirm'))) return;
-    const userEmail = localStorage.getItem('userEmail') || '';
+    const userEmail = getLoggedInEmail();
     fetch(`${API_BASE_URL}/api/v1/staff/${captainId}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: getAuthHeaders()
     })
-    .then(res => {
-      if (res.ok) {
-        fetchCaptains(userEmail);
-      } else {
-        alert(t('tbCaptainDeleteFailAlert'));
-      }
-    })
-    .catch(err => alert('Error: ' + err.message));
+      .then(res => {
+        if (res.ok) {
+          fetchCaptains(userEmail);
+        } else {
+          alert(t('tbCaptainDeleteFailAlert'));
+        }
+      })
+      .catch(err => alert('Error: ' + err.message));
   };
 
-  // 🚀 INCREMENTAL KOT APPEND FUNCTION (Prevents quantity duplication bug)
   const handleSendKOT = (paymentMode = 'Cash/Online') => {
-    const userEmail = localStorage.getItem('userEmail') || '';
+    const userEmail = getLoggedInEmail();
     const activeOrderId = localStorage.getItem(`table_order_id_${activeOrderTable.id}`);
     const lastSentCartKey = `table_last_sent_${activeOrderTable.id}`;
-    
+
     let lastSentItems = [];
     try {
       lastSentItems = JSON.parse(localStorage.getItem(lastSentCartKey) || '[]');
-    } catch (e) {
+    } catch {
       lastSentItems = [];
     }
 
-    let itemsToSend = [];
-    if (activeOrderId && lastSentItems.length > 0) {
-      cartItems.forEach(current => {
-        const previous = lastSentItems.find(p => p.id === current.id);
-        if (!previous) {
-          itemsToSend.push({ ...current });
-        } else if (current.qty > previous.qty) {
-          itemsToSend.push({ ...current, qty: current.qty - previous.qty });
-        }
-      });
-    } else {
-      itemsToSend = [...cartItems];
-    }
+    const itemsToSend = activeOrderId && lastSentItems.length > 0
+      ? computeAfterKotDiff(cartItems, lastSentItems)
+      : [...cartItems];
 
     if (itemsToSend.length === 0) {
       alert(t('tbNoNewItemsKotAlert'));
@@ -470,14 +606,16 @@ export default function TablesModule() {
     const subtotal = itemsToSend.reduce((acc, i) => acc + (i.price * i.qty), 0);
     const totalTax = itemsToSend.reduce((acc, i) => acc + ((i.price * i.qty * i.taxRate) / 100), 0);
     const totalAmount = Math.round(subtotal + totalTax);
+    const isAppend = Boolean(activeOrderId && lastSentItems.length > 0);
 
     const orderPayload = {
       displayId: `Table ${activeOrderTable.name}`,
+      tableName: activeOrderTable.name,
       restaurantEmail: userEmail,
       customerName: `Table ${activeOrderTable.name} (${activeOrderTable.captain || 'Unassigned'})`,
       channel: 'COUNTER',
-      orderType: orderType,
-      status: activeOrderId ? 'Running Addition' : 'New',
+      orderType: 'Dine-In',
+      status: isAppend ? 'Running Addition' : 'New',
       subtotal: subtotal,
       totalAmount: totalAmount,
       items: itemsToSend.map(i => ({
@@ -489,52 +627,62 @@ export default function TablesModule() {
       }))
     };
 
-    const endpoint = activeOrderId 
-      ? `${API_BASE_URL}/api/v1/orders/table/${activeOrderTable.name}/append?email=${userEmail}`
+    const endpoint = activeOrderId
+      ? `${API_BASE_URL}/api/v1/orders/table/${encodeURIComponent(activeOrderTable.name)}/append?email=${encodeURIComponent(userEmail)}`
       : `${API_BASE_URL}/api/v1/orders`;
-    
+
     const method = activeOrderId ? 'PUT' : 'POST';
 
     fetch(endpoint, {
       method: method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(orderPayload)
     })
-    .then(res => {
-      if (!res.ok) throw new Error("Server responded with error");
-      return res.json();
-    })
-    .then(data => {
-      const orderId = data.orderId || data.id || activeOrderId || `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
-      
-      localStorage.setItem(`table_order_id_${activeOrderTable.id}`, orderId);
-      localStorage.setItem(lastSentCartKey, JSON.stringify(cartItems));
-      localStorage.setItem(`table_cart_${activeOrderTable.id}`, JSON.stringify(cartItems));
+      .then(res => {
+        if (!res.ok) throw new Error('Server responded with error');
+        return res.json();
+      })
+      .then(data => {
+        const orderId = data.orderId || data.id || activeOrderId || `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
+        const updatedSentSnapshot = cartItems.map(item => ({ ...item }));
 
-      const receiptData = {
-        orderId: orderId,
-        tableName: activeOrderTable.name,
-        areaName: activeOrderTable.areaName,
-        captain: activeOrderTable.captain || 'Unassigned',
-        orderType: orderType,
-        items: [...cartItems],
-        subtotal: cartItems.reduce((acc, i) => acc + (i.price * i.qty), 0),
-        totalTax: cartItems.reduce((acc, i) => acc + ((i.price * i.qty * i.taxRate) / 100), 0),
-        totalAmount: Math.round(cartItems.reduce((acc, i) => acc + (i.price * i.qty) + ((i.price * i.qty * i.taxRate) / 100), 0)),
-        paymentMode: paymentMode,
-        timestamp: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
-      };
+        localStorage.setItem(`table_order_id_${activeOrderTable.id}`, orderId);
+        localStorage.setItem(lastSentCartKey, JSON.stringify(updatedSentSnapshot));
+        localStorage.setItem(`table_cart_${activeOrderTable.id}`, JSON.stringify(updatedSentSnapshot));
 
-      setCompletedOrderReceipt(receiptData);
-      setShowReceiptModal(true);
-      setActiveOrderTable(null);
-      setCartItems([]);
-      setOrderNote('');
-    })
-    .catch(err => {
-      console.error(err);
-      alert(t('tbSendKitchenErrorAlert'));
-    });
+        setKitchenOrderStatuses(prev => ({
+          ...prev,
+          [activeOrderTable.id]: 'New'
+        }));
+
+        const receiptData = {
+          orderId: orderId,
+          tableName: activeOrderTable.name,
+          areaName: activeOrderTable.areaName,
+          captain: activeOrderTable.captain || 'Unassigned',
+          orderType: 'Dine-In',
+          items: [...cartItems],
+          newlyAddedItems: isAppend ? itemsToSend : [],
+          previousSentItems: isAppend ? lastSentItems : [],
+          subtotal: cartItems.reduce((acc, i) => acc + (i.price * i.qty), 0),
+          totalTax: cartItems.reduce((acc, i) => acc + ((i.price * i.qty * i.taxRate) / 100), 0),
+          totalAmount: Math.round(cartItems.reduce((acc, i) => acc + (i.price * i.qty) + ((i.price * i.qty * i.taxRate) / 100), 0)),
+          paymentMode: paymentMode,
+          timestamp: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+        };
+
+        setCompletedOrderReceipt(receiptData);
+        setShowReceiptModal(true);
+        setActiveOrderTable(null);
+        setCartItems([]);
+        setSentSnapshotItems([]);
+        setAddedAfterKotItems([]);
+        setOrderNote('');
+      })
+      .catch(err => {
+        console.error(err);
+        alert(t('tbSendKitchenErrorAlert'));
+      });
   };
 
   const handleSaveActiveCart = () => {
@@ -550,7 +698,7 @@ export default function TablesModule() {
 
   const handlePrintReceipt = () => {
     if (!completedOrderReceipt) return;
-    
+
     const printWindow = window.open('', '_blank', 'width=450,height=600');
     if (!printWindow) {
       alert(t('popupBlockedToast'));
@@ -563,6 +711,19 @@ export default function TablesModule() {
         <span>₹${(it.price * it.qty).toFixed(2)}</span>
       </div>
     `).join('');
+
+    const addedHtml = completedOrderReceipt.newlyAddedItems && completedOrderReceipt.newlyAddedItems.length > 0
+      ? `
+        <div class="line"></div>
+        <div class="bold" style="margin-bottom: 4px;">Added After Previous KOT:</div>
+        ${completedOrderReceipt.newlyAddedItems.map(it => `
+          <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
+            <span>+${it.qty}x ${it.name}</span>
+            <span>₹${(it.price * it.qty).toFixed(2)}</span>
+          </div>
+        `).join('')}
+      `
+      : '';
 
     printWindow.document.write(`
       <html>
@@ -586,28 +747,29 @@ export default function TablesModule() {
           ${isFieldOn('email', false) && receiptConfig.email ? `<div class="center" style="font-size: 10px; color: #333;">${receiptConfig.email}</div>` : ''}
           ${isFieldOn('gstin', true) && receiptConfig.gstin ? `<div class="center" style="font-size: 10px; color: #333;">GSTIN: ${receiptConfig.gstin}</div>` : ''}
           ${isFieldOn('fssai', true) && receiptConfig.fssai ? `<div class="center" style="font-size: 10px; color: #333; margin-bottom: 6px;">${receiptConfig.fssai}</div>` : ''}
-          
+
           <div class="line"></div>
           ${isFieldOn('orderId', true) ? `<div><strong>${t('receiptOrderId')}:</strong> ${completedOrderReceipt.orderId}</div>` : ''}
           ${isFieldOn('invoiceNo', true) ? `<div><strong>${t('receiptNo')}:</strong> INV-${completedOrderReceipt.orderId}</div>` : ''}
           ${isFieldOn('dateAndTime', true) ? `<div><strong>${t('receiptDate')}:</strong> ${completedOrderReceipt.timestamp}</div>` : ''}
           <div><strong>${t('tbTableLabel')}:</strong> ${completedOrderReceipt.tableName} (${completedOrderReceipt.areaName})</div>
           <div><strong>${t('tbCaptainLabel')}:</strong> ${completedOrderReceipt.captain}</div>
-          ${isFieldOn('orderType', true) ? `<div><strong>${t('receiptType')}:</strong> ${translateDbValue(completedOrderReceipt.orderType)}</div>` : ''}
+          ${isFieldOn('orderType', true) ? `<div><strong>${t('receiptType')}:</strong> Dine-In</div>` : ''}
           ${isFieldOn('paymentMethod', true) ? `<div><strong>${t('receiptPayment')}:</strong> ${completedOrderReceipt.paymentMode}</div>` : ''}
-          
+
           <div class="line"></div>
           <div class="bold" style="margin-bottom: 6px;">${t('receiptItemsHeading')}:</div>
           ${itemsHtml}
-          
+          ${addedHtml}
+
           <div class="line"></div>
           <div class="flex"><span>${t('subtotal')}:</span><span>₹${completedOrderReceipt.subtotal.toFixed(2)}</span></div>
           ${isFieldOn('totalTax', true) ? `<div class="flex"><span>${t('posTaxLabel')}:</span><span>₹${completedOrderReceipt.totalTax.toFixed(2)}</span></div>` : ''}
           <div class="flex bold" style="font-size: 13px; margin-top: 6px;"><span>${t('total')}:</span><span>₹${completedOrderReceipt.totalAmount}</span></div>
-          
+
           <div class="line"></div>
           ${isFieldOn('footerText', true) && receiptConfig.footerText ? `<div class="center" style="font-size: 10px; white-space: pre-line; margin-top: 6px;">${receiptConfig.footerText}</div>` : ''}
-          
+
           <script>
             window.onload = function() {
               window.print();
@@ -620,25 +782,28 @@ export default function TablesModule() {
     printWindow.document.close();
   };
 
-  const showMsg = (text, type) => {
-    setMessage({ text, type });
-    setTimeout(() => setMessage({ text: '', type: '' }), 4000);
-  };
-
   const allTablesList = [];
   areasAndTables.areas.forEach(a => {
     (a.tables || []).forEach(tbl => allTablesList.push({ ...tbl, areaId: a.id, areaName: a.name }));
   });
   const availableCount = allTablesList.filter(tbl => (tbl.status || 'Available') === 'Available').length;
-  const categories = [...new Set(menuItems.map(item => item.category))];
 
-  // ==========================================
-  // INLINE POS TERMINAL VIEW
-  // ==========================================
+  const normalizedSearch = menuSearchQuery.trim().toLowerCase();
+  const filteredMenuItems = normalizedSearch
+    ? menuItems.filter(
+        item =>
+          String(item.name || '').toLowerCase().includes(normalizedSearch) ||
+          String(item.category || '').toLowerCase().includes(normalizedSearch)
+      )
+    : menuItems;
+
+  const categories = [...new Set(filteredMenuItems.map(item => item.category))];
+
   if (activeOrderTable) {
     const subtotal = cartItems.reduce((acc, item) => acc + (item.price * item.qty), 0);
     const totalTaxAmount = cartItems.reduce((acc, item) => acc + ((item.price * item.qty * item.taxRate) / 100), 0);
     const totalAmount = Math.round(subtotal + totalTaxAmount);
+    const liveKitchenStatus = kitchenOrderStatuses[activeOrderTable.id];
 
     return (
       <div className="tb-pos">
@@ -648,6 +813,11 @@ export default function TablesModule() {
           <div className="tb-pos-header-left">
             <h3 className="tb-pos-title">{t('tbTablePrefix')} {activeOrderTable.name} ({activeOrderTable.areaName}) {t('tbPosTerminalTitle')}</h3>
             <span className="tb-pos-captain">🧑‍✈️ {activeOrderTable.captain || t('tbUnassignedLabel')}</span>
+            {liveKitchenStatus && (
+              <span className={`tb-kitchen-badge is-${liveKitchenStatus.toLowerCase()}`}>
+                🍳 Kitchen: {translateDbValue(liveKitchenStatus) || liveKitchenStatus}
+              </span>
+            )}
           </div>
           <div style={{ display: 'flex', gap: '10px' }}>
             <button onClick={handleSaveActiveCart} className="tb-exit-btn" style={{ background: '#059669', borderColor: '#10b981' }}>💾 {t('tbSaveCartBtn')}</button>
@@ -657,39 +827,71 @@ export default function TablesModule() {
 
         <div className="tb-pos-body">
           <div className="tb-menu-panel">
-            <h4 className="tb-panel-title">{t('tbLiveMenuHeading')}</h4>
-            
-            {menuItems.length === 0 ? (
-              <div className="tb-empty">{t('tbNoMenuItemsHint')}</div>
+            <div className="tb-menu-top">
+              <h4 className="tb-panel-title tb-mb-0">{t('tbLiveMenuHeading')}</h4>
+              <div className="tb-menu-search-wrap">
+                <input
+                  type="text"
+                  value={menuSearchQuery}
+                  onChange={e => setMenuSearchQuery(e.target.value)}
+                  placeholder="Search menu item or category..."
+                  aria-label="Search menu items"
+                  className="tb-menu-search-input"
+                />
+                {menuSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setMenuSearchQuery('')}
+                    aria-label="Clear menu search"
+                    className="tb-search-clear-btn"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filteredMenuItems.length === 0 ? (
+              <div className="tb-empty">
+                {menuSearchQuery
+                  ? `No menu items match "${menuSearchQuery}".`
+                  : t('tbNoMenuItemsHint')}
+              </div>
             ) : (
               categories.map(category => {
-                const catItems = menuItems.filter(item => item.category === category);
+                const catItems = filteredMenuItems.filter(item => item.category === category);
                 if (catItems.length === 0) return null;
 
                 return (
                   <div key={category} className="tb-cat-block">
                     <div className="tb-cat">📁 {category.toUpperCase()}</div>
                     <div className="tb-food-grid">
-                      {catItems.map(food => (
-                        <div 
-                          key={food.id}
-                          onClick={() => {
-                            const existing = cartItems.find(i => i.id === food.id);
-                            if (existing) {
-                              setCartItems(cartItems.map(i => i.id === food.id ? {...i, qty: i.qty + 1} : i));
-                            } else {
-                              setCartItems([...cartItems, { ...food, qty: 1 }]);
-                            }
-                          }}
-                          className="tb-food"
-                        >
-                          <div className="tb-food-name">{food.name}</div>
-                          <div className="tb-food-row">
-                            <div className="tb-food-price">₹{food.price}</div>
-                            <span className="tb-food-tax">🏷️ {food.taxGroup}</span>
+                      {catItems.map(food => {
+                        const existingInCart = cartItems.find(i => i.id === food.id);
+                        return (
+                          <div
+                            key={food.id}
+                            onClick={() => {
+                              const nextCart = existingInCart
+                                ? cartItems.map(i => (i.id === food.id ? { ...i, qty: i.qty + 1 } : i))
+                                : [...cartItems, { ...food, qty: 1 }];
+                              syncCartState(activeOrderTable.id, nextCart);
+                            }}
+                            className="tb-food"
+                          >
+                            <div className="tb-food-name">
+                              {food.name}
+                              {existingInCart && (
+                                <span className="tb-food-in-cart"> · {existingInCart.qty}x</span>
+                              )}
+                            </div>
+                            <div className="tb-food-row">
+                              <div className="tb-food-price">₹{food.price}</div>
+                              <span className="tb-food-tax">🏷️ {food.taxGroup}</span>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 );
@@ -699,22 +901,26 @@ export default function TablesModule() {
 
           <div className="tb-cart-panel">
             <h4 className="tb-panel-title">{t('tbOrderReceiptTaxHeading')}</h4>
-            
-            <div className="tb-block">
-              <label className="tb-label">{t('tbOrderTypeUpper')}</label>
-              <div className="tb-type-row">
-                {['Dine-In', 'Takeaway'].map(type => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => setOrderType(type)}
-                    className={`tb-type-btn ${orderType === type ? 'is-active' : ''}`}
-                  >
-                    {type === 'Dine-In' ? `🍽️ ${t('posDineInMode')}` : `🛍️ ${t('posTakeawayMode')}`}
-                  </button>
-                ))}
+
+            {addedAfterKotItems.length > 0 && (
+              <div className="tb-added-after-box">
+                <div className="tb-added-after-head">
+                  <span>✨ Added After Last KOT</span>
+                  <span>{addedAfterKotItems.reduce((sum, i) => sum + i.qty, 0)} unit(s)</span>
+                </div>
+                <div className="tb-added-after-list">
+                  {addedAfterKotItems.map((diff, idx) => (
+                    <div key={`${diff.id}-${idx}`} className="tb-added-after-row">
+                      <span>
+                        <strong>+{diff.qty}x</strong> {diff.name}
+                        {diff.isNewItem ? ' (New item)' : ' (Qty increased)'}
+                      </span>
+                      <span>₹{(diff.price * diff.qty).toFixed(0)}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="tb-cart-list">
               {cartItems.length === 0 ? (
@@ -723,18 +929,50 @@ export default function TablesModule() {
                 cartItems.map((item, idx) => {
                   const itemTotal = item.price * item.qty;
                   const itemTax = (itemTotal * item.taxRate) / 100;
+                  const sentItem = sentSnapshotItems.find(s => s.id === item.id);
+                  const sentQty = sentItem ? sentItem.qty : 0;
+                  const extraAfterKot = Math.max(0, item.qty - sentQty);
+
                   return (
-                    <div key={idx} className="tb-cart-item">
+                    <div key={item.id ?? idx} className="tb-cart-item">
                       <div className="tb-cart-top">
-                        <div className="tb-cart-name">{item.name}</div>
+                        <div className="tb-cart-name">
+                          {item.name}
+                          {extraAfterKot > 0 && (
+                            <span className="tb-after-tag">+{extraAfterKot} after KOT</span>
+                          )}
+                        </div>
                         <div className="tb-qty-wrap">
-                          <button onClick={() => setCartItems(cartItems.map((i, iIdx) => iIdx === idx && i.qty > 1 ? {...i, qty: i.qty - 1} : i))} className="tb-qty-btn">-</button>
+                          <button
+                            onClick={() => {
+                              const nextCart = cartItems
+                                .map((i, iIdx) => (iIdx === idx ? { ...i, qty: i.qty - 1 } : i))
+                                .filter(i => i.qty > 0);
+                              syncCartState(activeOrderTable.id, nextCart);
+                            }}
+                            className="tb-qty-btn"
+                          >
+                            -
+                          </button>
                           <span className="tb-qty-num">{item.qty}</span>
-                          <button onClick={() => setCartItems(cartItems.map((i, iIdx) => iIdx === idx ? {...i, qty: i.qty + 1} : i))} className="tb-qty-btn">+</button>
+                          <button
+                            onClick={() => {
+                              const nextCart = cartItems.map((i, iIdx) =>
+                                iIdx === idx ? { ...i, qty: i.qty + 1 } : i
+                              );
+                              syncCartState(activeOrderTable.id, nextCart);
+                            }}
+                            className="tb-qty-btn"
+                          >
+                            +
+                          </button>
                         </div>
                       </div>
                       <div className="tb-cart-bottom">
-                        <span>₹{item.price} x {item.qty} = ₹{itemTotal}</span>
+                        <span>
+                          ₹{item.price} x {item.qty} = ₹{itemTotal}
+                          {sentQty > 0 ? ` (In KOT: ${sentQty})` : ''}
+                        </span>
                         <span className="tb-cart-tax">{t('posTaxLabel')}: +₹{itemTax.toFixed(2)}</span>
                       </div>
                     </div>
@@ -745,11 +983,11 @@ export default function TablesModule() {
 
             <div className="tb-block">
               <label className="tb-label">{t('tbKitchenInstructionUpper')}</label>
-              <input 
-                type="text" 
-                placeholder={t('tbKitchenNotePlaceholder')} 
-                value={orderNote} 
-                onChange={e => setOrderNote(e.target.value)} 
+              <input
+                type="text"
+                placeholder={t('tbKitchenNotePlaceholder')}
+                value={orderNote}
+                onChange={e => setOrderNote(e.target.value)}
                 className="tb-input"
               />
             </div>
@@ -771,9 +1009,8 @@ export default function TablesModule() {
               </div>
             )}
 
-            {/* 💳 Split Payment button placed BEFORE Send KOT button */}
             <div className="tb-pay-col">
-              <button 
+              <button
                 onClick={() => {
                   setCashAmount('');
                   setOnlineAmount(totalAmount.toString());
@@ -784,30 +1021,29 @@ export default function TablesModule() {
               >
                 💳 {t('tbSplitCashOnlineBtn')}
               </button>
-              <button 
+              <button
                 onClick={() => handleSendKOT('Cash/Online')}
                 disabled={cartItems.length === 0}
                 className="tb-kot-btn"
               >
-                🖨️ {t('tbSendKotReceiptBtn')}
+                🖨️ {addedAfterKotItems.length > 0 ? `Send Added Items to KOT (+${addedAfterKotItems.reduce((s, i) => s + i.qty, 0)})` : t('tbSendKotReceiptBtn')}
               </button>
             </div>
           </div>
         </div>
 
-        {/* 💳 CASH VS ONLINE SPLIT PAYMENT MODAL */}
         {showSplitModal && (
           <div className="tb-overlay" onClick={() => setShowSplitModal(false)}>
             <div className="tb-modal" onClick={e => e.stopPropagation()}>
               <h3 className="tb-modal-title tb-mb">{t('tbSplitModalTitle')}</h3>
               <p className="tb-split-total">{t('tbTotalBillAmount')}: <strong className="tb-green">₹{totalAmount}</strong></p>
-              
+
               <div className="tb-block">
                 <label className="tb-label">{t('tbCashAmountLabel')} (₹):</label>
-                <input 
-                  type="number" 
-                  className="tb-input" 
-                  placeholder="0" 
+                <input
+                  type="number"
+                  className="tb-input"
+                  placeholder="0"
                   value={cashAmount}
                   onChange={e => {
                     const val = Number(e.target.value) || 0;
@@ -820,10 +1056,10 @@ export default function TablesModule() {
 
               <div className="tb-block tb-block-lg">
                 <label className="tb-label">{t('tbOnlineAmountLabel')} (₹):</label>
-                <input 
-                  type="number" 
-                  className="tb-input" 
-                  placeholder="0" 
+                <input
+                  type="number"
+                  className="tb-input"
+                  placeholder="0"
                   value={onlineAmount}
                   onChange={e => {
                     const val = Number(e.target.value) || 0;
@@ -835,7 +1071,7 @@ export default function TablesModule() {
               </div>
 
               <div className="tb-btn-row">
-                <button 
+                <button
                   onClick={() => {
                     const c = Number(cashAmount) || 0;
                     const o = Number(onlineAmount) || 0;
@@ -850,6 +1086,7 @@ export default function TablesModule() {
                     }
                     localStorage.removeItem(`table_order_id_${activeOrderTable.id}`);
                     localStorage.removeItem(`table_cart_${activeOrderTable.id}`);
+                    localStorage.removeItem(`table_last_sent_${activeOrderTable.id}`);
                     handleSendKOT(`Cash: ₹${c} | Online: ₹${o}`);
                     setShowSplitModal(false);
                   }}
@@ -866,9 +1103,6 @@ export default function TablesModule() {
     );
   }
 
-  // ==========================================
-  // STANDARD TABLES & AREAS FLOOR VIEW
-  // ==========================================
   return (
     <div className="tb">
       <style>{css}</style>
@@ -913,10 +1147,11 @@ export default function TablesModule() {
                 {areaTables.map(table => {
                   const status = table.status || 'Available';
                   const captainName = table.captain || 'Unassigned';
+                  const kitchenStatus = kitchenOrderStatuses[table.id];
 
                   return (
-                    <div 
-                      key={table.id} 
+                    <div
+                      key={table.id}
                       onClick={() => setSelectedTable({ ...table, areaId: area.id, areaName: area.name })}
                       className={`tb-table ${status === 'Available' ? 'is-available' : 'is-occupied'}`}
                     >
@@ -929,6 +1164,11 @@ export default function TablesModule() {
                         <div className={`tb-captain-pill ${captainName !== 'Unassigned' ? 'is-assigned' : ''}`}>
                           🧑‍✈️ {t('tbCaptainLabel')}: {captainName === 'Unassigned' ? t('tbUnassignedLabel') : captainName}
                         </div>
+                        {kitchenStatus && (
+                          <div className={`tb-kitchen-status-row is-${kitchenStatus.toLowerCase()}`}>
+                            🍳 Kitchen: <strong>{translateDbValue(kitchenStatus) || kitchenStatus}</strong>
+                          </div>
+                        )}
                       </div>
                       <div className="tb-table-cta">{t('tbManageTableCta')} ›</div>
                     </div>
@@ -948,9 +1188,18 @@ export default function TablesModule() {
               <button onClick={() => setSelectedTable(null)} className="tb-close-x">✕</button>
             </div>
 
+            {kitchenOrderStatuses[selectedTable.id] && (
+              <div className="tb-block">
+                <label className="tb-label">KITCHEN ORDER STATUS</label>
+                <div className={`tb-kitchen-status-row is-${kitchenOrderStatuses[selectedTable.id].toLowerCase()}`}>
+                  🍳 {translateDbValue(kitchenOrderStatuses[selectedTable.id]) || kitchenOrderStatuses[selectedTable.id]}
+                </div>
+              </div>
+            )}
+
             <div className="tb-block tb-block-lg">
               <label className="tb-label">{t('tbAssignCaptainUpper')}</label>
-              <select 
+              <select
                 className="tb-input tb-input-flush"
                 defaultValue={selectedTable.captain || 'Unassigned'}
                 onChange={(e) => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, selectedTable.status || 'Available', e.target.value, false)}
@@ -964,18 +1213,24 @@ export default function TablesModule() {
 
             <label className="tb-label">{t('tbActionsUpper')}</label>
             <div className="tb-action-col">
-              <button 
+              <button
                 onClick={() => {
                   localStorage.removeItem(`table_order_id_${selectedTable.id}`);
                   localStorage.removeItem(`table_cart_${selectedTable.id}`);
+                  localStorage.removeItem(`table_last_sent_${selectedTable.id}`);
+                  setKitchenOrderStatuses(prev => {
+                    const copy = { ...prev };
+                    delete copy[selectedTable.id];
+                    return copy;
+                  });
                   handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Available', selectedTable.captain, false);
-                }} 
+                }}
                 className="tb-action-clear"
               >
                 🟢 {t('tbClearTableBtn')}
               </button>
-              <button 
-                onClick={() => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Occupied', selectedTable.captain, true)} 
+              <button
+                onClick={() => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Occupied', selectedTable.captain, true)}
                 className="tb-action-open"
               >
                 🚀 {t('tbOpenPosTerminalBtn')}
@@ -995,17 +1250,16 @@ export default function TablesModule() {
           <form onSubmit={handleAddTable} className="tb-modal" onClick={e => e.stopPropagation()}>
             <h3 className="tb-modal-title tb-mb">{t('tbAddNewTableTitle')}</h3>
             <label className="tb-label">{t('tbTableNameUpper')}:</label>
-            <input className="tb-input" placeholder={t('tbTableNamePlaceholder')} value={newTableForm.tableName} onChange={e => setNewTableForm({...newTableForm, tableName: e.target.value})} required />
+            <input className="tb-input" placeholder={t('tbTableNamePlaceholder')} value={newTableForm.tableName} onChange={e => setNewTableForm({ ...newTableForm, tableName: e.target.value })} required />
             <label className="tb-label">{t('tbSectionAreaUpper')}:</label>
-            <input className="tb-input" placeholder={t('tbSectionAreaPlaceholder')} value={newTableForm.areaName} onChange={e => setNewTableForm({...newTableForm, areaName: e.target.value})} required />
+            <input className="tb-input" placeholder={t('tbSectionAreaPlaceholder')} value={newTableForm.areaName} onChange={e => setNewTableForm({ ...newTableForm, areaName: e.target.value })} required />
             <label className="tb-label">{t('tbSeatsPaxUpper')}:</label>
-            <input type="number" className="tb-input" value={newTableForm.pax} onChange={e => setNewTableForm({...newTableForm, pax: e.target.value})} required />
+            <input type="number" className="tb-input" value={newTableForm.pax} onChange={e => setNewTableForm({ ...newTableForm, pax: e.target.value })} required />
             <button type="submit" className="tb-add-btn tb-add-btn-full">{t('tbCreateTableBtn')}</button>
           </form>
         </div>
       )}
 
-      {/* MANAGE CAPTAINS MODAL */}
       {showCaptainManageModal && (
         <div className="tb-overlay" onClick={() => setShowCaptainManageModal(false)}>
           <div className="tb-modal tb-modal-md" onClick={e => e.stopPropagation()}>
@@ -1027,7 +1281,7 @@ export default function TablesModule() {
                         <div className="tb-cap-phone">📞 {c.phone || t('tbNoPhoneLabel')}</div>
                       </div>
                       <div className="tb-cap-btns">
-                        <button 
+                        <button
                           onClick={() => {
                             setEditingCaptain(c);
                             setNewCaptainForm({ name: c.name || '', phone: c.phone || '' });
@@ -1036,7 +1290,7 @@ export default function TablesModule() {
                         >
                           {t('tbEditBtn')}
                         </button>
-                        <button 
+                        <button
                           onClick={() => handleDeleteCaptain(cId)}
                           className="tb-del-btn"
                         >
@@ -1054,18 +1308,18 @@ export default function TablesModule() {
                 {editingCaptain ? `✏️ ${t('tbEditCaptainPrefix')}: ${editingCaptain.name}` : `+ ${t('tbAddNewCaptainTitle')}`}
               </h4>
               <label className="tb-label">{t('tbCaptainNameUpper')}:</label>
-              <input className="tb-input" placeholder={t('tbCaptainNamePlaceholder')} value={newCaptainForm.name} onChange={e => setNewCaptainForm({...newCaptainForm, name: e.target.value})} required />
-              
+              <input className="tb-input" placeholder={t('tbCaptainNamePlaceholder')} value={newCaptainForm.name} onChange={e => setNewCaptainForm({ ...newCaptainForm, name: e.target.value })} required />
+
               <label className="tb-label">{t('tbPhoneUpper')}:</label>
-              <input className="tb-input" placeholder={t('posTenDigitMobile')} value={newCaptainForm.phone} onChange={e => setNewCaptainForm({...newCaptainForm, phone: e.target.value})} />
-              
+              <input className="tb-input" placeholder={t('posTenDigitMobile')} value={newCaptainForm.phone} onChange={e => setNewCaptainForm({ ...newCaptainForm, phone: e.target.value })} />
+
               <div className="tb-btn-row">
                 <button type="submit" className="tb-captain-btn tb-captain-save">
                   {editingCaptain ? t('tbUpdateCaptainBtn') : t('tbSaveCaptainBtn')}
                 </button>
                 {editingCaptain && (
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     onClick={() => { setEditingCaptain(null); setNewCaptainForm({ name: '', phone: '' }); }}
                     className="tb-light-btn"
                   >
@@ -1078,7 +1332,6 @@ export default function TablesModule() {
         </div>
       )}
 
-      {/* 🧾 RECEIPT & PRINT PREVIEW MODAL */}
       {showReceiptModal && completedOrderReceipt && (
         <div className="tb-overlay" onClick={() => setShowReceiptModal(false)}>
           <div className="tb-modal tb-modal-sm" onClick={e => e.stopPropagation()}>
@@ -1093,7 +1346,7 @@ export default function TablesModule() {
               <div><strong>{t('receiptOrderId')}:</strong> {completedOrderReceipt.orderId}</div>
               <div><strong>{t('tbTableLabel')}:</strong> {completedOrderReceipt.tableName} ({completedOrderReceipt.areaName})</div>
               <div><strong>{t('tbCaptainLabel')}:</strong> {completedOrderReceipt.captain}</div>
-              <div><strong>{t('receiptType')}:</strong> {translateDbValue(completedOrderReceipt.orderType)}</div>
+              <div><strong>{t('receiptType')}:</strong> Dine-In</div>
               <div><strong>{t('receiptPayment')}:</strong> {translateDbValue(completedOrderReceipt.paymentMode)}</div>
               <div className="tb-receipt-line"></div>
               <div className="tb-receipt-bold">{t('receiptItemsHeading')}:</div>
@@ -1103,6 +1356,18 @@ export default function TablesModule() {
                   <span>₹{it.price * it.qty}</span>
                 </div>
               ))}
+              {completedOrderReceipt.newlyAddedItems && completedOrderReceipt.newlyAddedItems.length > 0 && (
+                <>
+                  <div className="tb-receipt-line"></div>
+                  <div className="tb-receipt-bold">Added After Previous KOT:</div>
+                  {completedOrderReceipt.newlyAddedItems.map((it, idx) => (
+                    <div key={`added-${idx}`} className="tb-receipt-row">
+                      <span>+{it.qty}x {it.name}</span>
+                      <span>₹{it.price * it.qty}</span>
+                    </div>
+                  ))}
+                </>
+              )}
               <div className="tb-receipt-line"></div>
               <div className="tb-receipt-row">
                 <span>{t('subtotal')}:</span>
@@ -1119,13 +1384,13 @@ export default function TablesModule() {
             </div>
 
             <div className="tb-btn-row">
-              <button 
+              <button
                 onClick={handlePrintReceipt}
                 className="tb-print-btn"
               >
                 🖨️ {t('tbPrintDownloadReceiptBtn')}
               </button>
-              <button 
+              <button
                 onClick={() => setShowReceiptModal(false)}
                 className="tb-done-btn"
               >
@@ -1178,6 +1443,7 @@ const css = `
 
 .tb-green { color: var(--green); }
 .tb-mb { margin-bottom: 16px !important; }
+.tb-mb-0 { margin-bottom: 0 !important; }
 
 .tb-header {
   display: flex;
@@ -1326,6 +1592,32 @@ const css = `
   border: 1px solid var(--line);
 }
 .tb-captain-pill.is-assigned { color: var(--green); background: #ecfdf5; border-color: #a7f3d0; }
+
+.tb-kitchen-status-row {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+}
+.tb-kitchen-status-row.is-new {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.tb-kitchen-status-row.is-preparing {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #b45309;
+}
+.tb-kitchen-status-row.is-completed {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
 
 .tb-table-cta {
   width: 100%;
@@ -1573,7 +1865,7 @@ const css = `
   background: linear-gradient(135deg, #0f172a, #1e293b);
   color: #fff;
 }
-.tb-pos-header-left { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.tb-pos-header-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .tb-pos-title { margin: 0; font-size: clamp(18px, 2.2vw, 22px); font-weight: 800; letter-spacing: -0.01em; }
 .tb-pos-captain {
   background: var(--green);
@@ -1584,6 +1876,18 @@ const css = `
   font-weight: 800;
   box-shadow: 0 4px 12px rgba(5, 150, 105, 0.4);
 }
+.tb-kitchen-badge {
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  background: #334155;
+  color: #fff;
+}
+.tb-kitchen-badge.is-new { background: #2563eb; color: #fff; }
+.tb-kitchen-badge.is-preparing { background: #d97706; color: #fff; }
+.tb-kitchen-badge.is-completed { background: #059669; color: #fff; }
+
 .tb-exit-btn {
   font-family: inherit;
   background: rgba(255, 255, 255, 0.14);
@@ -1602,6 +1906,52 @@ const css = `
 
 .tb-menu-panel { flex: 1.4; min-width: 0; padding: 26px; overflow-y: auto; border-right: 2px solid var(--line); }
 .tb-cart-panel { flex: 0 0 min(430px, 100%); background: #fff; display: flex; flex-direction: column; padding: 26px; overflow-y: auto; }
+
+.tb-menu-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.tb-menu-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: min(260px, 100%);
+}
+.tb-menu-search-input {
+  width: 100%;
+  font-family: inherit;
+  padding: 10px 34px 10px 14px;
+  border-radius: 12px;
+  border: 2px solid #cbd5e1;
+  background: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.tb-menu-search-input:focus {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16);
+}
+.tb-search-clear-btn {
+  position: absolute;
+  right: 8px;
+  background: #f1f5f9;
+  border: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+.tb-search-clear-btn:hover { background: #fee2e2; color: var(--red); }
 
 .tb-panel-title { margin: 0 0 16px 0; font-size: 13px; font-weight: 800; color: var(--ink-faint); letter-spacing: 0.06em; }
 
@@ -1630,26 +1980,50 @@ const css = `
 }
 .tb-food:hover { border-color: var(--green); background: #f0fdf9; transform: translateY(-4px); box-shadow: 0 16px 28px -10px rgba(5, 150, 105, 0.28); }
 .tb-food-name { font-size: 16px; font-weight: 800; color: #1e293b; margin-bottom: 10px; }
+.tb-food-in-cart { color: var(--green); font-size: 13px; }
 .tb-food-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tb-food-price { font-size: 18px; font-weight: 800; color: var(--green); }
 .tb-food-tax { font-size: 11px; font-weight: 800; background: #f1f5f9; color: #475569; padding: 4px 8px; border-radius: 8px; }
 
-.tb-type-row { display: flex; gap: 10px; }
-.tb-type-btn {
-  flex: 1;
-  font-family: inherit;
-  padding: 13px;
-  background: #f1f5f9;
-  color: var(--ink-soft);
-  border: 2px solid #cbd5e1;
-  border-radius: 12px;
-  font-weight: 800;
-  font-size: 15px;
-  cursor: pointer;
-  transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+.tb-added-after-box {
+  background: #fffbeb;
+  border: 1.5px solid #f59e0b;
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
 }
-.tb-type-btn:hover { transform: translateY(-2px); border-color: var(--green); }
-.tb-type-btn.is-active { background: var(--green); color: #fff; border-color: var(--green); box-shadow: 0 8px 18px rgba(5, 150, 105, 0.3); }
+.tb-added-after-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #92400e;
+  margin-bottom: 8px;
+}
+.tb-added-after-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #78350f;
+}
+.tb-added-after-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tb-after-tag {
+  margin-left: 8px;
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
 
 .tb-cart-list { flex: 1; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; padding-right: 2px; }
 .tb-cart-empty {
