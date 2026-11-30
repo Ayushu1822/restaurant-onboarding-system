@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+// FILE: src/components/KitchenModule.jsx
+import React, { useState, useEffect, useCallback } from 'react';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -15,72 +16,267 @@ const LOCALE_MAP = {
   Tamil: 'ta-IN',
 };
 
+function getLoggedInEmail() {
+  return (
+    localStorage.getItem('userEmail') ||
+    localStorage.getItem('user_email') ||
+    sessionStorage.getItem('userEmail') ||
+    sessionStorage.getItem('user_email') ||
+    ''
+  ).trim();
+}
+
+function getAuthHeaders() {
+  const token =
+    localStorage.getItem('auth_token') ||
+    sessionStorage.getItem('auth_token');
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  };
+}
+
+function normalizeWorkflowStatus(rawStatus) {
+  const cleaned = String(rawStatus || '').trim();
+  const upper = cleaned.toUpperCase();
+  if (!upper || upper === 'NEW' || upper === 'PENDING' || upper === 'RUNNING ADDITION') {
+    return 'New';
+  }
+  if (
+    upper === 'PREPARING' ||
+    upper === 'IN_PROGRESS' ||
+    upper === 'IN PROGRESS' ||
+    upper === 'COOKING' ||
+    upper === 'ACCEPTED' ||
+    upper === 'READY'
+  ) {
+    return 'Preparing';
+  }
+  if (upper === 'COMPLETED' || upper === 'DONE' || upper === 'SERVED' || upper === 'DELIVERED' || upper === 'PICKED UP') {
+    return 'Completed';
+  }
+  return 'New';
+}
+
+function safeParseJson(raw, fallback) {
+  if (!raw) return fallback;
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function extractTableRefFromOrder(order) {
+  const rawCandidates = [
+    order?.tableName,
+    order?.table,
+    order?.tableNumber,
+    order?.displayId,
+    order?.customerName
+  ].filter(Boolean);
+
+  for (const candidate of rawCandidates) {
+    const str = String(candidate).trim();
+    const match = str.match(/table\s+([a-z0-9_-]+)/i);
+    if (match && match[1]) {
+      return match[1].toLowerCase();
+    }
+  }
+  return '';
+}
+
+function getPersistedAfterKotItems(email, order) {
+  const collected = [];
+  const scope = (email || 'default').toLowerCase();
+  const tableRef = extractTableRefFromOrder(order);
+
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      const isAfterKotKey =
+        key.startsWith(`table_after_kot_${scope}_`) ||
+        key.startsWith(`table_after_kot_history_${scope}_`) ||
+        key.startsWith('table_after_kot_') ||
+        key.startsWith('table_after_kot_history_') ||
+        (tableRef && (key.includes(`_${tableRef}`) || key.endsWith(`_${tableRef}`)));
+
+      if (isAfterKotKey) {
+        const parsed = safeParseJson(localStorage.getItem(key), []);
+        if (Array.isArray(parsed)) {
+          parsed.forEach(entry => {
+            if (entry && (entry.name || entry.itemName)) {
+              collected.push(entry);
+            }
+          });
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+
+  return collected;
+}
+
 export default function KitchenModule() {
   const { t, translateDbValue, getLocalizedField, language } = useLanguage();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchKitchenOrders = () => {
-    const userEmail = localStorage.getItem('userEmail') || '';
+  const fetchKitchenOrders = useCallback(() => {
+    const userEmail = getLoggedInEmail();
 
-    fetch(`${API_BASE_URL}/api/v1/orders?email=${userEmail}`)
+    fetch(`${API_BASE_URL}/api/v1/orders?email=${encodeURIComponent(userEmail)}`, {
+      headers: getAuthHeaders()
+    })
       .then(res => {
         if (!res.ok) throw new Error('Server error');
         return res.json();
       })
       .then(data => {
-        if (Array.isArray(data) && data.length > 0) {
-          setOrders(data);
-        } else {
-          setOrders([]);
-        }
+        const list = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.orders)
+            ? data.orders
+            : Array.isArray(data?.content)
+              ? data.content
+              : [];
+        setOrders(list);
         setLoading(false);
       })
       .catch(err => {
-        console.warn("Backend fetch failed:", err);
+        console.warn('Backend fetch failed:', err);
         setOrders([]);
         setLoading(false);
       });
-  };
+  }, []);
 
   useEffect(() => {
     fetchKitchenOrders();
-    const interval = setInterval(fetchKitchenOrders, 10000); // Live poll every 10s
-    return () => clearInterval(interval);
-  }, []);
+    const interval = window.setInterval(fetchKitchenOrders, 10000);
+    const handleExternalUpdate = () => fetchKitchenOrders();
 
-  const handleUpdateStatus = (orderId, newStatus) => {
-    setOrders(prev => prev.map(o => {
-      const oid = o.id || o.orderId || o.displayId;
-      if (oid === orderId || o.displayId === orderId) {
-        return { ...o, status: newStatus };
-      }
-      return o;
-    }));
+    window.addEventListener('kitchenOrderUpdated', handleExternalUpdate);
+    window.addEventListener('storage', handleExternalUpdate);
 
-    fetch(`${API_BASE_URL}/api/v1/orders/${orderId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: newStatus })
-    }).catch(() => {});
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('kitchenOrderUpdated', handleExternalUpdate);
+      window.removeEventListener('storage', handleExternalUpdate);
+    };
+  }, [fetchKitchenOrders]);
+
+  const handleUpdateStatus = (order, newStatus) => {
+    const orderId = order?.id || order?.orderId || order?.displayId;
+    const normalizedStatus = normalizeWorkflowStatus(newStatus);
+    const tableRef = extractTableRefFromOrder(order);
+
+    setOrders(prev =>
+      prev.map(o => {
+        const oid = o.id || o.orderId || o.displayId;
+        if (oid === orderId || o.displayId === orderId) {
+          return {
+            ...o,
+            status: normalizedStatus,
+            kitchenStatus: normalizedStatus,
+            kotStatus: normalizedStatus
+          };
+        }
+        return o;
+      })
+    );
+
+    window.dispatchEvent(
+      new CustomEvent('kitchenOrderUpdated', {
+        detail: {
+          orderId,
+          tableId: order?.tableId || (tableRef ? `t${tableRef.replace(/^t/, '')}` : ''),
+          tableName: order?.tableName || tableRef || '',
+          status: normalizedStatus
+        }
+      })
+    );
+
+    if (orderId) {
+      fetch(`${API_BASE_URL}/api/v1/orders/${encodeURIComponent(orderId)}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          status: normalizedStatus,
+          kitchenStatus: normalizedStatus,
+          kotStatus: normalizedStatus
+        })
+      }).catch(() => {});
+    }
   };
 
-  const handleDeleteOrder = (orderId) => {
-    setOrders(prev => prev.filter(o => {
-      const oid = o.id || o.orderId || o.displayId;
-      return oid !== orderId && o.displayId !== orderId;
-    }));
+  const handleDeleteOrder = (order) => {
+    const orderId = order?.id || order?.orderId || order?.displayId;
+    const tableRef = extractTableRefFromOrder(order);
 
-    fetch(`${API_BASE_URL}/api/v1/orders/${orderId}`, {
-      method: 'DELETE'
-    }).catch(() => {});
+    setOrders(prev =>
+      prev.filter(o => {
+        const oid = o.id || o.orderId || o.displayId;
+        return oid !== orderId && o.displayId !== orderId;
+      })
+    );
+
+    window.dispatchEvent(
+      new CustomEvent('kitchenOrderUpdated', {
+        detail: {
+          orderId,
+          tableId: order?.tableId || (tableRef ? `t${tableRef.replace(/^t/, '')}` : ''),
+          tableName: order?.tableName || tableRef || '',
+          status: 'Completed'
+        }
+      })
+    );
+
+    if (orderId) {
+      fetch(`${API_BASE_URL}/api/v1/orders/${encodeURIComponent(orderId)}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders()
+      }).catch(() => {});
+    }
   };
 
-  // 🖨️ Thermal KOT Slip Print Handler (Fetches live updated settings from backend & localStorage)
+  const getAddedItemsForOrder = (order) => {
+    const email = getLoggedInEmail();
+    const persistedEntries = getPersistedAfterKotItems(email, order);
+    const persistedNames = new Set(
+      persistedEntries.map(entry => String(entry?.name || entry?.itemName || '').trim().toLowerCase())
+    );
+    const rawNewlyAdded = Array.isArray(order?.newlyAddedItems)
+      ? order.newlyAddedItems
+      : Array.isArray(order?.addedItems)
+        ? order.addedItems
+        : [];
+    const items = order?.items || order?.orderItems || order?.order_items || [];
+    const wasRunningAddition = String(order?.status || '').trim().toLowerCase() === 'running addition';
+
+    const addedFromItems = items.filter(it => {
+      const itemName = String(it?.itemName || it?.item_name || it?.name || '').trim().toLowerCase();
+      return Boolean(
+        it?.addedAfterKot ||
+        it?.isNewItem ||
+        it?.addedAfterInitialKot ||
+        (itemName && persistedNames.has(itemName))
+      );
+    });
+
+    if (addedFromItems.length > 0) return addedFromItems;
+    if (rawNewlyAdded.length > 0) return rawNewlyAdded;
+    if (persistedEntries.length > 0) return persistedEntries;
+    if (wasRunningAddition && items.length > 0) return items;
+    return [];
+  };
+
   const handlePrintKOT = async (order) => {
-    const userEmail = localStorage.getItem('userEmail') || '';
+    const userEmail = getLoggedInEmail();
 
-    // Default fallback config
     let activeConfig = {
       restaurantName: 'RESTAURANT',
       branchName: '',
@@ -89,29 +285,26 @@ export default function KitchenModule() {
     };
 
     try {
-      // 1. Try loading from localStorage first
       const storedCfg = localStorage.getItem('receiptConfig');
       if (storedCfg) {
         activeConfig = { ...activeConfig, ...JSON.parse(storedCfg) };
       }
 
-      // 2. Force-fetch latest live profile from backend to ensure updated name
       if (userEmail) {
-        const res = await fetch(`${API_BASE_URL}/api/v1/restaurants/email/${userEmail}`);
+        const res = await fetch(`${API_BASE_URL}/api/v1/restaurants/email/${encodeURIComponent(userEmail)}`, {
+          headers: getAuthHeaders()
+        });
         if (res.ok) {
           const profileData = await res.json();
           if (profileData && profileData.receiptConfig) {
-            let backendCfg = profileData.receiptConfig;
-            if (typeof backendCfg === 'string') {
-              try { backendCfg = JSON.parse(backendCfg); } catch (e) {}
-            }
+            const backendCfg = safeParseJson(profileData.receiptConfig, {});
             activeConfig = { ...activeConfig, ...backendCfg };
             localStorage.setItem('receiptConfig', JSON.stringify(activeConfig));
           }
         }
       }
     } catch (e) {
-      console.error("Error fetching live receipt config:", e);
+      console.error('Error fetching live receipt config:', e);
     }
 
     const printWindow = window.open('', '_blank', 'width=450,height=600');
@@ -121,14 +314,20 @@ export default function KitchenModule() {
     }
 
     const items = order.items || order.orderItems || order.order_items || [];
+    const addedAfterKot = getAddedItemsForOrder(order);
+    const addedNamesSet = new Set(
+      addedAfterKot.map(it => String(it?.itemName || it?.item_name || it?.name || '').trim().toLowerCase())
+    );
+
     const itemsHtml = items.map(it => {
+      const rawName = it.itemName || it.item_name || it.name || t('kdsFoodItem');
       const localizedName =
         getLocalizedField(it, 'itemName') ||
         getLocalizedField(it, 'name') ||
-        it.itemName ||
-        it.item_name ||
-        it.name ||
-        t('kdsFoodItem');
+        rawName;
+      const isAddedAfter =
+        Boolean(it?.addedAfterKot || it?.isNewItem) ||
+        addedNamesSet.has(String(rawName).trim().toLowerCase());
       const localizedDesc =
         getLocalizedField(it, 'itemDescription') ||
         getLocalizedField(it, 'description') ||
@@ -137,11 +336,33 @@ export default function KitchenModule() {
         '';
       return `
         <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-          <span>${it.quantity || it.qty || 1}x ${localizedName}</span>
+          <span>${it.quantity || it.qty || 1}x ${localizedName}${isAddedAfter ? ' [ADDED AFTER KOT]' : ''}</span>
           <span>${localizedDesc}</span>
         </div>
       `;
     }).join('');
+
+    const addedSectionHtml = addedAfterKot.length > 0
+      ? `
+        <div class="line"></div>
+        <div class="bold" style="margin-bottom: 4px;">ADDED AFTER KOT:</div>
+        ${addedAfterKot.map(it => {
+          const localizedName =
+            getLocalizedField(it, 'itemName') ||
+            getLocalizedField(it, 'name') ||
+            it.itemName ||
+            it.item_name ||
+            it.name ||
+            t('kdsFoodItem');
+          return `
+            <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
+              <span>+${it.quantity || it.qty || 1}x ${localizedName}</span>
+              <span>NEW</span>
+            </div>
+          `;
+        }).join('')}
+      `
+      : '';
 
     const orderTypeLabel = translateDbValue(order.type || order.orderType || 'Dine-In');
     const channelLabel = translateDbValue(order.channel || 'COUNTER');
@@ -172,6 +393,7 @@ export default function KitchenModule() {
           <div class="line"></div>
           <div class="bold" style="margin-bottom: 6px;">${t('kdsItems')}</div>
           ${itemsHtml}
+          ${addedSectionHtml}
           <div class="line"></div>
           <div class="center" style="font-size: 10px;">${t('kdsPrepareFresh')}</div>
           <script>
@@ -187,8 +409,8 @@ export default function KitchenModule() {
   };
 
   const activeOrders = orders.filter(o => {
-    const st = (o.status || 'New').toLowerCase();
-    return st !== 'completed' && st !== 'delivered' && st !== 'picked up';
+    const rawStatus = o.kitchenStatus || o.kotStatus || o.status || 'New';
+    return normalizeWorkflowStatus(rawStatus) !== 'Completed';
   });
 
   return (
@@ -219,27 +441,38 @@ export default function KitchenModule() {
         <div className="kds-grid">
           {activeOrders.map((o, idx) => {
             const orderId = o.id || o.orderId || o.displayId;
-            const displayId = o.displayId || o.display_id || `#ORD-${idx+1}`;
+            const displayId = o.displayId || o.display_id || `#ORD-${idx + 1}`;
             const customerName = o.customer || o.customerName || o.customer_name || t('kdsWalkInGuest');
             const orderType = o.type || o.orderType || o.order_type || 'Dine-In';
             const channel = o.channel || 'COUNTER';
-            const status = o.status || 'New';
+            const rawStatus = o.kitchenStatus || o.kotStatus || o.status || 'New';
+            const workflowStatus = normalizeWorkflowStatus(rawStatus);
+            const isRunningAddition = String(o.status || '').trim().toLowerCase() === 'running addition';
 
             const specialNote = o.customerRequest || o.customer_request || o.notes || o.specialNote || o.instruction || '';
             const items = o.items || o.orderItems || o.order_items || [];
-
-            const currentStatus = status.toLowerCase();
-            const showMarkReady = currentStatus === 'new' || currentStatus === 'preparing' || currentStatus === '';
+            const addedAfterKot = getAddedItemsForOrder(o);
+            const addedNamesSet = new Set(
+              addedAfterKot.map(it => String(it?.itemName || it?.item_name || it?.name || '').trim().toLowerCase())
+            );
 
             return (
               <div
                 key={orderId || idx}
-                className={`kds-card ${currentStatus === 'ready' ? 'is-ready' : 'is-cooking'}`}
+                className={`kds-card ${workflowStatus === 'Preparing' ? 'is-ready' : 'is-cooking'}`}
               >
                 <div className="kds-card-header">
                   <div className="kds-badges">
                     <span className="kds-id">{displayId}</span>
                     <span className="kds-channel">{translateDbValue(channel)}</span>
+                    {addedAfterKot.length > 0 && (
+                      <span className="kds-added-pill">
+                        +{addedAfterKot.reduce((sum, it) => sum + (Number(it.quantity || it.qty) || 1), 0)} Added After KOT
+                      </span>
+                    )}
+                    {isRunningAddition && (
+                      <span className="kds-addition-tag">Add-on KOT</span>
+                    )}
                   </div>
                   <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                     <button
@@ -264,16 +497,41 @@ export default function KitchenModule() {
                   </div>
                 )}
 
+                {addedAfterKot.length > 0 && (
+                  <div className="kds-added-box">
+                    <div className="kds-added-title">✨ Added After Initial KOT</div>
+                    <div className="kds-added-list">
+                      {addedAfterKot.map((addIt, aIdx) => {
+                        const addName =
+                          getLocalizedField(addIt, 'itemName') ||
+                          getLocalizedField(addIt, 'name') ||
+                          addIt.itemName ||
+                          addIt.item_name ||
+                          addIt.name ||
+                          t('kdsFoodItem');
+                        const addQty = addIt.quantity || addIt.qty || 1;
+                        return (
+                          <div key={`add-${aIdx}`} className="kds-added-row">
+                            <span><strong>+{addQty}x</strong> {addName}</span>
+                            <span className="kds-added-badge">ADDED AFTER KOT</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div className="kds-items">
                   {items.map((it, iIdx) => {
+                    const rawName = it.itemName || it.item_name || it.name || t('kdsFoodItem');
                     const itemName =
                       getLocalizedField(it, 'itemName') ||
                       getLocalizedField(it, 'name') ||
-                      it.itemName ||
-                      it.item_name ||
-                      it.name ||
-                      t('kdsFoodItem');
+                      rawName;
                     const itemQty = it.quantity || it.qty || 1;
+                    const isAddedAfter =
+                      Boolean(it?.addedAfterKot || it?.isNewItem) ||
+                      addedNamesSet.has(String(rawName).trim().toLowerCase());
                     const itemDesc =
                       getLocalizedField(it, 'itemDescription') ||
                       getLocalizedField(it, 'description') ||
@@ -282,9 +540,14 @@ export default function KitchenModule() {
                       it.description ||
                       '';
                     return (
-                      <div key={iIdx} className="kds-item">
+                      <div key={iIdx} className={`kds-item ${isAddedAfter ? 'is-added-after' : ''}`}>
                         <span className="kds-item-qty">{itemQty}x</span>
-                        <span className="kds-item-name">{itemName}</span>
+                        <span className="kds-item-name">
+                          {itemName}
+                          {isAddedAfter && (
+                            <span className="kds-item-added-tag">Added After KOT</span>
+                          )}
+                        </span>
                         {itemDesc && (
                           <span className="kds-item-desc">({itemDesc})</span>
                         )}
@@ -294,23 +557,39 @@ export default function KitchenModule() {
                 </div>
 
                 <div className="kds-footer">
-                  <div className="kds-actions">
-                    <span className="kds-status">
-                      {t('kdsStatusLabel')} {translateDbValue(status)}
+                  <div className="kds-status-bar">
+                    <span className={`kds-status is-${workflowStatus.toLowerCase()}`}>
+                      {t('kdsStatusLabel')} {translateDbValue(workflowStatus) || workflowStatus}
                     </span>
+                    <div className="kds-stage-group" role="group" aria-label="Order stage">
+                      {['New', 'Preparing', 'Completed'].map(stage => (
+                        <button
+                          key={stage}
+                          type="button"
+                          onClick={() => handleUpdateStatus(o, stage)}
+                          className={`kds-stage-btn ${workflowStatus === stage ? 'is-active' : ''}`}
+                        >
+                          {translateDbValue(stage) || stage}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-                    {showMarkReady && (
+                  <div className="kds-actions">
+                    {workflowStatus === 'New' && (
                       <button
-                        onClick={() => handleUpdateStatus(orderId, 'Ready')}
+                        type="button"
+                        onClick={() => handleUpdateStatus(o, 'Preparing')}
                         className="kds-btn kds-btn-ready"
                       >
-                        ✅ {t('kdsMarkReady')}
+                        🍳 Start Preparing
                       </button>
                     )}
 
-                    {currentStatus === 'ready' && (
+                    {workflowStatus === 'Preparing' && (
                       <button
-                        onClick={() => handleUpdateStatus(orderId, 'Completed')}
+                        type="button"
+                        onClick={() => handleUpdateStatus(o, 'Completed')}
                         className="kds-btn kds-btn-complete"
                       >
                         🚀 {t('kdsComplete')}
@@ -318,7 +597,8 @@ export default function KitchenModule() {
                     )}
 
                     <button
-                      onClick={() => handleDeleteOrder(orderId)}
+                      type="button"
+                      onClick={() => handleDeleteOrder(o)}
                       className="kds-btn-clear"
                       title={t('kdsClearTitle')}
                     >
@@ -335,7 +615,6 @@ export default function KitchenModule() {
   );
 }
 
-/* ---------- Styles (frontend only) ---------- */
 const css = `
 @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap');
 
@@ -459,7 +738,7 @@ const css = `
 
 .kds-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 22px;
 }
 
@@ -517,6 +796,23 @@ const css = `
   font-size: 11px;
   font-weight: 800;
 }
+.kds-added-pill {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.kds-addition-tag {
+  background: #ede9fe;
+  color: #5b21b6;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 800;
+}
 .kds-type {
   background: #dcfce7;
   color: #15803d;
@@ -562,9 +858,47 @@ const css = `
 }
 .kds-note-label { font-weight: 800; color: #b45309; }
 
+.kds-added-box {
+  background: #fffbeb;
+  border: 1.5px solid #f59e0b;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.kds-added-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #92400e;
+  margin-bottom: 6px;
+}
+.kds-added-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.kds-added-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #78350f;
+}
+.kds-added-badge {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
 .kds-items {
   flex: 1;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -581,6 +915,10 @@ const css = `
   border-radius: 10px;
   transition: background 0.15s ease;
 }
+.kds-item.is-added-after {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+}
 .kds-item:hover { background: #f1f5f9; }
 .kds-item-qty {
   font-weight: 800;
@@ -593,11 +931,26 @@ const css = `
   font-size: 13px;
 }
 .kds-item-name { font-weight: 700; color: var(--ink); flex: 1; }
+.kds-item-added-tag {
+  margin-left: 8px;
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+}
 .kds-item-desc { font-size: 12px; color: var(--cooking); font-style: italic; font-weight: 600; }
 
-.kds-footer { border-top: 1px solid var(--line); padding-top: 14px; }
-.kds-actions { display: flex; gap: 8px; width: 100%; align-items: center; flex-wrap: wrap; }
-
+.kds-footer { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.kds-status-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .kds-status {
   font-size: 12px;
   font-weight: 800;
@@ -608,7 +961,35 @@ const css = `
   white-space: nowrap;
   transition: background 0.3s ease, color 0.3s ease;
 }
-.kds-card.is-ready .kds-status { color: var(--ready); background: var(--ready-bg); }
+.kds-status.is-preparing { color: var(--ready); background: var(--ready-bg); }
+.kds-status.is-completed { color: var(--go-dark); background: #d1fae5; }
+
+.kds-stage-group {
+  display: flex;
+  gap: 4px;
+  background: #f1f5f9;
+  padding: 3px;
+  border-radius: 9px;
+}
+.kds-stage-btn {
+  font-family: inherit;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 5px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.kds-stage-btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.kds-actions { display: flex; gap: 8px; width: 100%; align-items: center; flex-wrap: wrap; }
 
 .kds-btn {
   flex: 1;
