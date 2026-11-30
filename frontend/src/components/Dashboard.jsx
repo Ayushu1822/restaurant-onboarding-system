@@ -57,8 +57,36 @@ const PROFILE_ICONS = {
 };
 
 const STATUS_COLORS = { New: '#0284c7', Accepted: '#d97706', Preparing: '#ea580c', Ready: '#7c3aed', 'Picked Up': '#16a34a', Completed: '#16a34a' };
-const STATUS_ICONS = { New: '🆕', Accepted: '👍', Preparing: '🍳', Ready: '📦', 'Picked Up': '✅' };
 const NEXT_STATUS = { New: 'Accepted', Accepted: 'Preparing', Preparing: 'Ready', Ready: 'Picked Up' };
+
+// Status pill shown in the dark header of the detail panel
+const DETAIL_PILL = {
+  New: { background: '#bae6fd', color: '#075985' },
+  Accepted: { background: '#fbbf24', color: '#78350f' },
+  Preparing: { background: '#fdba74', color: '#7c2d12' },
+  Ready: { background: '#ddd6fe', color: '#4c1d95' },
+  'Picked Up': { background: '#86efac', color: '#14532d' },
+  Completed: { background: '#86efac', color: '#14532d' }
+};
+
+// Customer avatar colours (picked from the customer's name so each person keeps the same colour)
+const AVATAR_COLORS = ['#0f766e', '#e8890c', '#7c3aed', '#0284c7', '#db2777', '#16a34a'];
+const avatarColor = (name) => {
+  const s = String(name || '');
+  let sum = 0;
+  for (let i = 0; i < s.length; i += 1) sum += s.charCodeAt(i);
+  return AVATAR_COLORS[sum % AVATAR_COLORS.length];
+};
+const getInitials = (name) =>
+  String(name || '?').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+
+// Colour class for the Delivery / Takeaway / Dine-in pill
+const typeClass = (value) => {
+  const s = String(value || '').toLowerCase();
+  if (s.includes('take') || s.includes('pick')) return 'tTake';
+  if (s.includes('dine')) return 'tDine';
+  return 'tDel';
+};
 
 // Reads "dd/mm/yyyy, hh:mm:ss am" (en-IN) as well as ISO timestamps.
 const parseOrderDate = (value) => {
@@ -115,7 +143,6 @@ export default function Dashboard({ user, onLogout }) {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [hoveredTab, setHoveredTab] = useState(null);
-  const [hoveredCardId, setHoveredCardId] = useState(null);
   const [prepMinutes, setPrepMinutes] = useState(20);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [orderSearch, setOrderSearch] = useState('');
@@ -186,6 +213,7 @@ export default function Dashboard({ user, onLogout }) {
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
   const [orderNote, setOrderNote] = useState('');
+  const [noteOpen, setNoteOpen] = useState(false);
   const [savingOrderNotes, setSavingOrderNotes] = useState(false);
 
   const knownOrderIdsRef = useRef(new Set());
@@ -205,6 +233,7 @@ export default function Dashboard({ user, onLogout }) {
 
   useEffect(() => {
     setOrderNote(getOrderNote(selectedOrder));
+    setNoteOpen(false);
   }, [selectedOrder?.orderId]);
 
   const showToast = (text, type = 'success') => {
@@ -515,9 +544,9 @@ export default function Dashboard({ user, onLogout }) {
   const getNextActionLabel = (status) => {
     switch (status) {
       case 'New': return t('actionAcceptOrder');
-      case 'Accepted': return `🍳 ${t('actionStartPreparing')}`;
-      case 'Preparing': return `📦 ${t('actionMarkReady')}`;
-      case 'Ready': return `${t('actionCompleteHandOver')} ✓`;
+      case 'Accepted': return t('actionStartPreparing');
+      case 'Preparing': return t('actionMarkReady');
+      case 'Ready': return t('actionCompleteHandOver');
       default: return t('statusCompleted');
     }
   };
@@ -700,6 +729,8 @@ export default function Dashboard({ user, onLogout }) {
   const todayItems = todayOrders.reduce((sum, o) => sum + o.items.reduce((s, it) => s + (Number(it.qty) || 0), 0), 0);
   const todayRevenue = todayOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
   const tablePct = tableStats.total ? Math.round((tableStats.occupied / tableStats.total) * 100) : 0;
+  const acceptedCount = countByStatus('Accepted');
+  const newCount = countByStatus('New');
 
   const ownerInitials = String(profileData.ownerName || 'A')
     .split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || 'A';
@@ -707,8 +738,10 @@ export default function Dashboard({ user, onLogout }) {
   return (
     <div className="dashRoot" style={styles.container}>
       <style>{`
-        /* ================= LIGHT THEME + PURPLE =================
-           Brand colours live here. Change these 6 values to re-theme. */
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+        /* ================= LIGHT THEME + TEAL =================
+           Brand colours live here. Change these values to re-theme. */
         .dashRoot {
           --brand: #0d9488;
           --brand-d: #0f766e;
@@ -716,18 +749,23 @@ export default function Dashboard({ user, onLogout }) {
           --brand-tint: #ccfbf1;
           --brand-wash: #f0fdfa;
           --brand-line: #99f6e4;
+          --deep: #0f5f57;
+          --deep-2: #134e4a;
           --gold: #d97706; --gold-l: #fbbf24; --ink: #0f172a;
           --line: #e2e8f0; --muted: #64748b; --icon: #64748b;
+          --page: #eef3f8;
           --ui-scale: .9; /* change to .85 / .95 to resize the whole dashboard */
           --sp-1: 8px; --sp-2: 12px; --sp-3: 16px; --sp-4: 24px;
           --ease: cubic-bezier(.22, .8, .3, 1);
           --shadow-sm: 0 1px 3px rgba(15,23,42,.06);
           --shadow-md: 0 8px 22px rgba(15,23,42,.10);
+          font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
           -webkit-tap-highlight-color: transparent;
         }
+        .dashRoot button, .dashRoot input, .dashRoot textarea { font-family: inherit; }
 
         /* ---------- Keyframes ---------- */
-        @keyframes dFadeUp   { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+        @keyframes dFadeUp   { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
         @keyframes dFadeIn   { from { opacity: 0; } to { opacity: 1; } }
         @keyframes dSlideLeft{ from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
         @keyframes dSlideRight{from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
@@ -737,34 +775,29 @@ export default function Dashboard({ user, onLogout }) {
         @keyframes dPulse    { 0% { box-shadow: 0 0 0 0 rgba(3,105,161,.45); } 70% { box-shadow: 0 0 0 9px rgba(3,105,161,0); } 100% { box-shadow: 0 0 0 0 rgba(3,105,161,0); } }
         @keyframes dRing     { 0%,100% { transform: rotate(0); } 15% { transform: rotate(16deg); } 30% { transform: rotate(-14deg); } 45% { transform: rotate(10deg); } 60% { transform: rotate(-6deg); } }
         @keyframes dShimmer  { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-        @keyframes dShine    { 0% { transform: translateX(-130%); } 60%, 100% { transform: translateX(330%); } }
         @keyframes dFloat    { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
-        @keyframes dLive     { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,.7); } 70% { box-shadow: 0 0 0 8px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } }
-        @keyframes dLate     { 0%, 100% { box-shadow: 0 0 0 0 rgba(245,158,11,0); } 50% { box-shadow: 0 0 16px 2px rgba(245,158,11,.5); } }
-        @keyframes dBump     { 0% { transform: scale(1); } 40% { transform: scale(1.3); } 100% { transform: scale(1); } }
-        @keyframes dBadge    { 0%, 100% { box-shadow: 0 0 0 0 rgba(251,191,36,.7); } 50% { box-shadow: 0 0 12px 3px rgba(251,191,36,.7); } }
-        @keyframes dBlink    { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
-        @keyframes dLogo     { 0%, 100% { text-shadow: 0 0 6px rgba(240,79,80,.4); } 50% { text-shadow: 0 0 14px rgba(240,79,80,.8); } }
+        @keyframes dLive     { 0% { box-shadow: 0 0 0 0 rgba(74,222,128,.7); } 70% { box-shadow: 0 0 0 7px rgba(74,222,128,0); } 100% { box-shadow: 0 0 0 0 rgba(74,222,128,0); } }
+        @keyframes dLate     { 0%, 100% { box-shadow: 0 2px 12px rgba(15,23,42,.05); } 50% { box-shadow: 0 0 14px 2px rgba(245,158,11,.4); } }
+        @keyframes dBadge    { 0%, 100% { box-shadow: 0 0 0 0 rgba(251,191,36,.7); } 50% { box-shadow: 0 0 10px 2px rgba(251,191,36,.7); } }
+        @keyframes dBlink    { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 
         /* ---------- Page load ---------- */
         .dashRoot .dashboardSidebar { animation: dSlideLeft .5s var(--ease) both; }
         .dashRoot .header           { animation: dFadeUp .5s var(--ease) .05s both; }
-        .dashRoot .ordersHeading    { animation: dFadeUp .5s var(--ease) .12s both; }
-        .dashRoot .orderToolbar     { animation: dFadeUp .5s var(--ease) .18s both; }
-        .dashRoot .tablesBar        { animation: dFadeUp .5s var(--ease) .15s both; }
+        .dashRoot .ordersHero       { animation: dFadeUp .5s var(--ease) .12s both; }
         .dashRoot .moduleFade       { animation: dFadeIn .35s var(--ease) both; }
 
         /* ---------- Global smoothness ---------- */
         .dashRoot button, .dashRoot li, .dashRoot a, .dashRoot input, .dashRoot textarea,
-        .dashRoot .orderSummary, .dashRoot .statusTab, .dashRoot .tablesBar {
+        .dashRoot .orderSummary, .dashRoot .statusTab {
           transition: transform .2s var(--ease), box-shadow .2s var(--ease), background-color .2s var(--ease),
                       border-color .2s var(--ease), color .2s var(--ease), opacity .2s var(--ease);
         }
-        .dashRoot button:active { transform: scale(.96) !important; }
+        .dashRoot button:active { transform: scale(.97) !important; }
         .dashRoot :focus-visible { outline: 3px solid rgba(13,148,136,.45); outline-offset: 2px; }
 
         /* ---------- Sidebar (white) ---------- */
-        .dashboardSidebar { position: relative; overflow: hidden; height: 100% !important; transition: width .3s var(--ease); background-color: #fff !important; border-right: 1px solid var(--line); box-shadow: 2px 0 14px rgba(15,23,42,.06); }
+        .dashboardSidebar { position: relative; overflow: hidden; height: 100% !important; transition: width .3s var(--ease); background-color: #fff !important; border-right: 1px solid #e8eef3; box-shadow: 2px 0 14px rgba(15,23,42,.04); }
         .sidebarToggle { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 36px; height: 36px; margin: 10px 0 8px 10px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--brand-wash); cursor: pointer; flex: 0 0 auto; }
         .dashboardSidebar > .sidebarToggle { align-self: flex-start; margin-left: 10px; margin-right: auto; }
         .sidebarToggle:hover { background: var(--brand-tint); border-color: var(--brand); transform: scale(1.06); }
@@ -772,7 +805,7 @@ export default function Dashboard({ user, onLogout }) {
         .sidebarToggle:hover span { background: var(--brand); }
         .sidebarNavLinks { display: flex; flex-direction: column; align-items: stretch; flex: 1 1 0 !important; min-height: 0; overflow: hidden !important; justify-content: space-evenly !important; padding: 4px 0 !important; gap: 0 !important; }
         .dashboardSidebarExpanded .brandBox { display: flex !important; }
-        .navItem { position: relative; display: flex; align-items: center; justify-content: center !important; flex: 1 1 0; min-height: 0 !important; max-height: 50px; height: auto !important; margin: 2px 6px !important; padding: 0 !important; cursor: pointer; border: 2px solid transparent; border-radius: 10px; color: #334155; background: transparent; }
+        .navItem { position: relative; display: flex; align-items: center; justify-content: center !important; flex: 1 1 0; min-height: 0 !important; max-height: 50px; height: auto !important; margin: 2px 6px !important; padding: 0 !important; cursor: pointer; border: 1.5px solid transparent; border-radius: 12px; color: #334155; background: transparent; }
         .dashboardSidebarExpanded .navItem { justify-content: flex-start !important; padding: 0 14px !important; }
         .dashboardSidebarExpanded .navItem > span:first-child { width: auto !important; flex: 1; justify-content: flex-start; }
         .dashboardSidebarExpanded .navItem > span:last-child { position: static; margin: 0 0 0 auto; font-size: 11px; }
@@ -781,12 +814,11 @@ export default function Dashboard({ user, onLogout }) {
         .navGlyph { display: block; flex: 0 0 24px; width: 24px; height: 24px; color: var(--icon); transition: transform .2s var(--ease), color .2s; }
         .navLabel { display: none; white-space: nowrap; line-height: 22px; font-size: 13px; font-weight: 700; color: #334155; }
         .dashboardSidebarExpanded .navLabel { display: inline; animation: dFadeIn .3s ease both; }
-        .navItem:hover { background: var(--brand-wash) !important; transform: translateX(3px); }
-        .navItem:hover .navGlyph { color: var(--brand); transform: scale(1.15); }
+        .navItem:hover { background: var(--brand-wash) !important; }
+        .navItem:hover .navGlyph { color: var(--brand); transform: scale(1.12); }
         .navItem:hover .navLabel { color: var(--brand-d); }
-        .navItem.navItemActive { background: var(--brand-tint) !important; }
-        .navItem.navItemActive::before { content: ""; position: absolute; left: -8px; top: 20%; bottom: 20%; width: 4px; border-radius: 0 4px 4px 0; background: var(--brand); }
-        .navItem.navItemActive .navGlyph { color: var(--brand); }
+        .navItem.navItemActive { background: var(--brand-tint) !important; border-color: #5eead4; }
+        .navItem.navItemActive .navGlyph { color: var(--brand-d); }
         .navItem.navItemActive .navLabel { color: var(--brand-d); }
         .navBadge { position: absolute; top: 2px; right: 2px; margin: 0 !important; min-width: 18px; text-align: center; background: var(--gold-l) !important; color: #422006 !important; animation: dBadge 1.8s ease-in-out infinite; }
         .dashboardSidebarExpanded .navBadge { position: static; margin-left: auto !important; }
@@ -797,24 +829,28 @@ export default function Dashboard({ user, onLogout }) {
         }
 
         /* ---------- Header (white) ---------- */
-        .header { box-shadow: 0 2px 14px rgba(15,23,42,.06); border-bottom: 2px solid transparent !important; border-image: linear-gradient(90deg, transparent, var(--brand-l), var(--gold-l), transparent) 1; }
-        .topBrand { display: flex; align-items: center; gap: 10px; min-width: 200px; text-align: left; color: var(--ink); }
-        .topBrandMark { color: #f04f50; font-size: 26px; display: inline-block; animation: dLogo 2.6s ease-in-out infinite; }
-        .topBrand strong { display: block; font-size: 16px; line-height: 1.2; letter-spacing: .01em; color: var(--ink); }
-        .topBrand small { display: block; color: var(--muted); font-size: 11px; line-height: 1.4; font-weight: 600; }
-        .headerActions { display: flex; align-items: center; gap: var(--sp-2); }
-        .alertButton { height: 38px; padding: 0 13px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: #334155; font-size: 12px; font-weight: 700; cursor: pointer; }
-        .alertButton span { margin-right: 6px; }
-        .alertButton:hover { background: var(--brand-wash); border-color: var(--brand); color: var(--brand-d); transform: translateY(-1px); }
+        .header { gap: 20px; box-shadow: 0 1px 0 rgba(15,23,42,.02); }
+        .topBrand { display: flex; align-items: center; gap: 10px; min-width: 150px; text-align: left; color: var(--ink); }
+        .topBrand strong { display: block; font-size: 18px; line-height: 1.2; font-weight: 800; letter-spacing: -.01em; color: var(--ink); }
+        .topBrand small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; font-weight: 500; }
+        .headerSearch { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; max-width: 560px; min-width: 0; height: 44px; padding: 0 16px; box-sizing: border-box; border: 1px solid #e3eaf0; border-radius: 12px; background: #f6f9fb; color: var(--muted); }
+        .headerSearch span { font-size: 17px; line-height: 1; }
+        .headerSearch input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 14px; font-weight: 500; }
+        .headerSearch input::placeholder { color: #94a3b8; }
+        .dashRoot .headerSearch:focus-within { border-color: var(--brand); background: #fff; box-shadow: 0 0 0 3px rgba(13,148,136,.14); }
+        .headerSpacer { flex: 1 1 auto; }
+        .headerActions { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
+        .alertButton { height: 42px; padding: 0 18px; border: 1px solid #e3eaf0; border-radius: 12px; background: #fff; color: #1e293b; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+        .alertButton:hover { background: var(--brand-wash); border-color: var(--brand); color: var(--brand-d); }
 
-        /* ---------- Profile button + dropdown ---------- */
+        /* ---------- Profile button + dropdown (unchanged behaviour) ---------- */
         .profileWrap { position: relative; }
-        .profileButton { display: flex; align-items: center; gap: 10px; height: 46px; padding: 4px 10px 4px 5px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: #334155; cursor: pointer; }
+        .profileButton { display: flex; align-items: center; gap: 10px; height: 46px; padding: 4px 10px 4px 5px; border: 1px solid transparent; border-radius: 12px; background: #fff; color: #334155; cursor: pointer; }
         .profileButton:hover, .profileButton[aria-expanded="true"] { background: var(--brand-wash); border-color: var(--brand-line); }
-        .profileInitials { position: relative; display: grid; place-items: center; flex: 0 0 auto; width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, var(--brand-l), var(--brand-d)); color: #fff; font-size: 13px; font-weight: 800; }
+        .profileInitials { position: relative; display: grid; place-items: center; flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, var(--brand-l), var(--brand-d)); color: #fff; font-size: 14px; font-weight: 800; }
         .profileName { min-width: 68px; text-align: left; }
-        .profileName strong { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 800; color: var(--ink); line-height: 1.25; }
-        .profileName small { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.3; }
+        .profileName strong { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.25; }
+        .profileName small { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.3; }
         .profileChevron { flex: 0 0 auto; color: var(--icon); transition: transform .25s var(--ease); }
         .profileChevron.open { transform: rotate(180deg); }
         .activeDot { position: absolute; right: -3px; bottom: -3px; width: 11px; height: 11px; border-radius: 50%; background: #22c55e; border: 2px solid #fff; animation: dBlink 1.4s ease-in-out infinite, dLive 2s infinite; }
@@ -836,131 +872,141 @@ export default function Dashboard({ user, onLogout }) {
         .pmItem.danger:hover { background: #fef2f2; }
         .pmDivider { height: 1px; margin: 6px 4px; background: #eef0f6; }
 
-        /* ---------- Tables bar ---------- */
-        .dashRoot .tablesBar { box-shadow: 0 2px 10px rgba(15,23,42,.06); }
-        .dashRoot .tablesBar:hover { background: var(--brand-tint) !important; transform: translateY(-1px); box-shadow: 0 2px 14px rgba(13,148,136,.18); }
-        .dashRoot .tblProg { width: 90px; height: 6px; border-radius: 4px; background: #e2e8f0; overflow: hidden; }
-        .dashRoot .tblProg i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--brand-l), var(--gold-l)); transition: width .6s var(--ease); }
+        /* ---------- Hero banner (replaces the old heading bar + tables bar) ---------- */
+        .ordersHero { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 18px 28px; flex-shrink: 0; margin: 18px 18px 16px; padding: 24px 28px; border-radius: 24px; color: #fff; background: linear-gradient(120deg, #0f766e 0%, #115e59 52%, #134e4a 100%); box-shadow: 0 14px 32px rgba(15,95,87,.22); }
+        .heroLeft { min-width: 0; }
+        .ordersHero h1 { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0; font-size: 30px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; color: #fff; }
+        .liveTag { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.18); color: #d1fae5; font-size: 12px; font-weight: 600; letter-spacing: 0; }
+        .liveDot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4ade80; animation: dLive 1.8s infinite; }
+        .heroSub { margin: 8px 0 0; font-size: 14px; font-weight: 500; color: rgba(255,255,255,.78); }
+        .heroStats { display: flex; align-items: stretch; flex-wrap: wrap; gap: 12px; }
+        .heroTile { min-width: 128px; padding: 16px 20px; box-sizing: border-box; border-radius: 16px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(4px); }
+        .heroTile b { display: block; font-size: 28px; line-height: 1.1; font-weight: 700; color: #fff; }
+        .heroTile small { display: block; margin-top: 6px; font-size: 13px; font-weight: 500; color: rgba(255,255,255,.72); }
+        .heroTile.tablesTile { min-width: 210px; display: flex; flex-direction: column; justify-content: center; gap: 10px; cursor: pointer; }
+        .heroTile.tablesTile:hover { background: rgba(255,255,255,.16); }
+        .heroTile.tablesTile span { font-size: 13px; font-weight: 500; color: rgba(255,255,255,.85); }
+        .dashRoot .tblProg { width: 100%; height: 7px; border-radius: 5px; background: rgba(255,255,255,.22); overflow: hidden; }
+        .dashRoot .tblProg i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #f5b301, #fbbf24); transition: width .6s var(--ease); }
 
-        /* ---------- Orders heading bar (2 rows) ---------- */
-        .ordersHeading { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px 12px; border-bottom: 2px solid #cbd5e1; background: #fff; box-shadow: 0 4px 14px rgba(15,23,42,.05); }
-        .ordersHeading h1 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 900; letter-spacing: -.02em; color: var(--ink); }
-        .dashRoot .ordersBar { flex-direction: column !important; align-items: stretch !important; flex-wrap: nowrap; gap: 10px; padding: 12px 18px !important; border-bottom: 2px solid var(--brand-line); background: linear-gradient(180deg, #fff, #f0fdfa); }
-        .dashRoot .ordersBar h1 { display: flex; align-items: center; white-space: nowrap; }
-        .dashRoot .barRow { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
-        .dashRoot .liveDot { display: inline-block; width: 9px; height: 9px; margin-right: 10px; border-radius: 50%; background: #10b981; animation: dBlink 1.1s ease-in-out infinite, dLive 1.8s infinite; }
-        .dashRoot .liveTag { font-style: normal; margin-left: 10px; padding: 2px 8px; border-radius: 6px; font-size: 10px; font-weight: 900; letter-spacing: .08em; color: #047857; background: #d1fae5; border: 1px solid #6ee7b7; }
-        .dashRoot .todayStats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-        .dashRoot .todayTag { font-size: 10px; font-weight: 900; letter-spacing: .1em; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; padding: 3px 8px; border-radius: 6px; }
-        .dashRoot .todayStat { display: flex; align-items: baseline; gap: 6px; padding: 5px 12px; border-radius: 10px; background: #fff; border: 1px solid var(--brand-line); box-shadow: 0 2px 8px rgba(13,148,136,.10); }
-        .dashRoot .todayStat b { font-size: 15px; font-weight: 900; color: var(--ink); }
-        .dashRoot .todayStat small { font-size: 11px; font-weight: 800; color: var(--muted); }
-        .dashRoot .todayStat.rev b { color: var(--gold); }
-
-        /* ---------- Status tabs / tools ---------- */
-        .orderToolbar { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; padding: 4px 0; }
-        .statusTabs, .orderTools { display: flex; align-items: center; gap: 8px; }
-        .statusTabs { min-width: 0; overflow-x: auto; padding: 4px 0; scrollbar-width: none; }
+        /* ---------- Status tabs + list tools ---------- */
+        .tabsRow { display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-bottom: 12px; }
+        .statusTabs { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; padding: 4px 2px; scrollbar-width: none; }
         .statusTabs::-webkit-scrollbar { display: none; }
-        .dashRoot .ordersBar .statusTabs { flex: 1 1 auto; flex-wrap: wrap; overflow: visible !important; width: auto !important; padding: 0; justify-content: flex-start; }
-        .orderTools { flex-shrink: 0; }
-        .dashRoot .ordersBar .orderTools { width: auto !important; margin-left: auto; }
-        .statusTab { white-space: nowrap; padding: 8px 14px; background: #fff; border: 2px solid #cbd5e1; border-radius: 24px; font-size: 12px; font-weight: 800; color: #334155; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
-        .statusTab span { margin-left: 4px; color: var(--muted); font-weight: 900; }
-        .statusTab i { font-style: normal; margin-right: 4px; }
-        .statusTab:hover { transform: translateY(-2px); border-color: var(--brand); box-shadow: 0 4px 12px rgba(13,148,136,.2); }
-        .statusTab.selected { color: #fff; background: var(--brand); border-color: var(--brand-d); box-shadow: 0 4px 14px rgba(13,148,136,.4); transform: translateY(-1px); }
-        .statusTab.selected span { color: #fff; }
-        .dashRoot .statusTab .cnt { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #f1f5f9; animation: dBump .4s ease; }
-        .dashRoot .statusTab.selected .cnt { background: rgba(255,255,255,.25); }
-        .orderTools > button, .searchOrders { height: 38px; border: 2px solid #cbd5e1; border-radius: 10px; background: #fff; color: var(--ink); font-weight: 700; }
-        .orderTools > button { width: 38px; font-size: 18px; cursor: pointer; display: grid; place-items: center; }
-        .orderTools > button:hover, .detailPrintButton:hover { transform: translateY(-2px) rotate(8deg); border-color: var(--brand); color: var(--brand); box-shadow: 0 2px 12px rgba(13,148,136,.25); }
-        .searchOrders { display: flex; align-items: center; gap: 8px; padding: 0 12px; box-sizing: border-box; }
-        .searchOrders span { font-size: 18px; color: var(--muted); }
-        .searchOrders input { width: 110px; border: 0; outline: 0; color: var(--ink); font-size: 12px; font-weight: 700; background: transparent; transition: width .3s var(--ease); }
-        .searchOrders input:focus { width: 160px; }
-        .dashRoot .searchOrders:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(13,148,136,.15); }
-        .orderTools .managePaused { width: auto; height: 36px; flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 2px solid #fecaca; border-radius: 8px; background: #fff; color: #dc2626; font-size: 12px; font-weight: 800; white-space: nowrap; cursor: pointer; }
-        .orderTools .managePaused b { background: #fef2f2; color: #dc2626; border-radius: 6px; padding: 2px 6px; border: 1.5px solid #f87171; font-weight: 900; }
+        .statusTab { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; padding: 10px 14px; background: transparent; border: 0; border-radius: 14px; font-size: 13px; font-weight: 600; color: #475569; cursor: pointer; }
+        .tabDot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+        .statusTab:hover { background: rgba(255,255,255,.7); }
+        .statusTab.selected { color: var(--ink); background: #fff; font-weight: 700; box-shadow: 0 4px 14px rgba(15,23,42,.08); }
+        .dashRoot .statusTab .cnt { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: rgba(15,23,42,.06); color: #334155; font-size: 12px; font-weight: 700; }
+        .dashRoot .statusTab.selected .cnt { background: #eef2f7; }
+        .listTools { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+        .listTools > button { height: 38px; border: 1px solid #e3eaf0; border-radius: 12px; background: #fff; color: var(--ink); font-weight: 700; cursor: pointer; }
+        .listTools .refreshBtn { width: 38px; font-size: 18px; display: grid; place-items: center; }
+        .listTools .refreshBtn:hover { border-color: var(--brand); color: var(--brand); transform: rotate(40deg); }
+        .listTools .managePaused { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-color: #fecaca; color: #dc2626; font-size: 12px; font-weight: 700; white-space: nowrap; }
+        .listTools .managePaused b { background: #fef2f2; color: #dc2626; border-radius: 6px; padding: 1px 6px; border: 1px solid #fca5a5; font-weight: 800; }
 
         /* ---------- Order cards ---------- */
-        .dashRoot .scrollCards { padding: var(--sp-1) 6px var(--sp-3) var(--sp-1) !important; gap: var(--sp-2) !important; scrollbar-width: thin; scrollbar-color: #99f6e4 transparent; }
-        .orderSummary { border-radius: 12px !important; padding: 16px !important; border: 2px solid #cbd5e1 !important; border-left: 5px solid var(--st, #cbd5e1) !important; box-shadow: 0 2px 10px rgba(15,23,42,.06); animation: dFadeUp .45s var(--ease) both; }
-        .orderSummary:hover { transform: translateY(-4px) scale(1.01); border-color: var(--brand) !important; box-shadow: 0 0 0 1px var(--brand), 0 8px 24px rgba(13,148,136,.24) !important; }
-        .orderSummary.isSelected { background: var(--brand-wash) !important; box-shadow: 0 0 0 1px var(--brand), 0 8px 24px rgba(13,148,136,.24) !important; }
+        .dashRoot .scrollCards { padding: 4px 8px 18px 2px !important; gap: 16px !important; scrollbar-width: thin; scrollbar-color: #99f6e4 transparent; }
+        .orderSummary { position: relative; overflow: hidden; padding: 0 0 18px !important; border: 1.5px solid #e6edf2 !important; border-radius: 20px !important; background: #fff !important; box-shadow: 0 2px 12px rgba(15,23,42,.05); animation: dFadeUp .45s var(--ease) both; }
+        .orderSummary:hover { transform: translateY(-2px); border-color: var(--brand-line) !important; box-shadow: 0 12px 28px rgba(13,148,136,.14); }
+        .orderSummary.isSelected { border: 2px solid var(--brand) !important; box-shadow: 0 0 0 4px rgba(20,184,166,.12), 0 14px 30px rgba(13,148,136,.18); }
         .orderSummary.isLate { animation: dFadeUp .45s var(--ease) both, dLate 2.2s ease-in-out .5s infinite; }
-        .orderSummary .orderStatus { padding: 4px 10px !important; font-size: 11px !important; border-radius: 8px !important; font-weight: 900 !important; border: 1.5px solid currentColor !important; }
-        .dashRoot .orderStatus.isNew { animation: dPulse 1.8s infinite; box-shadow: 0 0 10px rgba(3,105,161,.4); }
-        .orderTypeTag, .channelTag { display: inline-flex; align-items: center; margin-right: 6px; padding: 4px 10px; border-radius: 14px; font-size: 12px; font-weight: 800; border: 2px solid; }
-        .orderTypeTag { color: var(--brand-d); background: var(--brand-wash); border-color: var(--brand-line); }
-        .channelTag { color: #059669; background: #ecfdf5; border-color: #a7f3d0; }
-        .orderSummaryItems { border-top: 2px solid #e2e8f0; padding-top: 10px; margin-top: 10px; color: #1e293b; font-size: 13px; font-weight: 800; }
-        .orderSummaryItems div { margin: 4px 0; display: flex; justify-content: space-between; }
-        .orderSummaryItems div span { color: #475569; font-weight: 700; }
-        .orderSummaryItems small { color: var(--muted); font-size: 12px; font-weight: 800; }
-        .orderSummaryFooter { display: flex; justify-content: space-between; align-items: center; border-top: 2px solid #e2e8f0; margin-top: 10px; padding-top: 10px; color: var(--muted); font-size: 12px; font-weight: 800; }
-        .orderSummaryFooter strong { color: var(--gold); font-size: 15px; font-weight: 900; }
-        .dashRoot .agoTag { display: inline-flex; align-items: center; gap: 4px; }
+        .stMark { position: absolute; top: 12px; left: 16px; width: 7px; height: 7px; border-radius: 2px; background: var(--st, #cbd5e1); }
+        .ocHead { display: flex; align-items: center; gap: 14px; margin: 24px 14px 0; padding: 16px 18px; border-radius: 14px; background: linear-gradient(90deg, color-mix(in srgb, var(--st) 12%, #fff), #fff 85%); }
+        .avatar { display: grid; place-items: center; flex: 0 0 auto; width: 42px; height: 42px; border-radius: 50%; color: #fff; font-weight: 800; font-size: 14px; background: var(--av, var(--brand-d)); }
+        .ocWho { flex: 1 1 auto; min-width: 0; }
+        .ocWho strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 800; color: var(--ink); line-height: 1.3; }
+        .ocMeta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+        .ocId { margin-right: 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
+        .orderTypeTag, .channelTag { display: inline-flex; align-items: center; padding: 3px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 0; margin: 0; }
+        .orderTypeTag.tDel { color: #0369a1; background: #e0f2fe; }
+        .orderTypeTag.tTake { color: #6d28d9; background: #ede9fe; }
+        .orderTypeTag.tDine { color: #0f766e; background: #ccfbf1; }
+        .channelTag { color: #0f766e; background: #d1fae5; }
+        .ocStatus { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 0 0 auto; }
+        .agoPill { padding: 3px 11px; border-radius: 999px; background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; font-size: 12px; font-weight: 600; white-space: nowrap; }
+        .dashRoot .orderStatus.isNew { animation: dPulse 1.8s infinite; }
+        .orderSummaryItems { display: flex; flex-direction: column; gap: 6px; margin: 14px 18px 0; padding: 0; border: 0; }
+        .oiRow { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px; background: #f1faf8; border: 1px solid #d8f1ec; font-size: 14px; font-weight: 600; color: var(--ink); }
+        .oiQty { display: inline-grid; place-items: center; min-width: 30px; height: 24px; padding: 0 7px; box-sizing: border-box; border-radius: 8px; background: var(--brand-d); color: #fff; font-size: 12px; font-weight: 700; }
+        .oiName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .oiPrice { margin-left: auto; color: var(--muted); font-size: 13px; font-weight: 600; }
+        .orderSummaryItems small { padding-left: 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+        .orderSummaryFooter { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 14px 18px 0; padding-top: 14px; border-top: 1px solid #edf2f6; }
+        .ocTotal small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
+        .ocTotal strong { display: block; font-size: 24px; line-height: 1.2; font-weight: 800; color: var(--ink); }
+        .cardAction { padding: 13px 22px; border: 0; border-radius: 12px; background: var(--brand-wash); color: var(--brand-d); font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+        .cardAction:hover { background: var(--brand-tint); }
+        .orderSummary.isSelected .cardAction { background: linear-gradient(135deg, #14b8a6, #0f766e); color: #fff; box-shadow: 0 8px 18px rgba(13,148,136,.3); }
+        .cardDone { padding: 8px 14px; border-radius: 999px; background: #dcfce7; color: #15803d; font-size: 12px; font-weight: 700; }
 
         /* ---------- Empty states + skeleton ---------- */
-        .emptyOrders, .emptyDetail { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 200px; padding: 30px; color: var(--muted); font-size: 14px; font-weight: 800; text-align: center; background: linear-gradient(180deg, var(--brand-wash), #fff); border: 2px dashed var(--brand-line); border-radius: 12px; animation: dFadeIn .4s ease both; }
+        .emptyOrders, .emptyDetail { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 200px; padding: 30px; color: var(--muted); font-size: 14px; font-weight: 700; text-align: center; background: linear-gradient(180deg, var(--brand-wash), #fff); border: 2px dashed var(--brand-line); border-radius: 20px; animation: dFadeIn .4s ease both; }
         .dashRoot .emptyIcon { font-size: 44px; animation: dFloat 3s ease-in-out infinite; }
-        .dashRoot .skeleton { height: 128px; border-radius: 12px; margin-bottom: var(--sp-2); background: linear-gradient(90deg, #eef2f7 25%, #f8fafc 37%, #eef2f7 63%); background-size: 400% 100%; animation: dShimmer 1.4s linear infinite; }
+        .dashRoot .skeleton { height: 160px; border-radius: 20px; margin-bottom: var(--sp-2); background: linear-gradient(90deg, #e6edf3 25%, #f6f9fb 37%, #e6edf3 63%); background-size: 400% 100%; animation: dShimmer 1.4s linear infinite; }
 
-        /* ---------- Selected order panel (no status tracker) ---------- */
-        .detailPanelColumn { overflow: hidden !important; }
-        .detailPanelHeading { min-height: 56px; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; padding-top: 4px; }
-        .detailPrintButton { width: 38px; height: 38px; border: 2px solid #cbd5e1; border-radius: 10px; background: #fff; font-size: 18px; cursor: pointer; display: grid; place-items: center; color: #334155; }
-        .orderDetailCard { --p: clamp(10px, 1.6vh, 18px); display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; overflow: hidden; padding: 0 !important; gap: 0; text-align: left; background: #fff; border: 2px solid #5eead4 !important; border-top: 4px solid var(--st) !important; border-radius: 16px !important; box-shadow: 0 14px 34px rgba(15,23,42,.12), 0 0 0 4px rgba(20,184,166,.10), 0 0 22px rgba(20,184,166,.18) !important; animation: dSlideRight .4s var(--ease) both; }
+        /* ---------- Selected order panel ---------- */
+        .detailPanelColumn { display: flex; flex-direction: column; overflow: hidden !important; padding: 0 6px 8px 4px; }
+        .orderDetailCard { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; max-height: 100%; position: relative; overflow: hidden; padding: 0 !important; text-align: left; background: #fff; border: 0 !important; border-radius: 24px !important; box-shadow: 0 14px 34px rgba(15,23,42,.10) !important; animation: dSlideRight .4s var(--ease) both; }
         .orderDetailCard > * { flex-shrink: 0; }
-        .billHead { display: flex; align-items: center; gap: 12px; padding: var(--p) calc(var(--p) + 4px); background: linear-gradient(120deg, color-mix(in srgb, var(--st) 18%, #fff), #fff 70%); border-bottom: 3px solid var(--st); }
-        .avatar { display: grid; place-items: center; flex: 0 0 auto; width: clamp(34px, 5vh, 46px); height: clamp(34px, 5vh, 46px); border-radius: 50%; color: #fff; font-weight: 900; font-size: 15px; background: linear-gradient(135deg, var(--st), color-mix(in srgb, var(--st) 55%, #000)); box-shadow: 0 0 0 3px #fff, 0 0 16px var(--st); }
-        .billHead h2 { margin: 0 !important; font-size: clamp(15px, 2.3vh, 19px) !important; line-height: 1.2; font-weight: 900; color: var(--ink); }
-        .billHead .sub { font-family: ui-monospace, Menlo, monospace; font-size: 12px; font-weight: 800; color: var(--muted); }
-        .orderDetailCard > .billBody { flex: 1 1 0; min-height: 0; flex-shrink: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--p); scrollbar-width: thin; scrollbar-color: #2dd4bf var(--brand-wash); }
+        .billHead { display: flex; align-items: center; gap: 16px; padding: 22px 26px; background: linear-gradient(120deg, #0f766e 0%, #134e4a 100%); color: #fff; }
+        .billHead .avatar { width: 58px; height: 58px; font-size: 18px; background: var(--brand-d); box-shadow: 0 0 0 4px rgba(255,255,255,.9); }
+        .bhWho { flex: 1 1 auto; min-width: 0; }
+        .billHead h2 { margin: 0 !important; font-size: 21px !important; line-height: 1.25; font-weight: 800; color: #fff; }
+        .billHead .sub { margin-top: 3px; font-size: 13px; font-weight: 500; color: rgba(255,255,255,.82); }
+        .bhStatus { flex: 0 0 auto; padding: 5px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+        .orderDetailCard > .billBody { display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px 8px; scrollbar-width: thin; scrollbar-color: #2dd4bf var(--brand-wash); }
         .billBody::-webkit-scrollbar { width: 8px; }
         .billBody::-webkit-scrollbar-thumb { background: #2dd4bf; border-radius: 8px; }
         .billBody::-webkit-scrollbar-track { background: var(--brand-wash); }
-        .infoGrid { display: grid; gap: 6px; padding: calc(var(--p) * .8) calc(var(--p) + 4px) 0; }
-        .infoRow { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; background: #f8fafc; border: 1px solid #eef2f7; font-size: 12.5px; font-weight: 800; color: #334155; text-decoration: none; }
-        a.infoRow:hover { background: var(--brand-wash); border-color: var(--brand-line); transform: translateX(3px); }
-        .infoRow i { font-style: normal; display: grid; place-items: center; flex: 0 0 auto; width: 24px; height: 24px; border-radius: 8px; background: var(--brand-tint); font-size: 13px; }
-        .infoRow span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .customerRequest { display: flex; flex-direction: column; gap: 6px; margin: calc(var(--p) * .7) calc(var(--p) + 4px) 0 !important; padding: 8px 12px !important; border: 2px solid var(--gold-l) !important; border-radius: 10px; background: #fffbeb; color: #92400e; font-size: 13px; font-weight: 800; animation: dLate 2.4s ease-in-out infinite; }
-        .customerRequest strong { color: #b45309; font-size: 12px; font-weight: 900; letter-spacing: 0.5px; }
-        .orderNotesEditor { display: flex; flex-direction: row !important; align-items: flex-end; gap: 8px !important; margin: calc(var(--p) * .7) calc(var(--p) + 4px) 0 !important; padding: 8px !important; border: 2px solid #cbd5e1; border-radius: 10px; background: #f8fafc; }
-        .orderNotesEditor label { flex: 1; display: flex; flex-direction: column; gap: 3px !important; color: #1e293b; font-size: 11px !important; font-weight: 900; }
-        .orderNotesEditor textarea { width: 100%; box-sizing: border-box; height: 34px; padding: 6px 10px !important; border: 2px solid #94a3b8; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; resize: none !important; outline: none; }
-        .saveOrderNotesButton { align-self: flex-end !important; white-space: nowrap; padding: 8px 14px; border: 2px solid #047857; border-radius: 8px; background: #059669; color: #fff; font-size: 12px; font-weight: 900; cursor: pointer; box-shadow: 0 2px 5px rgba(5,150,105,.2); }
-        .saveOrderNotesButton:hover { background: #047857; transform: translateY(-2px); box-shadow: 0 0 16px rgba(5,150,105,.6); }
+        .infoGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; padding: 0; }
+        .infoTile { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 14px 16px; border-radius: 16px; color: var(--ink); text-decoration: none; }
+        .infoTile.phone { background: #d3f9f0; }
+        .infoTile.addr { background: #dff0fd; }
+        a.infoTile:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(15,23,42,.08); }
+        .infoTile i { font-style: normal; display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 12px; background: #fff; font-size: 17px; }
+        .infoTile > div { min-width: 0; }
+        .infoTile small { display: block; font-size: 12px; font-weight: 500; color: #475569; }
+        .infoTile b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; }
+        .customerRequest { display: flex; flex-direction: column; gap: 6px; margin: 0 !important; padding: 12px 16px !important; border: 1.5px solid var(--gold-l) !important; border-radius: 14px; background: #fffbeb; color: #92400e; font-size: 13px; font-weight: 600; }
+        .customerRequest strong { color: #b45309; font-size: 12px; font-weight: 800; }
+        .noteAdd { display: block; width: 100%; padding: 15px; box-sizing: border-box; border: 1.5px dashed #5eead4; border-radius: 14px; background: #f2fdfb; color: var(--brand-d); font-size: 14px; font-weight: 700; text-align: center; cursor: pointer; }
+        .noteAdd:hover { background: var(--brand-tint); }
+        .orderNotesEditor { display: flex; flex-direction: row !important; align-items: flex-end; gap: 10px !important; margin: 0 !important; padding: 12px !important; border: 1.5px dashed #5eead4; border-radius: 14px; background: #f2fdfb; }
+        .orderNotesEditor label { flex: 1; display: flex; flex-direction: column; gap: 4px !important; color: #1e293b; font-size: 12px !important; font-weight: 700; }
+        .orderNotesEditor textarea { width: 100%; box-sizing: border-box; height: 38px; padding: 8px 12px !important; border: 1.5px solid #94a3b8; border-radius: 10px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; resize: none !important; outline: none; }
+        .saveOrderNotesButton { align-self: flex-end !important; white-space: nowrap; padding: 10px 16px; border: 0; border-radius: 10px; background: #059669; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
+        .saveOrderNotesButton:hover { background: #047857; }
         .saveOrderNotesButton:disabled { cursor: wait; opacity: .65; }
-        .prepTimeControl { display: flex; justify-content: space-between; align-items: center; min-height: 0 !important; margin: calc(var(--p) * .7) calc(var(--p) + 4px) 0 !important; padding: 5px 10px !important; border: 2px solid var(--brand-line) !important; border-radius: 999px !important; background: var(--brand-wash) !important; color: #1e293b; font-size: 12px; font-weight: 900; }
-        .prepTimeControl > div { display: flex; align-items: center; gap: 10px; color: var(--ink); }
-        .prepTimeControl button { width: 26px !important; height: 26px !important; border: 2px solid #94a3b8; border-radius: 50% !important; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.08); font-size: 16px; font-weight: 900; cursor: pointer; display: grid; place-items: center; }
-        .prepTimeControl button:hover { border-color: var(--brand); color: var(--brand); transform: scale(1.12); }
-        .prepTimeControl small { font-size: 12px; font-weight: 800; color: #475569; }
-        .itemsHeading { padding: calc(var(--p) * .8) calc(var(--p) + 4px) 4px; margin: 0 !important; font-size: 11px !important; color: var(--muted) !important; font-weight: 900; letter-spacing: 0.5px; }
-        .detailItems { display: flex; flex-direction: column; gap: 6px; padding: 0 calc(var(--p) + 4px); }
-        .detailItem { flex-shrink: 0; padding: 7px 10px !important; border: 1px solid #e2e8f0 !important; border-radius: 10px; background: #fff; box-shadow: 0 1px 4px rgba(15,23,42,.05); color: var(--ink); font-size: 14px; font-weight: 800; animation: dFadeUp .4s var(--ease) both; }
-        .detailItem:hover { border-color: var(--brand) !important; transform: translateX(3px); }
+        .prepTimeControl { display: flex; justify-content: space-between; align-items: center; min-height: 0 !important; margin: 0 !important; padding: 8px 10px 8px 22px !important; border: 0 !important; border-radius: 999px !important; background: linear-gradient(90deg, #fef3c7, #fffbeb) !important; color: #b45309; font-size: 14px; font-weight: 700; }
+        .prepTimeControl > div { display: flex; align-items: center; gap: 14px; color: var(--ink); }
+        .prepTimeControl button { width: 40px !important; height: 40px !important; border: 1.5px solid #fde68a; border-radius: 50% !important; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.06); font-size: 18px; font-weight: 700; cursor: pointer; display: grid; place-items: center; color: #334155; }
+        .prepTimeControl button:hover { border-color: var(--brand); color: var(--brand); transform: scale(1.08); }
+        .prepTimeControl strong { font-size: 17px; font-weight: 700; }
+        .prepTimeControl small { font-size: 15px; font-weight: 600; color: var(--ink); }
+        .itemsHeading { padding: 2px 0 0; margin: 0 !important; font-size: 13px !important; color: var(--muted) !important; font-weight: 600; }
+        .detailItems { display: flex; flex-direction: column; gap: 8px; padding: 0; margin-top: -4px; }
+        .detailItem { flex-shrink: 0; padding: 13px 16px !important; border: 0 !important; border-radius: 12px; background: #f1f9f8; box-shadow: none; color: var(--ink); font-size: 14px; font-weight: 600; animation: dFadeUp .4s var(--ease) both; }
+        .detailItem:hover { background: #e8f6f3; }
         .detailItemLine { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
-        .detailItemLine > span { display: flex; align-items: center; gap: 8px; }
-        .detailItemLine strong { white-space: nowrap; font-weight: 900; color: var(--ink); }
-        .detailItemDescription { padding: 4px 0 0 10px; color: #475569; font-size: 12px; font-weight: 700; }
-        .qtyBadge { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 6px; border-radius: 7px; background: linear-gradient(135deg, var(--brand), var(--brand-l)); color: #fff; font-size: 11px; font-weight: 900; }
-        .billFoot { flex: 0 0 auto; border-top: 1px solid #e2e8f0; background: #fff; box-shadow: 0 -8px 16px rgba(15,23,42,.06); }
-        .orderTotals { margin: calc(var(--p) * .6) 0 0 !important; padding: calc(var(--p) * .6) calc(var(--p) + 4px) 0 !important; border-top: 2px dashed #cbd5e1; }
-        .billFoot .orderTotals { margin-top: 0 !important; border-top: 0; }
-        .orderTotals > div { display: flex; justify-content: space-between; padding: 2px 0 !important; color: #475569; font-size: 12.5px !important; font-weight: 800; }
-        .orderTotals > div strong:last-child { color: var(--ink); font-weight: 900; }
-        .orderTotals .totalLine { margin-top: 2px !important; padding-top: 4px !important; border-top: 0 !important; color: var(--ink); font-size: 16px; font-weight: 900; }
-        .orderTotals .totalLine strong:last-child { color: var(--gold) !important; font-size: clamp(18px, 3vh, 24px) !important; text-shadow: 0 0 14px rgba(251,191,36,.55); }
-        .detailActionBar { position: static !important; margin: 0 !important; padding: calc(var(--p) * .7) calc(var(--p) + 4px) calc(var(--p) + 2px) !important; border-top: 0 !important; background: transparent !important; }
-        .prepareButton { position: relative; overflow: hidden; width: 100%; min-height: clamp(38px, 6vh, 48px) !important; border: 0 !important; border-radius: 12px !important; color: #fff; font-size: 14px; font-weight: 900; letter-spacing: .02em; cursor: pointer; background: linear-gradient(135deg, var(--st), color-mix(in srgb, var(--st) 60%, #000)) !important; box-shadow: 0 6px 18px color-mix(in srgb, var(--st) 45%, transparent), inset 0 0 0 1px rgba(255,255,255,.15) !important; }
-        .prepareButton::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.45), transparent); animation: dShine 3.2s ease-in-out infinite; }
-        .prepareButton:hover { transform: translateY(-2px); box-shadow: 0 0 26px var(--st) !important; }
-        .completedMessage { display: block; padding: 12px; color: #059669; text-align: center; font-size: 13px; font-weight: 900; background: #ecfdf5; border: 2px solid #a7f3d0; border-radius: 10px; box-shadow: 0 0 12px rgba(5,150,105,.25); }
+        .detailItemLine > span { display: flex; align-items: center; gap: 10px; }
+        .detailItemLine strong { white-space: nowrap; font-weight: 700; color: var(--ink); }
+        .detailItemDescription { padding: 4px 0 0 40px; color: #475569; font-size: 12px; font-weight: 500; }
+        .qtyBadge { display: inline-grid; place-items: center; min-width: 32px; height: 24px; padding: 0 7px; box-sizing: border-box; border-radius: 8px; background: var(--brand-d); color: #fff; font-size: 12px; font-weight: 700; }
+        .billFoot { flex: 0 0 auto; background: #fff; }
+        .orderTotals { margin: 8px 24px 0 !important; padding: 16px 20px !important; border: 0; border-radius: 16px; background: linear-gradient(135deg, #fef3c7, #fffbeb); }
+        .orderTotals > div { display: flex; justify-content: space-between; align-items: center; padding: 3px 0 !important; color: #475569; font-size: 14px !important; font-weight: 500; }
+        .orderTotals > div strong:last-child { color: var(--ink); font-weight: 600; }
+        .orderTotals .totalLine { margin-top: 10px !important; padding-top: 12px !important; border-top: 1px dashed #e8cf8c !important; color: var(--ink); font-size: 14px !important; font-weight: 700; }
+        .orderTotals .totalLine strong:first-child { font-size: 14px; font-weight: 700; }
+        .orderTotals .totalLine strong:last-child { color: #c2410c !important; font-size: clamp(26px, 4vh, 34px) !important; font-weight: 800 !important; line-height: 1.1; }
+        .detailActionBar { display: flex; align-items: stretch; gap: 12px; position: static !important; margin: 0 !important; padding: 18px 24px 24px !important; border-top: 0 !important; background: transparent !important; }
+        .prepareButton { position: relative; flex: 1 1 auto; min-height: 54px !important; border: 0 !important; border-radius: 14px !important; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; background: linear-gradient(135deg, #14b8a6, #0f766e) !important; box-shadow: 0 10px 22px rgba(13,148,136,.3) !important; }
+        .prepareButton:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(13,148,136,.38) !important; }
+        .printBtn { flex: 0 0 auto; min-width: 84px; padding: 0 22px; border: 1px solid #e3eaf0; border-radius: 14px; background: #fff; color: #1e293b; font-size: 15px; font-weight: 600; cursor: pointer; }
+        .printBtn:hover { border-color: var(--brand); color: var(--brand-d); background: var(--brand-wash); }
+        .completedMessage { flex: 1 1 auto; display: grid; place-items: center; padding: 12px; color: #059669; text-align: center; font-size: 14px; font-weight: 700; background: #ecfdf5; border: 1.5px solid #a7f3d0; border-radius: 14px; }
 
         /* ---------- Modals / popup / toast ---------- */
         .dashRoot .modalOverlay { animation: dFadeIn .25s ease both; padding: var(--sp-3); box-sizing: border-box; }
@@ -977,47 +1023,43 @@ export default function Dashboard({ user, onLogout }) {
         @media (min-width: 681px) { .dashRoot { zoom: var(--ui-scale); } }
 
         /* ---------- Responsive ---------- */
-        @media (max-height: 780px) {
-          .infoGrid { grid-template-columns: 1fr 1fr; }
-          .infoRow.addr { grid-column: 1 / -1; }
-        }
-        @media (max-height: 700px) {
-          .dashRoot .bar { display: none; }
+        @media (max-width: 1100px) {
+          .ordersHero { padding: 20px; }
+          .ordersHero h1 { font-size: 26px; }
+          .heroTile { min-width: 110px; padding: 14px 16px; }
         }
         @media (max-width: 950px) {
-          .orderToolbar { align-items: flex-start; flex-direction: column; padding: 8px 0; height: auto; }
-          .statusTabs { width: 100%; overflow-x: auto; padding-bottom: 4px; }
-          .orderTools { width: 100%; flex-wrap: wrap; }
-          .searchOrders { flex: 1; }
-          .searchOrders input { width: 100%; }
           .splitViewWrapper { padding-left: 12px !important; padding-right: 12px !important; }
-          .detailPanelColumn { padding-left: 10px !important; }
-          .dashRoot .ordersHeading { padding: var(--sp-3) var(--sp-3) var(--sp-2); }
-          .dashRoot .ordersBar .statusTabs { flex: 1 1 100%; order: 0; }
-          .dashRoot .ordersBar .orderTools { margin-left: 0; width: 100% !important; }
-          .dashRoot .orderTools .managePaused { flex: 1 1 100%; justify-content: center; }
+          .tabsRow { flex-wrap: wrap; }
+          .listTools { width: 100%; }
+          .listTools .managePaused { margin-left: auto; }
+          .ordersHero { margin: 12px 12px 14px; }
         }
         @media (max-width: 680px) {
           .dashboardSidebar:not(.dashboardSidebarExpanded) { width: 50px !important; }
           .dashboardSidebarExpanded { width: 230px !important; position: absolute; inset: 0 auto 0 0; z-index: 1000; box-shadow: 10px 0 30px rgba(15,23,42,0.18); animation: dSlideLeft .3s var(--ease) both; }
           .dashRoot .navOverlay { display: block; position: fixed; inset: 0; z-index: 900; background: rgba(2,12,9,.55); backdrop-filter: blur(3px); animation: dFadeIn .25s ease both; }
-          .header { padding: 0 12px !important; height: 58px !important; }
+          .header { padding: 0 12px !important; height: 58px !important; gap: 8px; }
           .topBrand { min-width: 0; }
           .topBrand small, .alertButton, .profileName { display: none; }
+          .topBrand strong { font-size: 15px; }
+          .headerSearch { height: 38px; padding: 0 12px; }
           .headerActions { gap: 6px; }
           .profileButton { padding: 4px 8px 4px 4px; }
-          .ordersHeading { padding: 12px; }
-          .ordersHeading h1 { font-size: 18px; }
-          .dashRoot .ordersBar { flex-direction: column !important; align-items: stretch !important; }
-          .dashRoot .todayStats { justify-content: flex-start; }
+          .ordersHero { flex-direction: column; align-items: stretch; margin: 10px 10px 12px; padding: 18px; border-radius: 20px; }
+          .ordersHero h1 { font-size: 22px; }
+          .heroStats { display: grid; grid-template-columns: 1fr 1fr; }
+          .heroTile.tablesTile { grid-column: 1 / -1; }
           .splitViewWrapper { flex-direction: column; overflow-y: auto !important; padding: 0 var(--sp-2) var(--sp-3) !important; gap: var(--sp-3) !important; }
           .masterListColumn { flex: 0 0 auto !important; min-height: 220px; max-height: 60dvh; }
-          .detailPanelColumn { flex: 1 0 55%; min-height: 80dvh !important; border-left: 0 !important; border-top: 2px solid #cbd5e1 !important; padding: var(--sp-3) 0 0 !important; }
+          .detailPanelColumn { flex: 1 0 55%; min-height: 80dvh !important; padding: var(--sp-3) 0 0 !important; }
           .orderDetailCard { min-height: 0; }
           .dashRoot .detailItems { overflow: visible; }
-          .dashRoot .statusTab, .dashRoot .orderTools > button, .dashRoot .searchOrders { min-height: 42px; }
+          .infoGrid { grid-template-columns: 1fr; }
+          .dashRoot .statusTab, .dashRoot .listTools > button { min-height: 42px; }
           .dashRoot .toast { left: 16px; right: 16px; bottom: 16px !important; }
           .dashRoot .profileRow { flex-direction: column; align-items: flex-start !important; gap: 4px; }
+          .ocHead { flex-wrap: wrap; }
         }
         @media (hover: none) {
           .dashRoot .orderSummary:hover, .dashRoot .navItem:hover, .dashRoot .statusTab:hover { transform: none; }
@@ -1029,7 +1071,7 @@ export default function Dashboard({ user, onLogout }) {
           body * { visibility: hidden !important; }
           #printable-thermal-receipt, #printable-thermal-receipt * { visibility: visible !important; }
           #printable-thermal-receipt { position: fixed !important; left: 0 !important; top: 0 !important; width: 100% !important; max-width: 100% !important; box-shadow: none !important; border: none !important; background: #fff !important; margin: 0 !important; padding: 24px !important; z-index: 999999 !important; }
-          #printable-thermal-receipt .orderNotesEditor { display: none !important; }
+          #printable-thermal-receipt .orderNotesEditor, #printable-thermal-receipt .detailActionBar, #printable-thermal-receipt .noteAdd { display: none !important; }
         }
       `}</style>
 
@@ -1070,12 +1112,25 @@ export default function Dashboard({ user, onLogout }) {
       <div style={styles.mainContent}>
         <div className="header" style={styles.header}>
           <div className="topBrand">
-            <span className="topBrandMark">🍽</span>
             <div><strong>Orders24</strong><small>By Aadvik</small></div>
           </div>
+
+          {activeTab === 'Online Orders' ? (
+            <label className="headerSearch">
+              <span>⌕</span>
+              <input
+                value={orderSearch}
+                onChange={event => setOrderSearch(event.target.value)}
+                placeholder={tr('headerSearchPlaceholder', 'Search by name, order ID or phone')}
+              />
+            </label>
+          ) : (
+            <div className="headerSpacer" />
+          )}
+
           <div className="headerActions">
             <button className="alertButton" onClick={handleEnableAlerts}>
-              <span>♧</span> {alertsEnabled ? t('alertsEnabled') : t('enableAlerts')}
+              {alertsEnabled ? t('alertsEnabled') : t('enableAlerts')}
             </button>
             <button onClick={() => setActiveTab('Menu')} style={styles.pausedItemsBtn}>
               🔴 {t('managePausedItems')} <span style={styles.pausedCountBadge}>{pausedCount}</span>
@@ -1127,20 +1182,6 @@ export default function Dashboard({ user, onLogout }) {
           </div>
         </div>
 
-        {/* Tables Status Bar */}
-        <div className="tablesBar" style={styles.tablesStatusBar} onClick={() => setActiveTab('Tables')}>
-          <div style={{display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '800', color: '#1e293b', fontSize: '12px'}}>
-            <span>♜</span>
-            <span>{t('navTables')}</span>
-            <span style={{color: '#cbd5e1'}}>·</span>
-            <span style={{color: '#16a34a'}}>{tableStats.open}/{tableStats.total} {t('tablesOpen')}</span>
-            <span style={{color: '#cbd5e1'}}>·</span>
-            <span>{tableStats.occupied} {t('tablesOccupied')}</span>
-            <span style={{backgroundColor: '#0d9488', color: '#fff', padding: '2px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: '900'}}>{tableStats.billing} {t('tablesBilling')}</span>
-          </div>
-          <div style={{display: 'flex', alignItems: 'center', gap: '10px'}}><div className="tblProg" title={`${tablePct}% ${t('tablesOccupied')}`}><i style={{width: `${tablePct}%`}} /></div><span style={{color: '#64748b', fontSize: '16px', fontWeight: '900'}}>›</span></div>
-        </div>
-
         {isOrdersFallback && activeTab === 'Online Orders' && (
           <div style={styles.fallbackNoticeBar}>
             <span style={{color: '#dc2626', fontWeight: '900'}}>⚠️ {t('connectionNotice')}:</span> {t('ordersEndpointError')}
@@ -1150,45 +1191,61 @@ export default function Dashboard({ user, onLogout }) {
         {/* Dynamic Module Router */}
         {activeTab === 'Online Orders' && (
           <div className="moduleFade" style={styles.onlineOrdersContainer}>
-            <div className="ordersHeading ordersBar">
-              <div className="barRow">
-                <h1><span className="liveDot" />{t('onlineOrdersTitle')}<em className="liveTag">{t('liveTag')}</em></h1>
-                <div className="todayStats">
-                  <span className="todayTag">{t('todayTag')}</span>
-                  <div className="todayStat"><b>{todayCount}</b><small>{t('statOrders')}</small></div>
-                  <div className="todayStat"><b>{todayItems}</b><small>{t('statItemsSold')}</small></div>
-                  <div className="todayStat rev"><b>₹{Math.round(todayRevenue).toLocaleString('en-IN')}</b><small>{t('statRevenue')}</small></div>
-                </div>
+            {/* Hero banner: title, today's numbers and the tables tile */}
+            <div className="ordersHero">
+              <div className="heroLeft">
+                <h1>
+                  {t('onlineOrdersTitle')}
+                  <span className="liveTag"><i className="liveDot" />{t('liveTag')}</span>
+                </h1>
+                <p className="heroSub">
+                  {acceptedCount} {tr('acceptedWaiting', 'accepted orders waiting,')} {newCount} {tr('newWord', 'new')}
+                </p>
               </div>
-              <div className="barRow">
-                <div className="statusTabs" role="tablist">
-                  {orderStatusTabs.map(status => (
-                    <button
-                      key={status}
-                      type="button"
-                      role="tab"
-                      aria-selected={statusFilter === status}
-                      className={`statusTab${statusFilter === status ? ' selected' : ''}`}
-                      onClick={() => {
-                        setStatusFilter(status);
-                        const matchingOrders = orders.filter(order => order.status.toLowerCase() === status.toLowerCase());
-                        if (matchingOrders.length > 0) setSelectedOrder(matchingOrders[0]);
-                      }}
-                    >
-                      <i>{STATUS_ICONS[status]}</i>{translateDbValue(status)} <span className="cnt" key={countByStatus(status)}>{countByStatus(status)}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="orderTools">
-                  <button title={t('refreshOrders')} onClick={() => { setLoadingOrders(true); setRefreshTick(tick => tick + 1); }}>↻</button>
-                  <label className="searchOrders"><span>⌕</span><input value={orderSearch} onChange={event => setOrderSearch(event.target.value)} placeholder={t('searchOrdersPlaceholder')} /></label>
-                  <button className="managePaused" onClick={() => setActiveTab('Menu')}>{t('managePausedShort')} <b>{pausedCount}</b></button>
+              <div className="heroStats">
+                <div className="heroTile"><b>{todayCount}</b><small>{tr('statOrdersToday', 'Orders today')}</small></div>
+                <div className="heroTile"><b>{todayItems}</b><small>{t('statItemsSold')}</small></div>
+                <div className="heroTile"><b>₹{Math.round(todayRevenue).toLocaleString('en-IN')}</b><small>{t('statRevenue')}</small></div>
+                <div
+                  className="heroTile tablesTile"
+                  onClick={() => setActiveTab('Tables')}
+                  title={`${tableStats.open}/${tableStats.total} ${t('tablesOpen')} · ${tableStats.billing} ${t('tablesBilling')}`}
+                >
+                  <span>{t('navTables')} · {tableStats.occupied} {tr('ofWord', 'of')} {tableStats.total} {t('tablesOccupied')}</span>
+                  <div className="tblProg" title={`${tablePct}% ${t('tablesOccupied')}`}><i style={{width: `${tablePct}%`}} /></div>
                 </div>
               </div>
             </div>
 
             <div className="splitViewWrapper" style={styles.splitViewWrapper}>
               <div className="masterListColumn" style={styles.masterListColumn}>
+                <div className="tabsRow">
+                  <div className="statusTabs" role="tablist">
+                    {orderStatusTabs.map(status => (
+                      <button
+                        key={status}
+                        type="button"
+                        role="tab"
+                        aria-selected={statusFilter === status}
+                        className={`statusTab${statusFilter === status ? ' selected' : ''}`}
+                        onClick={() => {
+                          setStatusFilter(status);
+                          const matchingOrders = orders.filter(order => order.status.toLowerCase() === status.toLowerCase());
+                          if (matchingOrders.length > 0) setSelectedOrder(matchingOrders[0]);
+                        }}
+                      >
+                        <i className="tabDot" style={{ background: STATUS_COLORS[status] }} />
+                        {translateDbValue(status)}
+                        <span className="cnt">{countByStatus(status)}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="listTools">
+                    <button className="refreshBtn" title={t('refreshOrders')} onClick={() => { setLoadingOrders(true); setRefreshTick(tick => tick + 1); }}>↻</button>
+                    <button className="managePaused" onClick={() => setActiveTab('Menu')}>{t('managePausedShort')} <b>{pausedCount}</b></button>
+                  </div>
+                </div>
+
                 <div className="scrollCards" style={styles.scrollableCards}>
                   {loadingOrders ? (
                     <>{[0, 1, 2].map(i => <div key={i} className="skeleton" />)}</>
@@ -1197,39 +1254,57 @@ export default function Dashboard({ user, onLogout }) {
                   ) : (
                     filteredOrders.map((order, idx) => {
                       const isSelected = selectedOrder?.orderId === order.orderId;
-                      const isHovered = hoveredCardId === order.orderId;
                       const ago = timeAgo(order.timestamp, nowTick);
                       const late = ago.mins !== null && ago.mins >= 15 && ['New', 'Accepted'].includes(order.status);
+                      const cardDone = ['Picked Up', 'Completed'].includes(order.status);
                       return (
                         <div
                           key={order.orderId || order.id}
                           className={`orderSummary${isSelected ? ' isSelected' : ''}${late ? ' isLate' : ''}`}
-                          style={{ ...styles.orderSummaryCard, '--st': STATUS_COLORS[order.status] || '#16a34a', animationDelay: `${Math.min(idx, 8) * 50}ms`, borderColor: isSelected || isHovered ? '#0d9488' : '#cbd5e1', backgroundColor: '#fff' }}
+                          style={{ ...styles.orderSummaryCard, '--st': STATUS_COLORS[order.status] || '#16a34a', animationDelay: `${Math.min(idx, 8) * 50}ms` }}
                           onClick={() => setSelectedOrder(order)}
-                          onMouseEnter={() => setHoveredCardId(order.orderId)}
-                          onMouseLeave={() => setHoveredCardId(null)}
                         >
-                          <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '8px'}}>
-                            <div>
-                              <strong style={{fontSize: '16px', color: '#0f172a', fontWeight: '900'}}>{order.customer}</strong>
-                              <div style={{fontSize: '12px', color: '#64748b', fontWeight: '800'}}>{order.id}</div>
+                          <i className="stMark" />
+                          <div className="ocHead">
+                            <span className="avatar" style={{ '--av': avatarColor(order.customer) }}>{getInitials(order.customer)}</span>
+                            <div className="ocWho">
+                              <strong>{order.customer}</strong>
+                              <div className="ocMeta">
+                                <span className="ocId">{order.id}</span>
+                                <span className={`orderTypeTag ${typeClass(order.type)}`}>{translateDbValue(order.type)}</span>
+                                <span className="channelTag">{translateDbValue(order.channel)}</span>
+                              </div>
                             </div>
-                            <span className={`orderStatus${order.status === 'New' ? ' isNew' : ''}`} style={styles.statusBadgeSmall(order.status)}>{translateDbValue(order.status)}</span>
-                          </div>
-
-                          <div style={{fontSize: '12px', color: '#64748b', marginBottom: '10px', fontWeight: '700'}}>
-                            <span className="orderTypeTag">♧ {translateDbValue(order.type)}</span> <span className="channelTag">◉ {translateDbValue(order.channel)}</span>
+                            <div className="ocStatus">
+                              <span className={`orderStatus${order.status === 'New' ? ' isNew' : ''}`} style={styles.statusBadgeSmall(order.status)}>{translateDbValue(order.status)}</span>
+                              <span className="agoPill">{ago.text}</span>
+                            </div>
                           </div>
 
                           <div className="orderSummaryItems">
                             {order.items.slice(0, 2).map((it, i2) => (
-                              <div key={i2}><span>{it.name}</span> <strong>×{it.qty}</strong></div>
+                              <div className="oiRow" key={i2}>
+                                <b className="oiQty">×{it.qty}</b>
+                                <span className="oiName">{it.name}</span>
+                                <span className="oiPrice">₹{Math.round(it.price * it.qty).toLocaleString('en-IN')}</span>
+                              </div>
                             ))}
                             {order.items.length > 2 && <small>+ {order.items.length - 2} {t('moreItems')}</small>}
                           </div>
 
                           <div className="orderSummaryFooter">
-                            <span className="agoTag">🕒 {ago.text}</span><strong>₹{order.total.toFixed(2)}</strong>
+                            <div className="ocTotal"><small>{t('total')}</small><strong>₹{Math.round(order.total).toLocaleString('en-IN')}</strong></div>
+                            {!cardDone ? (
+                              <button
+                                type="button"
+                                className="cardAction"
+                                onClick={(e) => { e.stopPropagation(); updateOrderStatus(order.orderId, order.status); }}
+                              >
+                                {getNextActionLabel(order.status)}
+                              </button>
+                            ) : (
+                              <span className="cardDone">{t('statusCompleted')} ✓</span>
+                            )}
                           </div>
                         </div>
                       );
@@ -1239,94 +1314,107 @@ export default function Dashboard({ user, onLogout }) {
               </div>
 
               <div className="detailPanelColumn" style={styles.detailPanelColumn}>
-                <div className="detailPanelHeading">
-                  <div style={styles.listHeaderTitle}>{t('selectedOrderHeading')}</div>
-                  {selectedOrder && (
-                    <button onClick={handlePrintReceipt} className="detailPrintButton" title={t('printOrderTitle')}>⎙</button>
-                  )}
-                </div>
-
                 {selectedOrder ? (
                   (() => {
-                    const stc = STATUS_COLORS[selectedOrder.status] || '#16a34a';
                     const doneStatus = ['Picked Up', 'Completed'].includes(selectedOrder.status);
-                    const nextColor = STATUS_COLORS[NEXT_STATUS[selectedOrder.status]] || stc;
-                    const initials = String(selectedOrder.customer || '?').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+                    const isDelivery = typeClass(selectedOrder.type) === 'tDel';
+                    const itemCount = selectedOrder.items.length;
                     return (
-                      <div className="orderDetailCard" key={selectedOrder.orderId} id="printable-thermal-receipt" style={{ '--st': stc }}>
+                      <div className="orderDetailCard" key={selectedOrder.orderId} id="printable-thermal-receipt">
                         <div className="billHead">
-                          <span className="avatar">{initials}</span>
-                          <div style={{ minWidth: 0 }}>
+                          <span className="avatar" style={{ '--av': '#0f766e' }}>{getInitials(selectedOrder.customer)}</span>
+                          <div className="bhWho">
                             <h2>{selectedOrder.customer}</h2>
-                            <div className="sub">{selectedOrder.id}</div>
+                            <div className="sub">{selectedOrder.id} · {translateDbValue(selectedOrder.type)} · {translateDbValue(selectedOrder.channel)}</div>
                           </div>
+                          <span className="bhStatus" style={DETAIL_PILL[selectedOrder.status] || DETAIL_PILL.Completed}>{translateDbValue(selectedOrder.status)}</span>
                         </div>
 
                         <div className="billBody">
-                        <div className="infoGrid">
-                          <a className="infoRow" href={`tel:${selectedOrder.phone}`}><i>📞</i><span>{selectedOrder.phone}</span></a>
-                          <div className="infoRow"><i>🕒</i><span>{timeAgo(selectedOrder.timestamp, nowTick).text} · {translateDbValue(selectedOrder.type)} · {translateDbValue(selectedOrder.channel)}</span></div>
-                          <a className="infoRow addr" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selectedOrder.address || '')}`} target="_blank" rel="noopener noreferrer"><i>📍</i><span>{selectedOrder.address}</span></a>
-                        </div>
-
-                        {getOrderNote(selectedOrder) && (
-                          <div className="customerRequest">
-                            <strong>⚠ {t('orderNoteSharedBanner')}</strong>
-                            <span style={{whiteSpace: 'pre-wrap'}}>{getOrderNote(selectedOrder)}</span>
+                          <div className="infoGrid">
+                            <a className="infoTile phone" href={`tel:${selectedOrder.phone}`}>
+                              <i>📞</i>
+                              <div><small>{tr('phoneShort', 'Phone')}</small><b>{selectedOrder.phone}</b></div>
+                            </a>
+                            <a className="infoTile addr" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selectedOrder.address || '')}`} target="_blank" rel="noopener noreferrer">
+                              <i>📍</i>
+                              <div><small>{isDelivery ? tr('deliverTo', 'Deliver to') : tr('addressLabel', 'Address')}</small><b>{selectedOrder.address}</b></div>
+                            </a>
                           </div>
-                        )}
-                        <div className="orderNotesEditor">
-                          <label>
-                            {t('orderNoteLabel')}
-                            <textarea value={orderNote} onChange={event => setOrderNote(event.target.value)} rows={1} placeholder={t('orderNotePlaceholder')} />
-                          </label>
-                          <button type="button" className="saveOrderNotesButton" onClick={saveOrderNotes} disabled={savingOrderNotes}>
-                            {savingOrderNotes ? t('savingDots') : t('saveNotesBtn')}
-                          </button>
-                        </div>
 
-                        <div className="prepTimeControl">
-                          <span>◷   {t('prepLabel')}</span>
-                          <div>
-                            <button aria-label={t('decreasePrepTime')} onClick={() => setPrepMinutes(minutes => Math.max(5, minutes - 5))}>−</button>
-                            <strong>{prepMinutes}<small> {t('minShort')}</small></strong>
-                            <button aria-label={t('increasePrepTime')} onClick={() => setPrepMinutes(minutes => minutes + 5)}>+</button>
-                          </div>
-                        </div>
-
-                        <div className="itemsHeading">
-                          {t('itemsUpper')} ({selectedOrder.items.length} {t('linesUpper')} · {selectedOrder.items.reduce((sum, item) => sum + item.qty, 0)} {t('qtyUpper')})
-                        </div>
-                        <div className="detailItems">
-                          {selectedOrder.items.map((item, index) => (
-                            <div className="detailItem" key={`${item.name}-${index}`} style={{ animationDelay: `${Math.min(index, 6) * 60}ms` }}>
-                              <div className="detailItemLine">
-                                <span><b className="qtyBadge">×{item.qty}</b>{item.name}</span>
-                                <strong>₹{(item.price * item.qty).toFixed(2)}</strong>
-                              </div>
-                              {item.desc && <div className="detailItemDescription">{item.desc}</div>}
+                          <div className="prepTimeControl">
+                            <span>{t('prepLabel')}</span>
+                            <div>
+                              <button aria-label={t('decreasePrepTime')} onClick={() => setPrepMinutes(minutes => Math.max(5, minutes - 5))}>−</button>
+                              <strong>{prepMinutes}<small> {t('minShort')}</small></strong>
+                              <button aria-label={t('increasePrepTime')} onClick={() => setPrepMinutes(minutes => minutes + 5)}>+</button>
                             </div>
-                          ))}
-                        </div>
+                          </div>
 
+                          <div className="itemsHeading">
+                            {tr('itemsLabel', 'Items')} · {itemCount} {itemCount === 1 ? tr('lineLabel', 'line') : tr('linesLabel', 'lines')}
+                          </div>
+                          <div className="detailItems">
+                            {selectedOrder.items.map((item, index) => (
+                              <div className="detailItem" key={`${item.name}-${index}`} style={{ animationDelay: `${Math.min(index, 6) * 60}ms` }}>
+                                <div className="detailItemLine">
+                                  <span><b className="qtyBadge">×{item.qty}</b>{item.name}</span>
+                                  <strong>₹{(item.price * item.qty).toFixed(2)}</strong>
+                                </div>
+                                {item.desc && <div className="detailItemDescription">{item.desc}</div>}
+                              </div>
+                            ))}
+                          </div>
+
+                          {getOrderNote(selectedOrder) && (
+                            <div className="customerRequest">
+                              <strong>⚠ {t('orderNoteSharedBanner')}</strong>
+                              <span style={{whiteSpace: 'pre-wrap'}}>{getOrderNote(selectedOrder)}</span>
+                            </div>
+                          )}
+
+                          {(orderNote || noteOpen) ? (
+                            <div className="orderNotesEditor">
+                              <label>
+                                {t('orderNoteLabel')}
+                                <textarea
+                                  value={orderNote}
+                                  onChange={event => setOrderNote(event.target.value)}
+                                  rows={1}
+                                  autoFocus={noteOpen && !orderNote}
+                                  placeholder={t('orderNotePlaceholder')}
+                                />
+                              </label>
+                              <button type="button" className="saveOrderNotesButton" onClick={saveOrderNotes} disabled={savingOrderNotes}>
+                                {savingOrderNotes ? t('savingDots') : t('saveNotesBtn')}
+                              </button>
+                            </div>
+                          ) : (
+                            <button type="button" className="noteAdd" onClick={() => setNoteOpen(true)}>
+                              {tr('addNotePrompt', 'Add a note for kitchen or customer')}
+                            </button>
+                          )}
                         </div>
 
                         <div className="billFoot">
-                        <div className="orderTotals">
-                          <div><span>{t('subtotal')}</span><strong>₹{selectedOrder.subtotal.toFixed(2)}</strong></div>
-                          <div><span>{t('taxMapped')}</span><strong>₹{(selectedOrder.totalTax || (selectedOrder.subtotal * 0.05)).toFixed(2)}</strong></div>
-                          <div className="totalLine"><strong>{t('total')}</strong><strong>₹{selectedOrder.total.toFixed(2)}</strong></div>
-                        </div>
+                          <div className="orderTotals">
+                            <div><span>{t('subtotal')}</span><strong>₹{selectedOrder.subtotal.toFixed(2)}</strong></div>
+                            <div><span>{t('taxMapped')}</span><strong>₹{(selectedOrder.totalTax || (selectedOrder.subtotal * 0.05)).toFixed(2)}</strong></div>
+                            <div className="totalLine"><strong>{t('total')}</strong><strong>₹{selectedOrder.total.toFixed(2)}</strong></div>
+                          </div>
 
-                        <div className="detailActionBar">
-                          {!doneStatus ? (
-                            <button onClick={() => updateOrderStatus(selectedOrder.orderId, selectedOrder.status)} className="prepareButton" style={{ '--st': nextColor }}>
-                              ♧  {getNextActionLabel(selectedOrder.status)}
+                          <div className="detailActionBar">
+                            {!doneStatus ? (
+                              <button onClick={() => updateOrderStatus(selectedOrder.orderId, selectedOrder.status)} className="prepareButton">
+                                {getNextActionLabel(selectedOrder.status)}
+                              </button>
+                            ) : (
+                              <span className="completedMessage">{t('orderCompletedMsg')} ✓</span>
+                            )}
+                            <button type="button" onClick={handlePrintReceipt} className="printBtn" title={t('printOrderTitle')}>
+                              {tr('printBtn', 'Print')}
                             </button>
-                          ) : (
-                            <span className="completedMessage">{t('orderCompletedMsg')} ✓</span>
-                          )}
-                        </div>
+                          </div>
                         </div>
                       </div>
                     );
@@ -1479,33 +1567,32 @@ export default function Dashboard({ user, onLogout }) {
 }
 
 const styles = {
-  container: { display: 'flex', position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#f8fafc', overflow: 'hidden', fontFamily: 'Inter, sans-serif', boxSizing: 'border-box', margin: 0, padding: 0 },
+  container: { display: 'flex', position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#eef3f8', overflow: 'hidden', fontFamily: "'Plus Jakarta Sans', Inter, system-ui, sans-serif", boxSizing: 'border-box', margin: 0, padding: 0 },
   sidebar: { width: '56px', backgroundColor: '#fff', display: 'flex', flexDirection: 'column', color: '#334155', height: '100%', flexShrink: 0 },
   brandBox: { display: 'none', alignItems: 'center', gap: '12px', padding: '22px 20px', borderBottom: '1px solid #e2e8f0' },
   logoIcon: { fontSize: '26px' },
   brandName: { fontSize: '19px', fontWeight: '900', letterSpacing: '0.02em' },
   brandSub: { fontSize: '11px', color: '#0d9488', fontWeight: '800', letterSpacing: '0.05em' },
   navLinks: { listStyle: 'none', padding: '10px 0', margin: 0, flex: 1, overflowY: 'auto' },
-  navItem: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#64748b', cursor: 'pointer', display: 'flex', justifyContent: 'center', textAlign: 'center', fontWeight: '700', transition: 'all 0.2s', borderRadius: '10px' },
+  navItem: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#64748b', cursor: 'pointer', display: 'flex', justifyContent: 'center', textAlign: 'center', fontWeight: '700', transition: 'all 0.2s', borderRadius: '12px' },
   navItemHover: { backgroundColor: '#f0fdfa', color: '#0f766e' },
-  navItemActive: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#0f766e', backgroundColor: '#ccfbf1', cursor: 'pointer', display: 'flex', justifyContent: 'center', fontWeight: '900', textAlign: 'center', borderRadius: '10px' },
+  navItemActive: { padding: '10px 0', margin: '3px 6px', height: '44px', fontSize: '14px', color: '#0f766e', backgroundColor: '#ccfbf1', cursor: 'pointer', display: 'flex', justifyContent: 'center', fontWeight: '900', textAlign: 'center', borderRadius: '12px' },
   badgeCount: { backgroundColor: '#fbbf24', color: '#422006', fontSize: '12px', padding: '2px 9px', borderRadius: '12px', fontWeight: '900' },
-  mainContent: { flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', minWidth: 0, backgroundColor: '#fff' },
-  header: { height: '65px', backgroundColor: '#fff', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px', flexShrink: 0, position: 'relative', zIndex: 20 },
-  tablesStatusBar: { backgroundColor: '#f0fdfa', border: '2px solid #99f6e4', margin: '8px 18px', padding: '8px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', flexShrink: 0, fontSize: '12px', transition: 'background 0.2s', borderRadius: '10px' },
+  mainContent: { flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', minWidth: 0, backgroundColor: '#eef3f8' },
+  header: { height: '72px', backgroundColor: '#fff', borderBottom: '1px solid #e8eef3', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 28px', flexShrink: 0, position: 'relative', zIndex: 20 },
   fallbackNoticeBar: { backgroundColor: '#fffbe8', border: '2px solid #fcd34d', margin: '8px 18px', padding: '10px 14px', fontSize: '13px', color: '#92400e', textAlign: 'left', flexShrink: 0, borderRadius: '10px', fontWeight: '700' },
   pausedItemsBtn: { backgroundColor: '#fff', border: '2px solid #dc2626', padding: '8px 16px', borderRadius: '10px', fontSize: '12px', fontWeight: '800', color: '#dc2626', cursor: 'pointer', display: 'none', alignItems: 'center', gap: '8px', transition: 'all 0.2s' },
   pausedCountBadge: { backgroundColor: '#dc2626', color: '#fff', fontSize: '11px', padding: '2px 7px', borderRadius: '10px', fontWeight: '900' },
-  onlineOrdersContainer: { display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', backgroundColor: '#fff', minWidth: 0 },
-  splitViewWrapper: { display: 'flex', flex: 1, padding: '0 18px 14px', gap: '16px', overflow: 'hidden', minHeight: 0, minWidth: 0 },
-  masterListColumn: { flex: '1 1 52%', display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0, minWidth: 0 },
-  detailPanelColumn: { flex: '1 1 48%', display: 'flex', flexDirection: 'column', overflowY: 'hidden', minHeight: 0, minWidth: 0, padding: '0 0 0 14px', borderLeft: '2px solid #cbd5e1' },
-  scrollableCards: { display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', flex: 1, padding: '0 6px 10px 0' },
-  orderSummaryCard: { border: '2px solid #cbd5e1', borderRadius: '12px', padding: '16px', cursor: 'pointer', backgroundColor: '#fff', textAlign: 'left', flexShrink: 0, transition: 'all 0.2s ease' },
+  onlineOrdersContainer: { display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', backgroundColor: 'transparent', minWidth: 0 },
+  splitViewWrapper: { display: 'flex', flex: 1, padding: '0 18px 18px', gap: '20px', overflow: 'hidden', minHeight: 0, minWidth: 0 },
+  masterListColumn: { flex: '1 1 50%', display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0, minWidth: 0 },
+  detailPanelColumn: { flex: '1 1 50%', display: 'flex', flexDirection: 'column', overflowY: 'hidden', minHeight: 0, minWidth: 0 },
+  scrollableCards: { display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', flex: 1, padding: '0 6px 10px 0' },
+  orderSummaryCard: { cursor: 'pointer', textAlign: 'left', flexShrink: 0 },
   statusBadgeSmall: (status) => ({
     backgroundColor: status === 'New' ? '#e0f2fe' : status === 'Accepted' ? '#fef9c3' : status === 'Preparing' ? '#ffedd5' : status === 'Ready' ? '#ede9fe' : '#dcfce7',
     color: status === 'New' ? '#0369a1' : status === 'Accepted' ? '#854d0e' : status === 'Preparing' ? '#c2410c' : status === 'Ready' ? '#6d28d9' : '#15803d',
-    fontSize: '12px', fontWeight: '900', padding: '5px 12px', borderRadius: '8px', textTransform: 'uppercase', border: '1.5px solid currentColor'
+    fontSize: '12px', fontWeight: '700', padding: '4px 12px', borderRadius: '999px', border: '1px solid currentColor'
   }),
   modalOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15,23,42,0.6)', backdropFilter: 'blur(5px)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 3000 },
   popupCard: { width: '420px', backgroundColor: '#fff', padding: '28px', borderRadius: '20px', boxShadow: '0 25px 50px rgba(0,0,0,0.25)', border: '1.5px solid #e2e8f0', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' },
