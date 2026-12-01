@@ -40,6 +40,20 @@ function getAuthHeaders() {
   };
 }
 
+async function parseErrorResponse(res, fallbackPrefix) {
+  const rawText = await res.text().catch(() => '');
+  let detail = '';
+  if (rawText) {
+    try {
+      const json = JSON.parse(rawText);
+      detail = json.message || json.error || json.detail || rawText;
+    } catch {
+      detail = rawText;
+    }
+  }
+  return detail ? `${fallbackPrefix} (${res.status}): ${detail}` : `${fallbackPrefix} (${res.status}).`;
+}
+
 export default function PromotionsModule() {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
   const userEmail = getLoggedInEmail();
@@ -86,10 +100,10 @@ export default function PromotionsModule() {
 
   const [toast, setToast] = useState(null);
 
-  const showToast = (text, type = 'success') => {
+  const showToast = useCallback((text, type = 'success') => {
     setToast({ text, type });
-    setTimeout(() => setToast(null), 4000);
-  };
+    window.setTimeout(() => setToast(null), 4500);
+  }, []);
 
   const fetchData = useCallback(() => {
     if (!userEmail) {
@@ -140,16 +154,21 @@ export default function PromotionsModule() {
     if (!window.confirm(t('pmDeleteGroupConfirm').replace('{name}', name || ''))) return;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/promotion-groups/${id}?email=${encodeURIComponent(userEmail)}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders()
-      });
-      if (!res.ok) throw new Error('Failed to delete group');
+      const res = await fetch(
+        `${API_BASE_URL}/api/v1/promotion-groups/${id}?email=${encodeURIComponent(userEmail)}`,
+        {
+          method: 'DELETE',
+          headers: getAuthHeaders()
+        }
+      );
+      if (!res.ok) {
+        throw new Error(await parseErrorResponse(res, 'Failed to delete promotion group'));
+      }
       setGroups(prev => prev.filter(g => g.id !== id));
       showToast(t('pmGroupDeletedToast'), 'error');
     } catch (err) {
-      console.error(err);
-      showToast('Failed to delete promotion group on server.', 'error');
+      console.error('Delete promotion group error:', err);
+      showToast(err.message || 'Failed to delete promotion group on server.', 'error');
     }
   };
 
@@ -167,37 +186,40 @@ export default function PromotionsModule() {
     const payload = {
       name: groupName.trim(),
       type: groupType,
-      description: groupDesc,
+      description: groupDesc || '',
       restaurantEmail: userEmail,
       email: userEmail
     };
 
     try {
+      const endpoint = editingGroup
+        ? `${API_BASE_URL}/api/v1/promotion-groups/${editingGroup.id}`
+        : `${API_BASE_URL}/api/v1/promotion-groups`;
+      const method = editingGroup ? 'PUT' : 'POST';
+
+      const res = await fetch(endpoint, {
+        method,
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        throw new Error(await parseErrorResponse(res, 'Failed to save promotion group'));
+      }
+
+      const saved = await res.json().catch(() => ({
+        id: editingGroup?.id || `group_${Date.now()}`,
+        ...payload,
+        promotionsCount: 0,
+        activeCount: 0,
+        inactiveCount: 0
+      }));
+
       if (editingGroup) {
-        const res = await fetch(`${API_BASE_URL}/api/v1/promotion-groups/${editingGroup.id}`, {
-          method: 'PUT',
-          headers: getAuthHeaders(),
-          body: JSON.stringify(payload)
-        });
-        if (!res.ok) throw new Error('Failed to update group');
-        const updated = await res.json().catch(() => ({ ...editingGroup, ...payload }));
-        setGroups(prev => prev.map(g => (g.id === editingGroup.id ? { ...g, ...updated } : g)));
+        setGroups(prev => prev.map(g => (g.id === editingGroup.id ? { ...g, ...saved } : g)));
         showToast(t('pmGroupUpdatedToast'));
       } else {
-        const res = await fetch(`${API_BASE_URL}/api/v1/promotion-groups`, {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify(payload)
-        });
-        if (!res.ok) throw new Error('Failed to create group');
-        const created = await res.json().catch(() => ({
-          id: 'group_' + Date.now(),
-          ...payload,
-          promotionsCount: 0,
-          activeCount: 0,
-          inactiveCount: 0
-        }));
-        setGroups(prev => [created, ...prev]);
+        setGroups(prev => [saved, ...prev]);
         showToast(t('pmGroupCreatedToast'));
       }
 
@@ -206,8 +228,8 @@ export default function PromotionsModule() {
       setGroupDesc('');
       setEditingGroup(null);
     } catch (err) {
-      console.error(err);
-      showToast('Failed to save promotion group to database.', 'error');
+      console.error('Save promotion group error:', err);
+      showToast(err.message || 'Failed to save promotion group to database.', 'error');
     }
   };
 
@@ -287,36 +309,39 @@ export default function PromotionsModule() {
     };
 
     try {
+      const endpoint = editingPromo
+        ? `${API_BASE_URL}/api/v1/promotions/${editingPromo.id}`
+        : `${API_BASE_URL}/api/v1/promotions`;
+      const method = editingPromo ? 'PUT' : 'POST';
+
+      const res = await fetch(endpoint, {
+        method,
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        throw new Error(await parseErrorResponse(res, 'Failed to save promotion'));
+      }
+
+      const saved = await res.json().catch(() => ({
+        id: editingPromo?.id || `promo_${Date.now()}`,
+        ...payload
+      }));
+
       if (editingPromo) {
-        const res = await fetch(`${API_BASE_URL}/api/v1/promotions/${editingPromo.id}`, {
-          method: 'PUT',
-          headers: getAuthHeaders(),
-          body: JSON.stringify(payload)
-        });
-        if (!res.ok) throw new Error('Failed to update promotion');
-        const updated = await res.json().catch(() => ({ ...editingPromo, ...payload }));
-        setPromotions(prev => prev.map(p => (p.id === editingPromo.id ? { ...p, ...updated } : p)));
+        setPromotions(prev => prev.map(p => (p.id === editingPromo.id ? { ...p, ...saved } : p)));
         showToast(t('pmPromoUpdatedToast'));
       } else {
-        const res = await fetch(`${API_BASE_URL}/api/v1/promotions`, {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify(payload)
-        });
-        if (!res.ok) throw new Error('Failed to create promotion');
-        const created = await res.json().catch(() => ({
-          id: 'promo_' + Date.now(),
-          ...payload
-        }));
-        setPromotions(prev => [created, ...prev]);
+        setPromotions(prev => [saved, ...prev]);
         showToast(t('pmPromoCreatedToast'));
       }
 
       setShowPromoModal(false);
       setEditingPromo(null);
     } catch (err) {
-      console.error(err);
-      showToast('Failed to save promotion to database.', 'error');
+      console.error('Save promotion error:', err);
+      showToast(err.message || 'Failed to save promotion to database.', 'error');
     }
   };
 
@@ -328,12 +353,14 @@ export default function PromotionsModule() {
         headers: getAuthHeaders(),
         body: JSON.stringify({ ...promo, status: nextStatus, restaurantEmail: userEmail, email: userEmail })
       });
-      if (!res.ok) throw new Error('Failed to update status');
+      if (!res.ok) {
+        throw new Error(await parseErrorResponse(res, 'Failed to update status'));
+      }
       setPromotions(prev => prev.map(p => (p.id === promo.id ? { ...p, status: nextStatus } : p)));
       showToast(t('pmStatusUpdatedToast'));
     } catch (err) {
-      console.error(err);
-      showToast('Failed to update promotion status.', 'error');
+      console.error('Toggle promotion status error:', err);
+      showToast(err.message || 'Failed to update promotion status.', 'error');
     }
   };
 
@@ -341,16 +368,21 @@ export default function PromotionsModule() {
     if (!window.confirm(t('pmDeletePromoConfirm'))) return;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/promotions/${id}?email=${encodeURIComponent(userEmail)}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders()
-      });
-      if (!res.ok) throw new Error('Failed to delete promotion');
+      const res = await fetch(
+        `${API_BASE_URL}/api/v1/promotions/${id}?email=${encodeURIComponent(userEmail)}`,
+        {
+          method: 'DELETE',
+          headers: getAuthHeaders()
+        }
+      );
+      if (!res.ok) {
+        throw new Error(await parseErrorResponse(res, 'Failed to delete promotion'));
+      }
       setPromotions(prev => prev.filter(p => p.id !== id));
       showToast(t('pmPromoDeletedToast'), 'error');
     } catch (err) {
-      console.error(err);
-      showToast('Failed to delete promotion on server.', 'error');
+      console.error('Delete promotion error:', err);
+      showToast(err.message || 'Failed to delete promotion on server.', 'error');
     }
   };
 
@@ -434,7 +466,9 @@ export default function PromotionsModule() {
         ) : viewMode === 'groups' ? (
           <div className="pm-grid">
             {filteredGroups.length === 0 ? (
-              <div className="pm-empty">No promotion groups found for this account. Click "+ {t('pmCreateGroupBtn')}" above to create one.</div>
+              <div className="pm-empty">
+                No promotion groups found for this account. Click "+ {t('pmCreateGroupBtn')}" above to create one.
+              </div>
             ) : (
               filteredGroups.map(g => {
                 const gName = getLocalizedField(g, 'name') || g.name;
@@ -454,8 +488,20 @@ export default function PromotionsModule() {
                         </div>
                       </div>
                       <div className="pm-group-actions-top">
-                        <button className="pm-edit-btn" title={t('pmEditGroupTitle')} onClick={() => handleOpenEditGroup(g)}>✏️</button>
-                        <button className="pm-delete-btn" title={t('pmDeleteGroupTitle')} onClick={() => handleDeleteGroup(g.id, gName)}>🗑️</button>
+                        <button
+                          className="pm-edit-btn"
+                          title={t('pmEditGroupTitle')}
+                          onClick={() => handleOpenEditGroup(g)}
+                        >
+                          ✏️
+                        </button>
+                        <button
+                          className="pm-delete-btn"
+                          title={t('pmDeleteGroupTitle')}
+                          onClick={() => handleDeleteGroup(g.id, gName)}
+                        >
+                          🗑️
+                        </button>
                       </div>
                     </div>
 
@@ -470,7 +516,10 @@ export default function PromotionsModule() {
                     </div>
 
                     <div className="pm-card-bottom">
-                      <button className="pm-view-promo-btn" onClick={() => handleViewPromotionsForGroup(g.name)}>
+                      <button
+                        className="pm-view-promo-btn"
+                        onClick={() => handleViewPromotionsForGroup(g.name)}
+                      >
                         {t('pmViewPromotionsBtn')} {'>'}
                       </button>
                     </div>
@@ -483,12 +532,15 @@ export default function PromotionsModule() {
           <div className="pm-grid">
             {filteredPromotions.length === 0 ? (
               <div className="pm-empty">
-                {t('pmNoOffersFound')} {selectedGroupFilter ? `${t('pmInGroupWord')} "${selectedGroupFilter}"` : ''}. {t('pmClickCreatePromoHint')}
+                {t('pmNoOffersFound')}{' '}
+                {selectedGroupFilter ? `${t('pmInGroupWord')} "${selectedGroupFilter}"` : ''}.{' '}
+                {t('pmClickCreatePromoHint')}
               </div>
             ) : (
               filteredPromotions.map(p => {
                 const pTitle = getLocalizedField(p, 'displayName') || p.displayName || p.name || '';
-                const pDesc = getLocalizedField(p, 'displayDesc') || p.displayDesc || p.terms || t('pmDefaultOfferDesc');
+                const pDesc =
+                  getLocalizedField(p, 'displayDesc') || p.displayDesc || p.terms || t('pmDefaultOfferDesc');
 
                 return (
                   <div key={p.id} className="pm-card pm-animate-card">
@@ -501,17 +553,31 @@ export default function PromotionsModule() {
                         </div>
                       </div>
                       <div className="pm-group-actions-top">
-                        <button className="pm-edit-btn" title={t('pmEditOfferTitle')} onClick={() => handleOpenEditPromo(p)}>✏️</button>
-                        <button className={`pm-status-pill ${p.status === 'INACTIVE' ? 'pm-pill-inactive' : ''}`}>
+                        <button
+                          className="pm-edit-btn"
+                          title={t('pmEditOfferTitle')}
+                          onClick={() => handleOpenEditPromo(p)}
+                        >
+                          ✏️
+                        </button>
+                        <button
+                          className={`pm-status-pill ${p.status === 'INACTIVE' ? 'pm-pill-inactive' : ''}`}
+                        >
                           {translateDbValue(p.status || 'ACTIVE')}
                         </button>
                       </div>
                     </div>
                     <p className="pm-card-desc">{pDesc}</p>
                     <div className="pm-card-stats">
-                      <div className="pm-stat-item">{t('pmFormulaLabel')}: <b>{translateDbValue(p.offerType)} ({p.discountVal}%)</b></div>
-                      <div className="pm-stat-item">{t('pmValidLabel')}: {p.startDate} {t('pmToWord')} {p.expiryDate}</div>
-                      <div className="pm-stat-item" style={{ color: '#047857' }}>{t('pmGroupLabel')}: <b>{p.groupName}</b></div>
+                      <div className="pm-stat-item">
+                        {t('pmFormulaLabel')}: <b>{translateDbValue(p.offerType)} ({p.discountVal}%)</b>
+                      </div>
+                      <div className="pm-stat-item">
+                        {t('pmValidLabel')}: {p.startDate} {t('pmToWord')} {p.expiryDate}
+                      </div>
+                      <div className="pm-stat-item" style={{ color: '#047857' }}>
+                        {t('pmGroupLabel')}: <b>{p.groupName}</b>
+                      </div>
                     </div>
                     <div className="pm-card-bottom-actions">
                       <button className="pm-action-toggle" onClick={() => handleToggleStatus(p)}>
@@ -534,7 +600,9 @@ export default function PromotionsModule() {
           <div className="pm-modal pm-animate-modal" onClick={e => e.stopPropagation()}>
             <div className="pm-modal-head">
               <div>
-                <h3 className="pm-modal-title">{editingGroup ? t('pmEditGroupModalTitle') : t('pmCreateGroupModalTitle')}</h3>
+                <h3 className="pm-modal-title">
+                  {editingGroup ? t('pmEditGroupModalTitle') : t('pmCreateGroupModalTitle')}
+                </h3>
                 <p className="pm-modal-sub">{t('pmGroupModalSub')}</p>
               </div>
               <button className="pm-close-x" onClick={() => setShowGroupModal(false)}>✕</button>
@@ -563,7 +631,11 @@ export default function PromotionsModule() {
                 {groupTypeOpen && (
                   <div className="pm-dropdown-menu">
                     {['Festival', 'Daily', 'Special', 'Custom'].map(tp => (
-                      <div key={tp} className="pm-dropdown-item" onClick={() => { setGroupType(tp); setGroupTypeOpen(false); }}>
+                      <div
+                        key={tp}
+                        className="pm-dropdown-item"
+                        onClick={() => { setGroupType(tp); setGroupTypeOpen(false); }}
+                      >
                         {translateDbValue(tp)}
                       </div>
                     ))}
@@ -584,8 +656,12 @@ export default function PromotionsModule() {
               <span className="pm-hint">{t('pmGroupDescHint')}</span>
 
               <div className="pm-modal-foot">
-                <button type="button" className="pm-btn-cancel" onClick={() => setShowGroupModal(false)}>{t('cancelBtn')}</button>
-                <button type="submit" className="pm-btn-submit">{editingGroup ? t('pmUpdateGroupBtn') : t('pmCreateGroupBtn')}</button>
+                <button type="button" className="pm-btn-cancel" onClick={() => setShowGroupModal(false)}>
+                  {t('cancelBtn')}
+                </button>
+                <button type="submit" className="pm-btn-submit">
+                  {editingGroup ? t('pmUpdateGroupBtn') : t('pmCreateGroupBtn')}
+                </button>
               </div>
             </form>
           </div>
@@ -597,7 +673,9 @@ export default function PromotionsModule() {
           <div className="pm-modal pm-modal-large pm-animate-modal" onClick={e => e.stopPropagation()}>
             <div className="pm-modal-head">
               <div>
-                <h3 className="pm-modal-title">{editingPromo ? t('pmEditPromoModalTitle') : t('pmCreatePromoModalTitle')}</h3>
+                <h3 className="pm-modal-title">
+                  {editingPromo ? t('pmEditPromoModalTitle') : t('pmCreatePromoModalTitle')}
+                </h3>
                 <p className="pm-modal-sub">{t('pmPromoModalSub')}</p>
               </div>
               <button className="pm-close-x" onClick={() => setShowPromoModal(false)}>✕</button>
@@ -640,7 +718,11 @@ export default function PromotionsModule() {
                     {offerIconOpen && (
                       <div className="pm-dropdown-menu">
                         {Object.keys(ICON_MAP).map(ic => (
-                          <div key={ic} className="pm-dropdown-item" onClick={() => { setOfferIcon(ic); setOfferIconOpen(false); }}>
+                          <div
+                            key={ic}
+                            className="pm-dropdown-item"
+                            onClick={() => { setOfferIcon(ic); setOfferIconOpen(false); }}
+                          >
                             {ICON_MAP[ic]} {ic}
                           </div>
                         ))}
@@ -712,7 +794,11 @@ export default function PromotionsModule() {
                     {offerTypeOpen && (
                       <div className="pm-dropdown-menu">
                         {['% Off Order', 'Flat Off Order', '% Off Delivery', 'Flat Off Delivery', 'Free Delivery'].map(ot => (
-                          <div key={ot} className="pm-dropdown-item" onClick={() => { setOfferType(ot); setOfferTypeOpen(false); }}>
+                          <div
+                            key={ot}
+                            className="pm-dropdown-item"
+                            onClick={() => { setOfferType(ot); setOfferTypeOpen(false); }}
+                          >
                             {translateDbValue(ot)}
                           </div>
                         ))}
@@ -796,8 +882,12 @@ export default function PromotionsModule() {
               </div>
 
               <div className="pm-modal-foot" style={{ marginTop: '24px' }}>
-                <button type="button" className="pm-btn-cancel" onClick={() => setShowPromoModal(false)}>{t('cancelBtn')}</button>
-                <button type="submit" className="pm-btn-activate">{editingPromo ? t('pmUpdateOfferBtn') : t('pmCreateActivateBtn')}</button>
+                <button type="button" className="pm-btn-cancel" onClick={() => setShowPromoModal(false)}>
+                  {t('cancelBtn')}
+                </button>
+                <button type="submit" className="pm-btn-activate">
+                  {editingPromo ? t('pmUpdateOfferBtn') : t('pmCreateActivateBtn')}
+                </button>
               </div>
             </form>
           </div>
