@@ -125,6 +125,15 @@ function ProfileIcon({ name, className }) {
   );
 }
 
+function OrdersLogo({ size = 38 }) {
+  return (
+    <svg aria-hidden="true" className="brandLogo" width={size} height={size} viewBox="0 0 48 48" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M39.41 16.82A17 17 0 1 1 28.4 7.58" stroke="#1f2937" strokeWidth="5" />
+      <path d="M15.5 25.5L22.5 32.5L36 13.5" stroke="#e8590c" strokeWidth="5" />
+    </svg>
+  );
+}
+
 export default function Dashboard({ user, onLogout }) {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
   const loggedInEmail = user?.email || localStorage.getItem('userEmail') || 'novio@gmail.com';
@@ -831,6 +840,7 @@ export default function Dashboard({ user, onLogout }) {
         /* ---------- Header (white) ---------- */
         .header { gap: 20px; box-shadow: 0 1px 0 rgba(15,23,42,.02); }
         .topBrand { display: flex; align-items: center; gap: 10px; min-width: 150px; text-align: left; color: var(--ink); }
+        .brandLogo { flex: 0 0 auto; display: block; }
         .topBrand strong { display: block; font-size: 18px; line-height: 1.2; font-weight: 800; letter-spacing: -.01em; color: var(--ink); }
         .topBrand small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; font-weight: 500; }
         .headerSearch { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; max-width: 560px; min-width: 0; height: 44px; padding: 0 16px; box-sizing: border-box; border: 1px solid #e3eaf0; border-radius: 12px; background: #f6f9fb; color: var(--muted); }
@@ -1204,6 +1214,7 @@ export default function Dashboard({ user, onLogout }) {
       <div style={styles.mainContent}>
         <div className="header" style={styles.header}>
           <div className="topBrand">
+            <OrdersLogo />
             <div><strong>Orders24</strong><small>By Aadvik</small></div>
           </div>
 
