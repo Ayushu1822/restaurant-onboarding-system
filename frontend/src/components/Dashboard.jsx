@@ -146,21 +146,55 @@ export default function Dashboard({ user, onLogout }) {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
   const loggedInEmail = user?.email || localStorage.getItem('userEmail') || sessionStorage.getItem('userEmail') || 'novio@gmail.com';
 
-  const allowedModulesList = Array.isArray(user?.allowedModules)
-    ? user.allowedModules
-    : (() => {
-        const raw = localStorage.getItem('allowed_modules') || sessionStorage.getItem('allowed_modules');
-        if (!raw) return null;
-        try {
-          const parsed = JSON.parse(raw);
-          return Array.isArray(parsed) ? parsed : null;
-        } catch {
-          return null;
-        }
-      })();
+  const [liveAllowedModules, setLiveAllowedModules] = useState(() => {
+    if (Array.isArray(user?.allowedModules)) return user.allowedModules;
+    const raw =
+      localStorage.getItem('allowed_modules') ||
+      sessionStorage.getItem('allowed_modules');
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
 
-  const visibleNavTabs = allowedModulesList
-    ? ALL_NAV_TABS.filter(tab => allowedModulesList.includes(tab))
+  useEffect(() => {
+    if (!loggedInEmail) return;
+    let cancelled = false;
+
+    const syncAllowedModules = async () => {
+      try {
+        const res = await fetch(
+          `${API_BASE_URL}/api/v1/auth/me?email=${encodeURIComponent(loggedInEmail)}`
+        );
+        if (!res.ok) return;
+        const me = await res.json();
+        if (!cancelled && Array.isArray(me.allowedModules)) {
+          setLiveAllowedModules(me.allowedModules);
+          if (localStorage.getItem('auth_token')) {
+            localStorage.setItem('allowed_modules', JSON.stringify(me.allowedModules));
+          }
+          if (sessionStorage.getItem('auth_token')) {
+            sessionStorage.setItem('allowed_modules', JSON.stringify(me.allowedModules));
+          }
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    syncAllowedModules();
+    const intervalId = setInterval(syncAllowedModules, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [loggedInEmail]);
+
+  const visibleNavTabs = Array.isArray(liveAllowedModules)
+    ? ALL_NAV_TABS.filter(tab => liveAllowedModules.includes(tab))
     : ALL_NAV_TABS;
 
   const tr = (key, fallback) => {
@@ -706,7 +740,7 @@ export default function Dashboard({ user, onLogout }) {
             <div class="flex"><span>SGST (2.5%):</span><span>₹${((selectedOrder.totalTax || (selectedOrder.subtotal * 0.05)) / 2).toFixed(2)}</span></div>
           ` : ''}
 
-          <div class="flex bold" style="font-size: 13px; margin-top: 6px;"><span>${t('totalUpper')}:</span><span>₹${Number(selectedOrder.total).toFixed(2)}</span></div>
+          <div className="flex bold" style="font-size: 13px; margin-top: 6px;"><span>${t('totalUpper')}:</span><span>₹${Number(selectedOrder.total).toFixed(2)}</span></div>
 
           <div class="line"></div>
           ${isFieldOn('paymentMethod', true) ? `<div><strong>${t('receiptPayment')}:</strong> ${t('paidOnline')} / ${translateDbValue(selectedOrder.channel)}</div>` : ''}
