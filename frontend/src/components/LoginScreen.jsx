@@ -212,11 +212,46 @@ export default function LoginScreen({ onLoginSuccess }) {
       await new Promise(resolve => window.setTimeout(resolve, 800));
 
       const storage = rememberStation ? localStorage : sessionStorage;
-      storage.setItem('auth_token', data.token || data.userId);
+      storage.setItem('auth_token', data.token || data.userId || loginEmail);
       storage.setItem('user_email', loginEmail);
       storage.setItem('userEmail', loginEmail);
 
-      onLoginSuccess();
+      let resolvedRole = data.role || data.user?.role || '';
+      let resolvedModules = Array.isArray(data.allowedModules)
+        ? data.allowedModules
+        : Array.isArray(data.user?.allowedModules)
+        ? data.user.allowedModules
+        : null;
+
+      if (!resolvedRole || !Array.isArray(resolvedModules)) {
+        try {
+          const meRes = await fetch(
+            `${API_BASE_URL}/api/v1/auth/me?email=${encodeURIComponent(loginEmail)}`
+          );
+          if (meRes.ok) {
+            const meData = await meRes.json();
+            resolvedRole = meData.role || resolvedRole || 'RESTAURANT_USER';
+            resolvedModules = Array.isArray(meData.allowedModules)
+              ? meData.allowedModules
+              : [];
+          }
+        } catch {
+          // Ignore if /auth/me is unavailable
+        }
+      }
+
+      resolvedRole = resolvedRole || 'RESTAURANT_USER';
+      storage.setItem('user_role', resolvedRole);
+      if (Array.isArray(resolvedModules)) {
+        storage.setItem('allowed_modules', JSON.stringify(resolvedModules));
+      }
+
+      onLoginSuccess({
+        ...data,
+        email: loginEmail,
+        role: resolvedRole,
+        allowedModules: resolvedModules
+      });
     } catch {
       setMessage('Could not connect to the server. Please try again.');
     } finally {

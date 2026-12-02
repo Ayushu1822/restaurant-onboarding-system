@@ -21,6 +21,20 @@ const API_BASE_URL = (
   'http://localhost:8080'
 ).replace(/\/$/, '');
 
+const ALL_NAV_TABS = [
+  'Online Orders',
+  'Counter POS',
+  'Tables',
+  'Kitchen',
+  'Menu',
+  'Reports',
+  'Promotions',
+  'Customers',
+  'Complaints',
+  'Gallery',
+  'Settings'
+];
+
 const getOrderNote = (order) => {
   if (!order) return '';
   return order.customerRequest || order.customer_request || order.notes || '';
@@ -47,7 +61,6 @@ const NAVIGATION_ICONS = {
   Settings: { paths: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z', 'M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.5 2.6-.2-.1a1.7 1.7 0 0 0-1.8.4l-.1.1h-3l-.1-.2a1.7 1.7 0 0 0-1.4-1.2h-.2l-2.6-1.5.1-.2a1.7 1.7 0 0 0-.4-1.8l-.1-.1v-3l.2-.1a1.7 1.7 0 0 0 1.2-1.4v-.2l1.5-2.6.2.1a1.7 1.7 0 0 0 1.8-.4l.1-.1h3l.1.2a1.7 1.7 0 0 0 1.4 1.2h.2l2.6 1.5-.1.2a1.7 1.7 0 0 0 .4 1.8l.1.1v3l-.2.1a1.7 1.7 0 0 0-1.2 1.4Z'] }
 };
 
-// Icons used by the profile button + dropdown
 const PROFILE_ICONS = {
   user: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z'],
   lock: ['M5 11h14v10H5z', 'M8 11V7a4 4 0 0 1 8 0v4'],
@@ -57,9 +70,7 @@ const PROFILE_ICONS = {
 };
 
 const STATUS_COLORS = { New: '#0284c7', Accepted: '#d97706', Preparing: '#ea580c', Ready: '#7c3aed', 'Picked Up': '#16a34a', Completed: '#16a34a' };
-const NEXT_STATUS = { New: 'Accepted', Accepted: 'Preparing', Preparing: 'Ready', Ready: 'Picked Up' };
 
-// Status pill shown in the dark header of the detail panel
 const DETAIL_PILL = {
   New: { background: '#bae6fd', color: '#075985' },
   Accepted: { background: '#fbbf24', color: '#78350f' },
@@ -69,7 +80,6 @@ const DETAIL_PILL = {
   Completed: { background: '#86efac', color: '#14532d' }
 };
 
-// Customer avatar colours (picked from the customer's name so each person keeps the same colour)
 const AVATAR_COLORS = ['#10593c', '#e8890c', '#7c3aed', '#0284c7', '#db2777', '#16a34a'];
 const avatarColor = (name) => {
   const s = String(name || '');
@@ -80,7 +90,6 @@ const avatarColor = (name) => {
 const getInitials = (name) =>
   String(name || '?').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
 
-// Colour class for the Delivery / Takeaway / Dine-in pill
 const typeClass = (value) => {
   const s = String(value || '').toLowerCase();
   if (s.includes('take') || s.includes('pick')) return 'tTake';
@@ -88,7 +97,6 @@ const typeClass = (value) => {
   return 'tDel';
 };
 
-// Reads "dd/mm/yyyy, hh:mm:ss am" (en-IN) as well as ISO timestamps.
 const parseOrderDate = (value) => {
   if (!value) return null;
   const m = String(value).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]m)?)?/i);
@@ -136,16 +144,40 @@ function OrdersLogo({ size = 38 }) {
 
 export default function Dashboard({ user, onLogout }) {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
-  const loggedInEmail = user?.email || localStorage.getItem('userEmail') || 'novio@gmail.com';
+  const loggedInEmail = user?.email || localStorage.getItem('userEmail') || sessionStorage.getItem('userEmail') || 'novio@gmail.com';
 
-  // Use a translation if it exists, otherwise a plain fallback label
+  const allowedModulesList = Array.isArray(user?.allowedModules)
+    ? user.allowedModules
+    : (() => {
+        const raw = localStorage.getItem('allowed_modules') || sessionStorage.getItem('allowed_modules');
+        if (!raw) return null;
+        try {
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : null;
+        } catch {
+          return null;
+        }
+      })();
+
+  const visibleNavTabs = allowedModulesList
+    ? ALL_NAV_TABS.filter(tab => allowedModulesList.includes(tab))
+    : ALL_NAV_TABS;
+
   const tr = (key, fallback) => {
     const value = t(key);
     return value && value !== key ? value : fallback;
   };
 
-  const [activeTab, setActiveTab] = useState('Online Orders');
-  // UI: sidebar is closed (icons only) by default on every screen size
+  const [activeTab, setActiveTab] = useState(() =>
+    visibleNavTabs.includes('Online Orders') ? 'Online Orders' : (visibleNavTabs[0] || 'Online Orders')
+  );
+
+  useEffect(() => {
+    if (visibleNavTabs.length > 0 && !visibleNavTabs.includes(activeTab)) {
+      setActiveTab(visibleNavTabs[0]);
+    }
+  }, [visibleNavTabs, activeTab]);
+
   const [isNavExpanded, setIsNavExpanded] = useState(false);
   const [statusFilter, setStatusFilter] = useState('Accepted');
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -429,7 +461,6 @@ export default function Dashboard({ user, onLogout }) {
           };
         });
 
-        // 🔔 Chime once for orders we haven't seen before (skips the very first load)
         if (hasLoadedOrdersRef.current) {
           const freshOrders = formattedOrders.filter(
             o => !knownOrderIdsRef.current.has(o.orderId) && ['New', 'Accepted'].includes(o.status)
@@ -457,13 +488,11 @@ export default function Dashboard({ user, onLogout }) {
       });
   }, [loggedInEmail, refreshTick, getLocalizedField, t]);
 
-  // 🔄 Poll orders every 5 seconds so new orders and auto-approvals appear without pressing refresh
   useEffect(() => {
     const id = setInterval(() => setRefreshTick(t => t + 1), 5000);
     return () => clearInterval(id);
   }, []);
 
-  // 🔊 Browsers block sound until the first click; unlock audio on first interaction
   useEffect(() => {
     const unlock = () => {
       unlockNotificationAudio();
@@ -478,7 +507,6 @@ export default function Dashboard({ user, onLogout }) {
     };
   }, []);
 
-  // 👤 Close the profile dropdown on outside click or Esc
   useEffect(() => {
     if (!showProfileMenu) return undefined;
     const onPointerDown = (e) => {
@@ -726,7 +754,6 @@ export default function Dashboard({ user, onLogout }) {
     }
   };
 
-  // UI-only helpers (no backend calls)
   const [nowTick, setNowTick] = useState(Date.now());
   useEffect(() => {
     const tmr = setInterval(() => setNowTick(Date.now()), 30000);
@@ -749,8 +776,6 @@ export default function Dashboard({ user, onLogout }) {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
-        /* ================= LIGHT THEME + DARK GREEN =================
-           Brand colours live here. Change these values to re-theme. */
         .dashRoot {
           --brand: #1b7652;
           --brand-d: #10593c;
@@ -763,7 +788,7 @@ export default function Dashboard({ user, onLogout }) {
           --gold: #d97706; --gold-l: #fbbf24; --ink: #0f172a;
           --line: #e2e8f0; --muted: #64748b; --icon: #64748b;
           --page: #eef3f8;
-          --ui-scale: .9; /* change to .85 / .95 to resize the whole dashboard */
+          --ui-scale: .9;
           --sp-1: 8px; --sp-2: 12px; --sp-3: 16px; --sp-4: 24px;
           --ease: cubic-bezier(.22, .8, .3, 1);
           --shadow-sm: 0 1px 3px rgba(15,23,42,.06);
@@ -773,7 +798,6 @@ export default function Dashboard({ user, onLogout }) {
         }
         .dashRoot button, .dashRoot input, .dashRoot textarea { font-family: inherit; }
 
-        /* ---------- Keyframes ---------- */
         @keyframes dFadeUp   { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
         @keyframes dFadeIn   { from { opacity: 0; } to { opacity: 1; } }
         @keyframes dSlideLeft{ from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
@@ -790,13 +814,11 @@ export default function Dashboard({ user, onLogout }) {
         @keyframes dBadge    { 0%, 100% { box-shadow: 0 0 0 0 rgba(251,191,36,.7); } 50% { box-shadow: 0 0 10px 2px rgba(251,191,36,.7); } }
         @keyframes dBlink    { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 
-        /* ---------- Page load ---------- */
         .dashRoot .dashboardSidebar { animation: dSlideLeft .5s var(--ease) both; }
         .dashRoot .header           { animation: dFadeUp .5s var(--ease) .05s both; }
         .dashRoot .ordersHero       { animation: dFadeUp .5s var(--ease) .12s both; }
         .dashRoot .moduleFade       { animation: dFadeIn .35s var(--ease) both; }
 
-        /* ---------- Global smoothness ---------- */
         .dashRoot button, .dashRoot li, .dashRoot a, .dashRoot input, .dashRoot textarea,
         .dashRoot .orderSummary, .dashRoot .statusTab {
           transition: transform .2s var(--ease), box-shadow .2s var(--ease), background-color .2s var(--ease),
@@ -805,7 +827,6 @@ export default function Dashboard({ user, onLogout }) {
         .dashRoot button:active { transform: scale(.97) !important; }
         .dashRoot :focus-visible { outline: 3px solid rgba(27,118,82,.45); outline-offset: 2px; }
 
-        /* ---------- Sidebar (white) ---------- */
         .dashboardSidebar { position: relative; overflow: hidden; height: 100% !important; transition: width .3s var(--ease); background-color: #fff !important; border-right: 1px solid #e8eef3; box-shadow: 2px 0 14px rgba(15,23,42,.04); }
         .sidebarToggle { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 36px; height: 36px; margin: 10px 0 8px 10px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--brand-wash); cursor: pointer; flex: 0 0 auto; }
         .dashboardSidebar > .sidebarToggle { align-self: flex-start; margin-left: 10px; margin-right: auto; }
@@ -837,7 +858,6 @@ export default function Dashboard({ user, onLogout }) {
           .sidebarToggle { margin: 6px 0 4px 10px; width: 32px; height: 32px; }
         }
 
-        /* ---------- Header (white) ---------- */
         .header { gap: 20px; box-shadow: 0 1px 0 rgba(15,23,42,.02); }
         .topBrand { display: flex; align-items: center; gap: 10px; min-width: 150px; text-align: left; color: var(--ink); }
         .brandLogo { flex: 0 0 auto; display: block; }
@@ -853,7 +873,6 @@ export default function Dashboard({ user, onLogout }) {
         .alertButton { height: 42px; padding: 0 18px; border: 1px solid #e3eaf0; border-radius: 12px; background: #fff; color: #1e293b; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
         .alertButton:hover { background: var(--brand-wash); border-color: var(--brand); color: var(--brand-d); }
 
-        /* ---------- Profile button + dropdown (unchanged behaviour) ---------- */
         .profileWrap { position: relative; }
         .profileButton { display: flex; align-items: center; gap: 10px; height: 46px; padding: 4px 10px 4px 5px; border: 1px solid transparent; border-radius: 12px; background: #fff; color: #334155; cursor: pointer; }
         .profileButton:hover, .profileButton[aria-expanded="true"] { background: var(--brand-wash); border-color: var(--brand-line); }
@@ -882,7 +901,6 @@ export default function Dashboard({ user, onLogout }) {
         .pmItem.danger:hover { background: #fef2f2; }
         .pmDivider { height: 1px; margin: 6px 4px; background: #eef0f6; }
 
-        /* ---------- Hero banner (replaces the old heading bar + tables bar) ---------- */
         .ordersHero { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 18px 28px; flex-shrink: 0; margin: 18px 18px 16px; padding: 24px 28px; border-radius: 24px; color: #fff; background: linear-gradient(120deg, #10593c 0%, #0d4d33 52%, #083d28 100%); box-shadow: 0 14px 32px rgba(16,89,60,.22); }
         .heroLeft { min-width: 0; }
         .ordersHero h1 { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0; font-size: 30px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; color: #fff; }
@@ -899,7 +917,6 @@ export default function Dashboard({ user, onLogout }) {
         .dashRoot .tblProg { width: 100%; height: 7px; border-radius: 5px; background: rgba(255,255,255,.22); overflow: hidden; }
         .dashRoot .tblProg i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #f5b301, #fbbf24); transition: width .6s var(--ease); }
 
-        /* ---------- Status tabs + list tools ---------- */
         .tabsRow { display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-bottom: 12px; }
         .statusTabs { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; padding: 4px 2px; scrollbar-width: none; }
         .statusTabs::-webkit-scrollbar { display: none; }
@@ -916,7 +933,6 @@ export default function Dashboard({ user, onLogout }) {
         .listTools .managePaused { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-color: #fecaca; color: #dc2626; font-size: 12px; font-weight: 700; white-space: nowrap; }
         .listTools .managePaused b { background: #fef2f2; color: #dc2626; border-radius: 6px; padding: 1px 6px; border: 1px solid #fca5a5; font-weight: 800; }
 
-        /* ---------- Order cards ---------- */
         .dashRoot .scrollCards { padding: 4px 8px 18px 2px !important; gap: 16px !important; scrollbar-width: thin; scrollbar-color: #a7e0c4 transparent; }
         .orderSummary { position: relative; overflow: hidden; padding: 0 0 18px !important; border: 1.5px solid #e6edf2 !important; border-radius: 20px !important; background: #fff !important; box-shadow: 0 2px 12px rgba(15,23,42,.05); animation: dFadeUp .45s var(--ease) both; }
         .orderSummary:hover { transform: translateY(-2px); border-color: var(--brand-line) !important; box-shadow: 0 12px 28px rgba(27,118,82,.14); }
@@ -951,12 +967,10 @@ export default function Dashboard({ user, onLogout }) {
         .orderSummary.isSelected .cardAction { background: linear-gradient(135deg, #2f9468, #10593c); color: #fff; box-shadow: 0 8px 18px rgba(27,118,82,.3); }
         .cardDone { padding: 8px 14px; border-radius: 999px; background: #dcfce7; color: #15803d; font-size: 12px; font-weight: 700; }
 
-        /* ---------- Empty states + skeleton ---------- */
         .emptyOrders, .emptyDetail { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 200px; padding: 30px; color: var(--muted); font-size: 14px; font-weight: 700; text-align: center; background: linear-gradient(180deg, var(--brand-wash), #fff); border: 2px dashed var(--brand-line); border-radius: 20px; animation: dFadeIn .4s ease both; }
         .dashRoot .emptyIcon { font-size: 44px; animation: dFloat 3s ease-in-out infinite; }
         .dashRoot .skeleton { height: 160px; border-radius: 20px; margin-bottom: var(--sp-2); background: linear-gradient(90deg, #e6edf3 25%, #f6f9fb 37%, #e6edf3 63%); background-size: 400% 100%; animation: dShimmer 1.4s linear infinite; }
 
-        /* ---------- Selected order panel ---------- */
         .detailPanelColumn { display: flex; flex-direction: column; overflow: hidden !important; padding: 0 6px 8px 4px; }
         .orderDetailCard { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; max-height: 100%; position: relative; overflow: hidden; padding: 0 !important; text-align: left; background: #fff; border: 0 !important; border-radius: 24px !important; box-shadow: 0 14px 34px rgba(15,23,42,.10) !important; animation: dSlideRight .4s var(--ease) both; }
         .orderDetailCard > * { flex-shrink: 0; }
@@ -1018,7 +1032,6 @@ export default function Dashboard({ user, onLogout }) {
         .printBtn:hover { border-color: var(--brand); color: var(--brand-d); background: var(--brand-wash); }
         .completedMessage { flex: 1 1 auto; display: grid; place-items: center; padding: 12px; color: #059669; text-align: center; font-size: 14px; font-weight: 700; background: #ecfdf5; border: 1.5px solid #a7f3d0; border-radius: 14px; }
 
-        /* ---------- Modals / popup / toast ---------- */
         .dashRoot .modalOverlay { animation: dFadeIn .25s ease both; padding: var(--sp-3); box-sizing: border-box; }
         .dashRoot .popupCard, .dashRoot .profileCard { width: min(92vw, 460px) !important; max-height: 90dvh; overflow-y: auto; box-sizing: border-box; animation: dPop .45s var(--ease) both; box-shadow: 0 30px 70px rgba(0,0,0,.3), 0 0 40px rgba(27,118,82,.2) !important; }
         .dashRoot .popupCard .bell { display: inline-block; font-size: 38px; margin-bottom: 8px; transform-origin: top center; animation: dRing 1.2s ease .3s 2; filter: drop-shadow(0 0 10px rgba(250,204,21,.8)); }
@@ -1029,12 +1042,7 @@ export default function Dashboard({ user, onLogout }) {
         .dashRoot input:focus, .dashRoot textarea:focus { border-color: var(--brand) !important; box-shadow: 0 0 0 3px rgba(47,148,104,.25) !important; }
         .dashRoot .navOverlay { display: none; }
 
-
-        /* ================= CARD STYLE (green headers, clear borders) =================
-           Sidebar and top header keep their original full-height / full-width layout. */
         .dashRoot { --mint: #e8f7ef; --mint-b: #8fd0b0; --card-line: #9fd3b8; --halo: #cfeadc; --grey-row: #f4f6f5; --grey-line: #cdd5d1; --btn-line: #b9c4be; }
-
-        /* hero */
         .ordersHero { margin: 18px 16px 18px; padding: 24px 28px; border-radius: 28px; background: var(--brand-d); box-shadow: none; }
         .liveTag { padding: 5px 16px; background: rgba(255,255,255,.16); border: 0; color: #fff; }
         .liveDot { display: none; }
@@ -1042,14 +1050,12 @@ export default function Dashboard({ user, onLogout }) {
         .dashRoot .tblProg { background: rgba(255,255,255,.2); }
         .dashRoot .tblProg i { background: #8fd6b4; }
 
-        /* status tabs */
         .statusTab { padding: 10px 16px; border: 1.5px solid transparent; border-radius: 16px; color: #64748b; font-weight: 500; }
         .statusTab:hover { background: rgba(255,255,255,.7); }
         .statusTab.selected { background: #fff; border-color: var(--brand-line); box-shadow: none; color: var(--ink); font-weight: 700; }
         .dashRoot .tabDot { background: var(--brand-l) !important; }
         .dashRoot .statusTab .cnt, .dashRoot .statusTab.selected .cnt { min-width: 0; height: auto; padding: 0; border-radius: 0; background: transparent; color: inherit; font-size: 13px; font-weight: inherit; }
 
-        /* order cards (left list) */
         .dashRoot .scrollCards { padding: 10px 14px 20px 10px !important; }
         .orderSummary { padding: 0 0 22px !important; border: 2px solid var(--card-line) !important; border-radius: 26px !important; box-shadow: 0 2px 10px rgba(16,89,60,.08); }
         .orderSummary:hover { border-color: var(--brand) !important; box-shadow: 0 10px 24px rgba(27,118,82,.14); }
@@ -1071,7 +1077,6 @@ export default function Dashboard({ user, onLogout }) {
         .cardAction, .orderSummary.isSelected .cardAction { min-width: 180px; padding: 16px 24px; border: 1.5px solid var(--btn-line); border-radius: 16px; background: #fff; color: #1e293b; box-shadow: none; font-size: 16px; font-weight: 500; }
         .cardAction:hover { background: var(--brand-wash); border-color: var(--brand-line); }
 
-        /* selected order panel (right) */
         .detailPanelColumn { padding: 10px 12px 12px 10px; box-sizing: border-box; }
         .orderDetailCard { border: 2px solid var(--brand) !important; border-radius: 28px !important; box-shadow: 0 0 0 8px var(--halo) !important; }
         .billHead { background: var(--brand-d); padding: 22px 26px; }
@@ -1096,10 +1101,8 @@ export default function Dashboard({ user, onLogout }) {
         .prepareButton:hover { transform: none; background: var(--brand-wash) !important; border-color: var(--brand-line) !important; box-shadow: none !important; }
         .printBtn { min-height: 60px; border: 1.5px solid var(--btn-line); border-radius: 18px; font-weight: 500; }
 
-        /* ---------- Overall size: scaled like browser zoom, skipped on phones ---------- */
         @media (min-width: 681px) { .dashRoot { zoom: var(--ui-scale); } }
 
-        /* ---------- Responsive ---------- */
         @media (max-width: 1100px) {
           .ordersHero { padding: 20px; }
           .ordersHero h1 { font-size: 26px; }
@@ -1138,7 +1141,6 @@ export default function Dashboard({ user, onLogout }) {
           .dashRoot .profileRow { flex-direction: column; align-items: flex-start !important; gap: 4px; }
           .ocHead { flex-wrap: wrap; }
         }
-        /* ---------- Extra responsive rules for the cards ---------- */
         @media (min-width: 681px) and (max-width: 900px) {
           .splitViewWrapper { flex-direction: column; overflow-y: auto !important; gap: 16px !important; }
           .masterListColumn { flex: 0 0 auto !important; min-height: 260px; max-height: 62vh; }
@@ -1177,16 +1179,14 @@ export default function Dashboard({ user, onLogout }) {
         }
       `}</style>
 
-      {/* Mobile drawer overlay */}
       {isNavExpanded && <div className="navOverlay" onClick={() => setIsNavExpanded(false)} />}
 
-      {/* Sidebar */}
       <div className={`dashboardSidebar${isNavExpanded ? ' dashboardSidebarExpanded' : ''}`} style={{ ...styles.sidebar, width: isNavExpanded ? '230px' : '56px' }}>
         <button type="button" className="sidebarToggle" aria-label={isNavExpanded ? t('collapseNav') : t('expandNav')} aria-expanded={isNavExpanded} onClick={() => setIsNavExpanded(expanded => !expanded)}>
           <span></span><span></span><span></span>
         </button>
         <ul className="sidebarNavLinks" style={styles.navLinks}>
-          {['Online Orders', 'Counter POS', 'Tables', 'Kitchen', 'Menu', 'Reports', 'Promotions', 'Customers', 'Complaints', 'Gallery', 'Settings'].map((tab) => {
+          {visibleNavTabs.map((tab) => {
             const isActive = activeTab === tab;
             const isHovered = hoveredTab === tab;
             return (
@@ -1210,7 +1210,6 @@ export default function Dashboard({ user, onLogout }) {
         </ul>
       </div>
 
-      {/* Main Content */}
       <div style={styles.mainContent}>
         <div className="header" style={styles.header}>
           <div className="topBrand">
@@ -1239,7 +1238,6 @@ export default function Dashboard({ user, onLogout }) {
               🔴 {t('managePausedItems')} <span style={styles.pausedCountBadge}>{pausedCount}</span>
             </button>
 
-            {/* Single profile control + dropdown (Sign Out lives inside as Logout) */}
             <div className="profileWrap" ref={profileMenuRef}>
               <button
                 type="button"
@@ -1291,10 +1289,8 @@ export default function Dashboard({ user, onLogout }) {
           </div>
         )}
 
-        {/* Dynamic Module Router */}
         {activeTab === 'Online Orders' && (
           <div className="moduleFade" style={styles.onlineOrdersContainer}>
-            {/* Hero banner: title, today's numbers and the tables tile */}
             <div className="ordersHero">
               <div className="heroLeft">
                 <h1>
@@ -1546,7 +1542,6 @@ export default function Dashboard({ user, onLogout }) {
         )}
       </div>
 
-      {/* 🔔 Custom Professional New Order Popup Modal */}
       {newOrderPopup && (
         <div className="modalOverlay" style={styles.modalOverlay}>
           <div className="popupCard" style={styles.popupCard}>
@@ -1578,7 +1573,6 @@ export default function Dashboard({ user, onLogout }) {
         </div>
       )}
 
-      {/* 🟢 Custom Toast Banner */}
       {toastMessage && (
         <div className="toast" style={{
           position: 'fixed', bottom: '24px', right: '24px', zIndex: 4000,
@@ -1592,7 +1586,6 @@ export default function Dashboard({ user, onLogout }) {
         </div>
       )}
 
-      {/* Modern Styled Profile Modal */}
       {showProfileModal && (
         <div className="modalOverlay" style={styles.modalOverlay} onClick={() => setShowProfileModal(false)}>
           <div className="profileCard" style={styles.modernProfileCard} onClick={(e) => e.stopPropagation()}>
