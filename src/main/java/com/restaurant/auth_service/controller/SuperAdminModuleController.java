@@ -39,14 +39,15 @@ public class SuperAdminModuleController {
     @Autowired
     private UserRepository userRepository;
 
-  @GetMapping("/super-admin/users")
-public ResponseEntity<List>> getAllRestaurantUsers() {
-    List> result = userRepository.findAll().stream()
+   @GetMapping("/super-admin/users")
+public ResponseEntity<?> getAllRestaurantUsers() {
+    var result = userRepository.findAll().stream()
         .filter(u -> !"SUPER_ADMIN".equalsIgnoreCase(u.getRole()))
         .map(this::toUserSummary)
-        .collect(Collectors.toList());
+        .toList();
     return ResponseEntity.ok(result);
 }
+
     @GetMapping("/super-admin/users/{userId}/modules")
     public ResponseEntity<?> getUserModules(@PathVariable String userId) {
         Optional<User> opt = userRepository.findById(userId);
