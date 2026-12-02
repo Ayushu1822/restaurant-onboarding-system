@@ -39,15 +39,14 @@ public class SuperAdminModuleController {
     @Autowired
     private UserRepository userRepository;
 
-    @GetMapping("/super-admin/users")
-    public ResponseEntity<List>> getAllRestaurantUsers() {
-        List> result = userRepository.findAll().stream()
-            .filter(u -> !"SUPER_ADMIN".equalsIgnoreCase(u.getRole()))
-            .map(this::toUserSummary)
-            .collect(Collectors.toList());
-        return ResponseEntity.ok(result);
-    }
-
+  @GetMapping("/super-admin/users")
+public ResponseEntity<List>> getAllRestaurantUsers() {
+    List> result = userRepository.findAll().stream()
+        .filter(u -> !"SUPER_ADMIN".equalsIgnoreCase(u.getRole()))
+        .map(this::toUserSummary)
+        .collect(Collectors.toList());
+    return ResponseEntity.ok(result);
+}
     @GetMapping("/super-admin/users/{userId}/modules")
     public ResponseEntity<?> getUserModules(@PathVariable String userId) {
         Optional<User> opt = userRepository.findById(userId);
@@ -68,7 +67,8 @@ public class SuperAdminModuleController {
 
         Object rawModules = payload.get("allowedModules");
         Set<String> validModules = new LinkedHashSet<>();
-        if (rawModules instanceof Collection<?> col) {
+        if (rawModules instanceof Collection<?>) {
+            Collection<?> col = (Collection<?>) rawModules;
             for (Object item : col) {
                 if (item != null) {
                     String moduleName = item.toString().trim();
