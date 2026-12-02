@@ -229,6 +229,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           min-height: 100dvh;
           display: flex;
           flex-direction: column;
+          align-items: stretch;
           background: linear-gradient(180deg, #edf4f1 0%, #e7efec 100%);
           color: var(--ink);
           font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
@@ -254,16 +255,19 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           to { background-position: -200% 0; }
         }
 
+        /* Top Navigation Bar */
         .saTopbar {
           position: sticky;
           top: 0;
           z-index: 30;
           width: 100%;
+          max-width: 100%;
+          margin: 0;
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 16px;
-          padding: 14px 28px;
+          padding: 14px 24px;
           background: rgba(255, 255, 255, 0.92);
           backdrop-filter: blur(12px);
           border-bottom: 1px solid #dbe7e1;
@@ -348,15 +352,19 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           transform: scale(0.96);
         }
 
+        /* Main Full-Width Container */
         .saMain {
           width: 100%;
+          max-width: 100%;
           flex: 1 0 auto;
+          margin: 0;
           padding: 20px 24px 44px;
           display: flex;
           flex-direction: column;
           gap: 20px;
         }
 
+        /* Hero Banner */
         .saHero {
           width: 100%;
           display: flex;
@@ -435,6 +443,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           font-weight: 600;
         }
 
+        /* Search & Actions Toolbar */
         .saToolbar {
           width: 100%;
           display: flex;
@@ -516,6 +525,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           transform: scale(0.96);
         }
 
+        /* Status Toast Banner */
         .saBanner {
           width: 100%;
           display: flex;
@@ -541,6 +551,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           color: #991b1b;
         }
 
+        /* Restaurant User Cards */
         .saUserList {
           width: 100%;
           display: flex;
@@ -645,6 +656,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           font-weight: 500;
         }
 
+        /* Card Action Buttons */
         .saCardActions {
           display: flex;
           flex-wrap: wrap;
@@ -706,6 +718,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           cursor: wait;
         }
 
+        /* Module Toggle Chips Grid */
         .saModulesGrid {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
@@ -762,6 +775,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           pointer-events: none;
         }
 
+        /* Animated Switch Pill inside each Module Chip */
         .saSwitch {
           position: relative;
           width: 36px;
@@ -793,6 +807,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           transform: translateX(16px);
         }
 
+        /* Loading Skeleton & Empty State */
         .saSkeleton {
           height: 170px;
           border-radius: 24px;
@@ -812,6 +827,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           font-weight: 700;
         }
 
+        /* Responsive Rules */
         @media (max-width: 768px) {
           .saTopbar {
             padding: 12px 16px;
@@ -854,6 +870,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
         }
       `}</style>
 
+      {/* Top Navigation Bar */}
       <header className="saTopbar">
         <div className="saBrand">
           <svg
@@ -894,6 +911,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
       </header>
 
       <main className="saMain">
+        {/* Hero Overview Banner */}
         <section className="saHero">
           <div className="saHeroHeaderBlock">
             <h1 className="saHeroTitle" style={{ color: "#ffffff", textAlign: "left" }}>
@@ -921,6 +939,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           </div>
         </section>
 
+        {/* Search & Refresh Toolbar */}
         <div className="saToolbar">
           <div className="saSearchWrap">
             <span className="saSearchIcon">⌕</span>
@@ -937,6 +956,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           </button>
         </div>
 
+        {/* Feedback Banner */}
         {statusMsg && (
           <div className={`saBanner ${isError ? "err" : "ok"}`} role="status">
             <span>
@@ -946,6 +966,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           </div>
         )}
 
+        {/* Restaurant List */}
         {loading ? (
           <div className="saUserList">
             <div className="saSkeleton" />
