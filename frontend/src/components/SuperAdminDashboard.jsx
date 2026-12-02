@@ -231,6 +231,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           height: 100vh;
           display: flex;
           flex-direction: column;
+          align-items: stretch;
           overflow-y: auto;
           overflow-x: hidden;
           background: linear-gradient(180deg, #edf4f1 0%, #e7efec 100%);
