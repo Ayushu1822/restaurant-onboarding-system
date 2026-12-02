@@ -15,12 +15,29 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class AuthService {
+
+    private static final List<String> DEFAULT_RESTAURANT_MODULES = List.of(
+        "Online Orders",
+        "Counter POS",
+        "Tables",
+        "Kitchen",
+        "Menu",
+        "Reports",
+        "Promotions",
+        "Customers",
+        "Complaints",
+        "Gallery",
+        "Settings"
+    );
 
     @Autowired
     private UserRepository userRepository;
@@ -50,7 +67,7 @@ public class AuthService {
         String userId = UUID.randomUUID().toString();
         String restaurantId = UUID.randomUUID().toString();
 
-        // 1. Save User
+        // 1. Save User with default role and allowed modules
         User user = new User();
         user.setUserId(userId);
         user.setEmail(email);
@@ -59,6 +76,8 @@ public class AuthService {
         user.setOwnerName((String) request.get("ownerName"));
         user.setPhoneNumber((String) request.get("phoneNumber"));
         user.setWhatsappNumber((String) request.get("whatsappNumber"));
+        user.setRole("RESTAURANT_USER");
+        user.setAllowedModules(new LinkedHashSet<>(DEFAULT_RESTAURANT_MODULES));
         User savedUser = userRepository.save(user);
 
         // 2. Save Restaurant Profile
@@ -112,13 +131,21 @@ public class AuthService {
             throw new RuntimeException("Invalid password");
         }
 
+        String role = user.getRole();
+        Set<String> allowedModules = new LinkedHashSet<>(user.getAllowedModules());
+        if ("SUPER_ADMIN".equalsIgnoreCase(role) && allowedModules.isEmpty()) {
+            allowedModules.addAll(DEFAULT_RESTAURANT_MODULES);
+        }
+
         Map<String, Object> response = new HashMap<>();
         response.put("message", "Login successful");
         response.put("userId", user.getUserId());
         response.put("email", user.getEmail());
         response.put("businessName", user.getBusinessName());
         response.put("ownerName", user.getOwnerName());
-        
+        response.put("role", role);
+        response.put("allowedModules", allowedModules);
+
         return response;
     }
 
@@ -129,7 +156,7 @@ public class AuthService {
 
         // Generate a secure 6-digit random code (e.g., 482910)
         String otp = String.format("%06d", new Random().nextInt(999999));
-        
+
         user.setOtpCode(otp);
         user.setOtpExpiry(LocalDateTime.now().plusMinutes(10)); // Valid for 10 minutes
         userRepository.save(user);

@@ -2,6 +2,8 @@ package com.restaurant.auth_service.model;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "pg_users")
@@ -29,13 +31,23 @@ public class User {
     @Column(name = "whatsapp_number")
     private String whatsappNumber;
 
+    @Column(name = "role", nullable = false)
+    private String role = "RESTAURANT_USER";
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(
+        name = "pg_user_allowed_modules",
+        joinColumns = @JoinColumn(name = "user_id")
+    )
+    @Column(name = "module_name", nullable = false)
+    private Set<String> allowedModules = new LinkedHashSet<>();
+
     @Column(name = "otp_code")
     private String otpCode;
 
     @Column(name = "otp_expiry")
     private LocalDateTime otpExpiry;
 
-    // Getters and Setters
     public String getUserId() { return userId; }
     public void setUserId(String userId) { this.userId = userId; }
 
@@ -56,6 +68,16 @@ public class User {
 
     public String getWhatsappNumber() { return whatsappNumber; }
     public void setWhatsappNumber(String whatsappNumber) { this.whatsappNumber = whatsappNumber; }
+
+    public String getRole() { return role != null ? role : "RESTAURANT_USER"; }
+    public void setRole(String role) { this.role = role; }
+
+    public Set<String> getAllowedModules() {
+        return allowedModules != null ? allowedModules : new LinkedHashSet<>();
+    }
+    public void setAllowedModules(Set<String> allowedModules) {
+        this.allowedModules = allowedModules != null ? new LinkedHashSet<>(allowedModules) : new LinkedHashSet<>();
+    }
 
     public String getOtpCode() { return otpCode; }
     public void setOtpCode(String otpCode) { this.otpCode = otpCode; }
