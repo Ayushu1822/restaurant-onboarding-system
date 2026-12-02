@@ -320,23 +320,31 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           padding: 26px 30px;
           border-radius: 26px;
           background: linear-gradient(125deg, #10593c 0%, #0d4d33 55%, #083d28 100%);
-          color: #fff;
+          color: #ffffff;
           box-shadow: 0 16px 34px rgba(16, 89, 60, 0.22);
           animation: saFadeUp .45s var(--ease) both;
+        }
+
+        .saHero > div:first-child {
+          text-align: left;
         }
 
         .saHeroTitle {
           margin: 0;
           font-size: 28px;
           font-weight: 800;
-          letter-spacing: -0.02em;
+          letter-spacing: 0.04em;
           line-height: 1.2;
+          color: #ffffff;
+          text-align: left;
+          text-transform: uppercase;
         }
 
         .saHeroSub {
           margin: 8px 0 0;
           font-size: 14px;
-          color: rgba(255, 255, 255, 0.8);
+          color: rgba(255, 255, 255, 0.85);
+          text-align: left;
           max-width: 640px;
         }
 
@@ -838,7 +846,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
       <main className="saMain">
         <section className="saHero">
           <div>
-            <h1 className="saHeroTitle">Module Access Control</h1>
+            <h1 className="saHeroTitle">MODULE ACCESS CONTROL</h1>
             <p className="saHeroSub">
               Enable or restrict dashboard modules for each registered restaurant
               account in real time.
