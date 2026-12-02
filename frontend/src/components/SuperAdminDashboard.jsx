@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 
 const API_BASE_URL = (
   import.meta.env?.VITE_API_BASE_URL ||
@@ -41,6 +41,8 @@ export default function SuperAdminDashboard({ user, onLogout }) {
   const [statusMsg, setStatusMsg] = useState("");
   const [isError, setIsError] = useState(false);
 
+  const savedSnapshotRef = useRef({});
+
   const fetchUsers = useCallback(async () => {
     setLoading(true);
     setStatusMsg("");
@@ -57,7 +59,13 @@ export default function SuperAdminDashboard({ user, onLogout }) {
         throw new Error(`Failed to load registered users (HTTP ${res.status})`);
       }
       const data = await res.json();
-      setUsers(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      const snap = {};
+      list.forEach((u) => {
+        snap[u.userId] = Array.isArray(u.allowedModules) ? [...u.allowedModules] : [];
+      });
+      savedSnapshotRef.current = snap;
+      setUsers(list);
       setDirtyIds({});
     } catch (err) {
       setIsError(true);
@@ -71,6 +79,22 @@ export default function SuperAdminDashboard({ user, onLogout }) {
     fetchUsers();
   }, [fetchUsers]);
 
+  const markDirtyIfChanged = (targetUserId, nextModules) => {
+    const prevSaved = savedSnapshotRef.current[targetUserId] || [];
+    const sortedNext = [...nextModules].sort();
+    const sortedPrev = [...prevSaved].sort();
+    const isChanged =
+      sortedNext.length !== sortedPrev.length ||
+      sortedNext.some((val, idx) => val !== sortedPrev[idx]);
+
+    setDirtyIds((prev) => {
+      const copy = { ...prev };
+      if (isChanged) copy[targetUserId] = true;
+      else delete copy[targetUserId];
+      return copy;
+    });
+  };
+
   const handleToggleModule = (targetUserId, moduleName) => {
     setUsers((prev) =>
       prev.map((u) => {
@@ -79,21 +103,34 @@ export default function SuperAdminDashboard({ user, onLogout }) {
         const updated = current.includes(moduleName)
           ? current.filter((m) => m !== moduleName)
           : [...current, moduleName];
+        markDirtyIfChanged(targetUserId, updated);
         return { ...u, allowedModules: updated };
       })
     );
-    setDirtyIds((prev) => ({ ...prev, [targetUserId]: true }));
   };
 
   const handleSelectAll = (targetUserId, enableAll) => {
+    const updated = enableAll ? [...ALL_MODULES] : [];
     setUsers((prev) =>
       prev.map((u) =>
-        u.userId === targetUserId
-          ? { ...u, allowedModules: enableAll ? [...ALL_MODULES] : [] }
-          : u
+        u.userId === targetUserId ? { ...u, allowedModules: updated } : u
       )
     );
-    setDirtyIds((prev) => ({ ...prev, [targetUserId]: true }));
+    markDirtyIfChanged(targetUserId, updated);
+  };
+
+  const handleResetUser = (targetUserId) => {
+    const restored = [...(savedSnapshotRef.current[targetUserId] || [])];
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.userId === targetUserId ? { ...u, allowedModules: restored } : u
+      )
+    );
+    setDirtyIds((prev) => {
+      const copy = { ...prev };
+      delete copy[targetUserId];
+      return copy;
+    });
   };
 
   const handleSaveModules = async (targetUser) => {
@@ -102,6 +139,10 @@ export default function SuperAdminDashboard({ user, onLogout }) {
     setIsError(false);
     try {
       const token = getAuthToken();
+      const modulesToSave = Array.isArray(targetUser.allowedModules)
+        ? targetUser.allowedModules
+        : [];
+
       const res = await fetch(
         `${API_BASE_URL}/api/v1/super-admin/users/${encodeURIComponent(
           targetUser.userId
@@ -113,7 +154,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           body: JSON.stringify({
-            allowedModules: targetUser.allowedModules || [],
+            allowedModules: modulesToSave,
           }),
         }
       );
@@ -121,8 +162,18 @@ export default function SuperAdminDashboard({ user, onLogout }) {
         throw new Error(`Failed to update module access (HTTP ${res.status})`);
       }
       const updatedUser = await res.json();
+      const finalModules = Array.isArray(updatedUser.allowedModules)
+        ? updatedUser.allowedModules
+        : modulesToSave;
+
+      savedSnapshotRef.current[targetUser.userId] = [...finalModules];
+
       setUsers((prev) =>
-        prev.map((u) => (u.userId === targetUser.userId ? updatedUser : u))
+        prev.map((u) =>
+          u.userId === targetUser.userId
+            ? { ...u, ...updatedUser, allowedModules: finalModules }
+            : u
+        )
       );
       setDirtyIds((prev) => {
         const next = { ...prev };
@@ -131,7 +182,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
       });
       setIsError(false);
       setStatusMsg(
-        `Saved module permissions for ${updatedUser.businessName || updatedUser.email}`
+        `Saved module permissions for ${updatedUser.businessName || targetUser.businessName || targetUser.email}`
       );
     } catch (err) {
       setIsError(true);
@@ -174,18 +225,14 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           --line: #e2e8f0;
           --ease: cubic-bezier(.22, .8, .3, 1);
 
-          position: fixed;
-          inset: 0;
-          width: 100vw;
-          height: 100vh;
+          width: 100%;
+          min-height: 100dvh;
           display: flex;
           flex-direction: column;
-          overflow-y: auto;
-          overflow-x: hidden;
-          background: #eef3f2;
+          background: linear-gradient(180deg, #edf4f1 0%, #e7efec 100%);
           color: var(--ink);
           font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
-          box-sizing: border-box;
+          overflow-x: hidden;
         }
 
         .saRoot *, .saRoot *::before, .saRoot *::after {
@@ -193,13 +240,13 @@ export default function SuperAdminDashboard({ user, onLogout }) {
         }
 
         @keyframes saFadeUp {
-          from { opacity: 0; transform: translateY(14px); }
+          from { opacity: 0; transform: translateY(12px); }
           to { opacity: 1; transform: translateY(0); }
         }
 
         @keyframes saPulse {
-          0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, .65); }
-          50% { box-shadow: 0 0 0 7px rgba(74, 222, 128, 0); }
+          0%, 100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, .65); }
+          50% { box-shadow: 0 0 0 7px rgba(34, 197, 94, 0); }
         }
 
         @keyframes saShimmer {
@@ -207,20 +254,21 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           to { background-position: -200% 0; }
         }
 
+        /* Top Navigation Bar */
         .saTopbar {
           position: sticky;
           top: 0;
           z-index: 30;
           width: 100%;
-          flex-shrink: 0;
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 16px;
           padding: 14px 28px;
           background: rgba(255, 255, 255, 0.94);
-          backdrop-filter: blur(10px);
-          border-bottom: 1px solid #e2ece7;
+          backdrop-filter: blur(12px);
+          border-bottom: 1px solid #dbe7e1;
+          box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
         }
 
         .saBrand {
@@ -235,10 +283,12 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           font-weight: 800;
           letter-spacing: -0.02em;
           color: var(--ink);
+          line-height: 1.15;
         }
 
         .saBrand small {
           display: block;
+          margin-top: 2px;
           font-size: 11px;
           font-weight: 700;
           letter-spacing: 0.06em;
@@ -299,17 +349,17 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           transform: scale(0.96);
         }
 
+        /* Main Full-Width Container */
         .saMain {
           width: 100%;
-          max-width: none;
           flex: 1 0 auto;
-          margin: 0;
-          padding: 20px 24px 40px;
+          padding: 20px 24px 44px;
           display: flex;
           flex-direction: column;
           gap: 20px;
         }
 
+        /* Hero Banner */
         .saHero {
           width: 100%;
           display: flex;
@@ -325,7 +375,8 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           animation: saFadeUp .45s var(--ease) both;
         }
 
-        .saHero > div:first-child {
+        .saHeroHeaderBlock {
+          flex: 1 1 320px;
           text-align: left;
         }
 
@@ -343,7 +394,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
         .saHeroSub {
           margin: 8px 0 0;
           font-size: 14px;
-          color: rgba(255, 255, 255, 0.85);
+          color: rgba(255, 255, 255, 0.86);
           text-align: left;
           max-width: 640px;
         }
@@ -374,16 +425,18 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           font-size: 26px;
           font-weight: 800;
           line-height: 1.1;
+          color: #ffffff;
         }
 
         .saStatTile small {
           display: block;
           margin-top: 5px;
           font-size: 12px;
-          color: rgba(255, 255, 255, 0.78);
+          color: rgba(255, 255, 255, 0.8);
           font-weight: 600;
         }
 
+        /* Search & Actions Toolbar */
         .saToolbar {
           width: 100%;
           display: flex;
@@ -408,7 +461,6 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           font-size: 17px;
           color: var(--muted);
           pointer-events: none;
-          transition: color .2s var(--ease);
         }
 
         .saSearchInput {
@@ -466,6 +518,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           transform: scale(0.96);
         }
 
+        /* Status Toast Banner */
         .saBanner {
           width: 100%;
           display: flex;
@@ -491,6 +544,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           color: #991b1b;
         }
 
+        /* Restaurant User Cards */
         .saUserList {
           width: 100%;
           display: flex;
@@ -595,6 +649,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           font-weight: 500;
         }
 
+        /* Card Action Buttons */
         .saCardActions {
           display: flex;
           flex-wrap: wrap;
@@ -656,6 +711,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           cursor: wait;
         }
 
+        /* Module Toggle Chips Grid */
         .saModulesGrid {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
@@ -845,7 +901,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
 
       <main className="saMain">
         <section className="saHero">
-          <div>
+          <div className="saHeroHeaderBlock">
             <h1 className="saHeroTitle">MODULE ACCESS CONTROL</h1>
             <p className="saHeroSub">
               Enable or restrict dashboard modules for each registered restaurant
@@ -952,6 +1008,15 @@ export default function SuperAdminDashboard({ user, onLogout }) {
                       >
                         Disable All
                       </button>
+                      {isDirty && (
+                        <button
+                          type="button"
+                          className="saBtnGhost"
+                          onClick={() => handleResetUser(u.userId)}
+                        >
+                          Reset
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="saBtnSave"
