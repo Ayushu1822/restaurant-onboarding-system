@@ -254,7 +254,6 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           to { background-position: -200% 0; }
         }
 
-        /* Top Navigation Bar */
         .saTopbar {
           position: sticky;
           top: 0;
@@ -265,7 +264,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           justify-content: space-between;
           gap: 16px;
           padding: 14px 28px;
-          background: rgba(255, 255, 255, 0.94);
+          background: rgba(255, 255, 255, 0.92);
           backdrop-filter: blur(12px);
           border-bottom: 1px solid #dbe7e1;
           box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
@@ -349,7 +348,6 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           transform: scale(0.96);
         }
 
-        /* Main Full-Width Container */
         .saMain {
           width: 100%;
           flex: 1 0 auto;
@@ -359,7 +357,6 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           gap: 20px;
         }
 
-        /* Hero Banner */
         .saHero {
           width: 100%;
           display: flex;
@@ -375,27 +372,29 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           animation: saFadeUp .45s var(--ease) both;
         }
 
-        .saHeroHeaderBlock {
+        .saRoot .saHero .saHeroHeaderBlock {
           flex: 1 1 320px;
-          text-align: left;
+          align-self: flex-start !important;
+          margin-right: auto !important;
+          text-align: left !important;
         }
 
-        .saHeroTitle {
-          margin: 0;
-          font-size: 28px;
-          font-weight: 800;
-          letter-spacing: 0.04em;
-          line-height: 1.2;
-          color: #ffffff;
-          text-align: left;
-          text-transform: uppercase;
+        .saRoot .saHero .saHeroHeaderBlock .saHeroTitle {
+          margin: 0 !important;
+          font-size: 28px !important;
+          font-weight: 800 !important;
+          letter-spacing: 0.04em !important;
+          line-height: 1.2 !important;
+          color: #ffffff !important;
+          text-align: left !important;
+          text-transform: uppercase !important;
         }
 
-        .saHeroSub {
-          margin: 8px 0 0;
-          font-size: 14px;
-          color: rgba(255, 255, 255, 0.86);
-          text-align: left;
+        .saRoot .saHero .saHeroHeaderBlock .saHeroSub {
+          margin: 8px 0 0 !important;
+          font-size: 14px !important;
+          color: rgba(255, 255, 255, 0.88) !important;
+          text-align: left !important;
           max-width: 640px;
         }
 
@@ -436,7 +435,6 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           font-weight: 600;
         }
 
-        /* Search & Actions Toolbar */
         .saToolbar {
           width: 100%;
           display: flex;
@@ -518,7 +516,6 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           transform: scale(0.96);
         }
 
-        /* Status Toast Banner */
         .saBanner {
           width: 100%;
           display: flex;
@@ -544,7 +541,6 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           color: #991b1b;
         }
 
-        /* Restaurant User Cards */
         .saUserList {
           width: 100%;
           display: flex;
@@ -649,7 +645,6 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           font-weight: 500;
         }
 
-        /* Card Action Buttons */
         .saCardActions {
           display: flex;
           flex-wrap: wrap;
@@ -711,7 +706,6 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           cursor: wait;
         }
 
-        /* Module Toggle Chips Grid */
         .saModulesGrid {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
@@ -832,8 +826,8 @@ export default function SuperAdminDashboard({ user, onLogout }) {
             padding: 20px;
             border-radius: 20px;
           }
-          .saHeroTitle {
-            font-size: 22px;
+          .saRoot .saHero .saHeroHeaderBlock .saHeroTitle {
+            font-size: 22px !important;
           }
           .saHeroStats {
             width: 100%;
@@ -902,8 +896,10 @@ export default function SuperAdminDashboard({ user, onLogout }) {
       <main className="saMain">
         <section className="saHero">
           <div className="saHeroHeaderBlock">
-            <h1 className="saHeroTitle">MODULE ACCESS CONTROL</h1>
-            <p className="saHeroSub">
+            <h1 className="saHeroTitle" style={{ color: "#ffffff", textAlign: "left" }}>
+              MODULE ACCESS CONTROL
+            </h1>
+            <p className="saHeroSub" style={{ textAlign: "left" }}>
               Enable or restrict dashboard modules for each registered restaurant
               account in real time.
             </p>
