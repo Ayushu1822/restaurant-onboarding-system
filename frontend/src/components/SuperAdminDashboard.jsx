@@ -162,6 +162,13 @@ export default function SuperAdminDashboard({ user, onLogout }) {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
+        html, body, #root {
+          width: 100%;
+          height: 100%;
+          margin: 0;
+          padding: 0;
+        }
+
         .saRoot {
           --brand: #1b7652;
           --brand-d: #10593c;
@@ -174,7 +181,14 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           --line: #e2e8f0;
           --ease: cubic-bezier(.22, .8, .3, 1);
 
-          min-height: 100vh;
+          position: fixed;
+          inset: 0;
+          width: 100vw;
+          height: 100vh;
+          display: flex;
+          flex-direction: column;
+          overflow-y: auto;
+          overflow-x: hidden;
           background: #eef3f2;
           color: var(--ink);
           font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
@@ -205,12 +219,14 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           position: sticky;
           top: 0;
           z-index: 30;
+          width: 100%;
+          flex-shrink: 0;
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 16px;
           padding: 14px 28px;
-          background: rgba(255, 255, 255, 0.92);
+          background: rgba(255, 255, 255, 0.94);
           backdrop-filter: blur(10px);
           border-bottom: 1px solid #e2ece7;
         }
@@ -291,11 +307,13 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           transform: scale(0.96);
         }
 
-        /* Main Container */
+        /* Main Full-Screen Container */
         .saMain {
-          max-width: 1320px;
-          margin: 0 auto;
-          padding: 22px 24px 48px;
+          width: 100%;
+          max-width: none;
+          flex: 1 0 auto;
+          margin: 0;
+          padding: 20px 24px 40px;
           display: flex;
           flex-direction: column;
           gap: 20px;
@@ -303,6 +321,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
 
         /* Hero Banner */
         .saHero {
+          width: 100%;
           display: flex;
           flex-wrap: wrap;
           align-items: center;
@@ -328,7 +347,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
           margin: 8px 0 0;
           font-size: 14px;
           color: rgba(255, 255, 255, 0.8);
-          max-width: 600px;
+          max-width: 640px;
         }
 
         .saHeroStats {
@@ -338,8 +357,8 @@ export default function SuperAdminDashboard({ user, onLogout }) {
         }
 
         .saStatTile {
-          min-width: 138px;
-          padding: 14px 18px;
+          min-width: 146px;
+          padding: 14px 20px;
           border-radius: 18px;
           background: rgba(255, 255, 255, 0.12);
           border: 1px solid rgba(255, 255, 255, 0.16);
@@ -369,6 +388,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
 
         /* Search & Actions Toolbar */
         .saToolbar {
+          width: 100%;
           display: flex;
           flex-wrap: wrap;
           align-items: center;
@@ -379,8 +399,8 @@ export default function SuperAdminDashboard({ user, onLogout }) {
 
         .saSearchWrap {
           position: relative;
-          flex: 1 1 320px;
-          max-width: 480px;
+          flex: 1 1 340px;
+          max-width: 540px;
         }
 
         .saSearchIcon {
@@ -451,6 +471,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
 
         /* Status Toast Banner */
         .saBanner {
+          width: 100%;
           display: flex;
           align-items: center;
           justify-content: space-between;
@@ -476,12 +497,14 @@ export default function SuperAdminDashboard({ user, onLogout }) {
 
         /* Restaurant User Cards */
         .saUserList {
+          width: 100%;
           display: flex;
           flex-direction: column;
           gap: 18px;
         }
 
         .saUserCard {
+          width: 100%;
           background: #fff;
           border: 2px solid #dcebe3;
           border-radius: 24px;
@@ -642,7 +665,7 @@ export default function SuperAdminDashboard({ user, onLogout }) {
         /* Module Toggle Chips Grid */
         .saModulesGrid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
           gap: 10px;
           padding: 20px 24px;
         }
