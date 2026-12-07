@@ -794,13 +794,7 @@ export default function Dashboard({ user, onLogout }) {
     return () => clearInterval(tmr);
   }, []);
   const countByStatus = (s) => orders.filter(o => o.status.toLowerCase() === s.toLowerCase()).length;
-  const todayOrders = orders.filter(o => isTodayOrder(o.timestamp));
-  const todayCount = todayOrders.length;
-  const todayItems = todayOrders.reduce((sum, o) => sum + o.items.reduce((s, it) => s + (Number(it.qty) || 0), 0), 0);
-  const todayRevenue = todayOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
   const tablePct = tableStats.total ? Math.round((tableStats.occupied / tableStats.total) * 100) : 0;
-  const acceptedCount = countByStatus('Accepted');
-  const newCount = countByStatus('New');
 
   const ownerInitials = String(profileData.ownerName || 'A')
     .split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || 'A';
@@ -1205,6 +1199,97 @@ export default function Dashboard({ user, onLogout }) {
         @media (prefers-reduced-motion: reduce) {
           .dashRoot *, .dashRoot *::before, .dashRoot *::after { animation: none !important; transition: none !important; }
         }
+
+        /* ===== COMPACT LAYOUT (smaller cards, slim banner, search on the right) ===== */
+        .dashRoot .header { height: 48px !important; padding: 0 16px !important; }
+        .dashRoot .topBrand strong { font-size: 15px; }
+        .dashRoot .topBrand small { font-size: 10px; }
+        .dashRoot .alertButton { height: 32px; padding: 0 12px; font-size: 12px; border-radius: 8px; }
+        .dashRoot .profileButton { height: 38px; }
+        .dashRoot .profileInitials { width: 30px; height: 30px; font-size: 12px; border-radius: 9px; }
+
+        .dashRoot .ordersHero { margin: 8px 12px; padding: 8px 16px; gap: 8px 16px; border-radius: 14px; }
+        .dashRoot .ordersHero h1 { font-size: 17px; gap: 8px; }
+        .dashRoot .liveTag { padding: 2px 10px; font-size: 10px; }
+        .dashRoot .heroTile.tablesTile { min-width: 180px; padding: 6px 12px; border-radius: 10px; gap: 5px; }
+        .dashRoot .heroTile.tablesTile span { font-size: 11px; }
+        .dashRoot .tblProg { height: 5px; }
+
+        .dashRoot .splitViewWrapper { gap: 12px !important; padding: 0 12px 12px !important; }
+
+        .dashRoot .tabsRow { margin-bottom: 6px; }
+        .dashRoot .statusTab { padding: 5px 10px; font-size: 12px; border-radius: 10px; gap: 6px; }
+        .dashRoot .statusTab .cnt { font-size: 12px; }
+        .dashRoot .listTools > button { height: 30px; }
+        .dashRoot .listTools .refreshBtn { width: 30px; font-size: 15px; }
+
+        .dashRoot .scrollCards { gap: 8px !important; padding: 2px 8px 12px 2px !important; }
+        .dashRoot .orderSummary { padding: 0 0 8px !important; border-width: 1.5px !important; border-radius: 12px !important; }
+        .dashRoot .orderSummary.isSelected { box-shadow: 0 0 0 3px var(--halo); }
+        .dashRoot .ocHead { padding: 7px 10px; gap: 8px; }
+        .dashRoot .orderSummary .avatar { width: 28px; height: 28px; font-size: 11px; }
+        .dashRoot .ocWho strong { font-size: 12px; }
+        .dashRoot .ocMeta { gap: 4px; margin-top: 1px; }
+        .dashRoot .ocId { font-size: 10px; margin-right: 2px; }
+        .dashRoot .orderTypeTag, .dashRoot .channelTag { padding: 1px 8px; font-size: 10px; }
+        .dashRoot .orderStatus { padding: 2px 9px !important; font-size: 10px !important; }
+        .dashRoot .ocStatus { gap: 2px; }
+        .dashRoot .agoPill { font-size: 10px; }
+        .dashRoot .orderSummaryItems { margin: 6px 10px 0; gap: 3px; }
+        .dashRoot .oiRow { padding: 4px 8px; gap: 8px; font-size: 11px; border-radius: 8px; }
+        .dashRoot .oiQty { min-width: 24px; height: 18px; font-size: 10px; }
+        .dashRoot .oiPrice, .dashRoot .orderSummaryItems small { font-size: 10px; }
+        .dashRoot .orderSummaryFooter { margin: 6px 10px 0; }
+        .dashRoot .ocTotal small { font-size: 10px; }
+        .dashRoot .ocTotal strong { font-size: 15px; }
+        .dashRoot .cardAction, .dashRoot .orderSummary.isSelected .cardAction { min-width: 0; padding: 6px 12px; font-size: 11px; border-radius: 8px; }
+        .dashRoot .cardDone { padding: 4px 10px; font-size: 10px; }
+
+        .dashRoot .detailPanelColumn { gap: 8px; padding: 0 4px 6px 2px; }
+        .dashRoot .rightTopRow { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 0 4px; }
+        .dashRoot .rightTopRow .headerSearch { max-width: none; height: 34px; padding: 0 12px; border-radius: 10px; }
+        .dashRoot .rightTopRow .headerSearch input { font-size: 12px; }
+        .dashRoot .rightTopRow .managePaused { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid #fecaca; border-radius: 10px; background: #fff; color: #dc2626; font-size: 11px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+        .dashRoot .rightTopRow .managePaused b { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 6px; padding: 0 6px; }
+
+        .dashRoot .orderDetailCard { border-radius: 16px !important; box-shadow: 0 0 0 4px var(--halo) !important; }
+        .dashRoot .billHead { padding: 10px 14px; gap: 10px; }
+        .dashRoot .billHead .avatar { width: 34px; height: 34px; font-size: 12px; }
+        .dashRoot .billHead h2 { font-size: 14px !important; }
+        .dashRoot .billHead .sub { font-size: 10px; margin-top: 1px; }
+        .dashRoot .bhStatus { padding: 3px 12px; font-size: 11px; }
+        .dashRoot .orderDetailCard > .billBody { padding: 10px 14px 12px; gap: 8px; }
+        .dashRoot .infoGrid { grid-template-columns: 1fr 1fr; gap: 8px; }
+        .dashRoot .infoTile { padding: 6px 10px; gap: 8px; border-radius: 10px; }
+        .dashRoot .infoTile i { width: 24px; height: 24px; font-size: 13px; border-radius: 8px; }
+        .dashRoot .infoTile small { font-size: 10px; }
+        .dashRoot .infoTile b { font-size: 12px; }
+        .dashRoot .prepTimeControl { padding: 3px 6px 3px 14px !important; font-size: 11px; }
+        .dashRoot .prepTimeControl > div { gap: 8px; }
+        .dashRoot .prepTimeControl button { width: 26px !important; height: 26px !important; font-size: 14px; }
+        .dashRoot .prepTimeControl strong { font-size: 13px; }
+        .dashRoot .prepTimeControl small { font-size: 11px; }
+        .dashRoot .itemsHeading { font-size: 11px !important; }
+        .dashRoot .detailItems { gap: 5px; margin-top: 0; }
+        .dashRoot .detailItem { padding: 6px 10px !important; border-radius: 8px; font-size: 12px; }
+        .dashRoot .detailItemLine { gap: 8px; }
+        .dashRoot .qtyBadge { min-width: 24px; height: 18px; font-size: 10px; }
+        .dashRoot .detailItemDescription { padding: 2px 0 0 32px; font-size: 10px; }
+        .dashRoot .customerRequest { padding: 6px 10px !important; font-size: 11px; }
+        .dashRoot .noteAdd { padding: 8px; font-size: 11px; border-radius: 10px; }
+        .dashRoot .orderNotesEditor { padding: 8px !important; }
+        .dashRoot .orderNotesEditor textarea { height: 30px; padding: 5px 10px !important; font-size: 12px; }
+        .dashRoot .saveOrderNotesButton { padding: 7px 12px; font-size: 11px; }
+        .dashRoot .orderTotals { margin: 0 !important; padding: 8px 12px !important; border-radius: 12px; }
+        .dashRoot .orderTotals > div { padding: 1px 0 !important; font-size: 11px !important; }
+        .dashRoot .orderTotals .totalLine { margin-top: 5px !important; padding-top: 6px !important; }
+        .dashRoot .orderTotals .totalLine strong:first-child { font-size: 12px; }
+        .dashRoot .orderTotals .totalLine strong:last-child { font-size: 18px !important; }
+        .dashRoot .detailActionBar { padding: 8px 0 0 !important; gap: 8px; }
+        .dashRoot .prepareButton { min-height: 38px !important; font-size: 12px; border-radius: 10px !important; }
+        .dashRoot .printBtn { min-height: 38px; min-width: 0; padding: 0 16px; font-size: 12px; border-radius: 10px; }
+        .dashRoot .completedMessage { padding: 8px; font-size: 12px; }
+
         @media print {
           body * { visibility: hidden !important; }
           #printable-thermal-receipt, #printable-thermal-receipt * { visibility: visible !important; }
@@ -1251,18 +1336,7 @@ export default function Dashboard({ user, onLogout }) {
             <div><strong>Orders24</strong><small>By Aadvik</small></div>
           </div>
 
-          {activeTab === 'Online Orders' ? (
-            <label className="headerSearch">
-              <span>⌕</span>
-              <input
-                value={orderSearch}
-                onChange={event => setOrderSearch(event.target.value)}
-                placeholder={tr('headerSearchPlaceholder', 'Search by name, order ID or phone')}
-              />
-            </label>
-          ) : (
-            <div className="headerSpacer" />
-          )}
+          <div className="headerSpacer" />
 
           <div className="headerActions">
             <button className="alertButton" onClick={handleEnableAlerts}>
@@ -1331,14 +1405,8 @@ export default function Dashboard({ user, onLogout }) {
                   {t('onlineOrdersTitle')}
                   <span className="liveTag"><i className="liveDot" />{t('liveTag')}</span>
                 </h1>
-                <p className="heroSub">
-                  {acceptedCount} {tr('acceptedWaiting', 'accepted orders waiting,')} {newCount} {tr('newWord', 'new')}
-                </p>
               </div>
               <div className="heroStats">
-                <div className="heroTile"><b>{todayCount}</b><small>{tr('statOrdersToday', 'Orders today')}</small></div>
-                <div className="heroTile"><b>{todayItems}</b><small>{t('statItemsSold')}</small></div>
-                <div className="heroTile"><b>₹{Math.round(todayRevenue).toLocaleString('en-IN')}</b><small>{t('statRevenue')}</small></div>
                 <div
                   className="heroTile tablesTile"
                   onClick={() => setActiveTab('Tables')}
@@ -1375,7 +1443,6 @@ export default function Dashboard({ user, onLogout }) {
                   </div>
                   <div className="listTools">
                     <button className="refreshBtn" title={t('refreshOrders')} onClick={() => { setLoadingOrders(true); setRefreshTick(tick => tick + 1); }}>↻</button>
-                    <button className="managePaused" onClick={() => setActiveTab('Menu')}>{t('managePausedShort')} <b>{pausedCount}</b></button>
                   </div>
                 </div>
 
@@ -1447,6 +1514,19 @@ export default function Dashboard({ user, onLogout }) {
               </div>
 
               <div className="detailPanelColumn" style={styles.detailPanelColumn}>
+                <div className="rightTopRow">
+                  <label className="headerSearch">
+                    <span>⌕</span>
+                    <input
+                      value={orderSearch}
+                      onChange={event => setOrderSearch(event.target.value)}
+                      placeholder={tr('headerSearchPlaceholder', 'Search by name, order ID or phone')}
+                    />
+                  </label>
+                  <button type="button" className="managePaused" onClick={() => setActiveTab('Menu')}>
+                    {t('managePausedItems')} <b>{pausedCount}</b>
+                  </button>
+                </div>
                 {selectedOrder ? (
                   (() => {
                     const doneStatus = ['Picked Up', 'Completed'].includes(selectedOrder.status);
@@ -1527,26 +1607,27 @@ export default function Dashboard({ user, onLogout }) {
                               {tr('addNotePrompt', 'Add a note for kitchen or customer')}
                             </button>
                           )}
-                        </div>
 
-                        <div className="billFoot">
-                          <div className="orderTotals">
-                            <div><span>{t('subtotal')}</span><strong>₹{selectedOrder.subtotal.toFixed(2)}</strong></div>
-                            <div><span>{t('taxMapped')}</span><strong>₹{(selectedOrder.totalTax || (selectedOrder.subtotal * 0.05)).toFixed(2)}</strong></div>
-                            <div className="totalLine"><strong>{t('total')}</strong><strong>₹{selectedOrder.total.toFixed(2)}</strong></div>
-                          </div>
+                          {/* Billing + buttons now live INSIDE the scroll area (not sticky) */}
+                          <div className="billFoot">
+                            <div className="orderTotals">
+                              <div><span>{t('subtotal')}</span><strong>₹{selectedOrder.subtotal.toFixed(2)}</strong></div>
+                              <div><span>{t('taxMapped')}</span><strong>₹{(selectedOrder.totalTax || (selectedOrder.subtotal * 0.05)).toFixed(2)}</strong></div>
+                              <div className="totalLine"><strong>{t('total')}</strong><strong>₹{selectedOrder.total.toFixed(2)}</strong></div>
+                            </div>
 
-                          <div className="detailActionBar">
-                            {!doneStatus ? (
-                              <button onClick={() => updateOrderStatus(selectedOrder.orderId, selectedOrder.status)} className="prepareButton">
-                                {getNextActionLabel(selectedOrder.status)}
+                            <div className="detailActionBar">
+                              {!doneStatus ? (
+                                <button onClick={() => updateOrderStatus(selectedOrder.orderId, selectedOrder.status)} className="prepareButton">
+                                  {getNextActionLabel(selectedOrder.status)}
+                                </button>
+                              ) : (
+                                <span className="completedMessage">{t('orderCompletedMsg')} ✓</span>
+                              )}
+                              <button type="button" onClick={handlePrintReceipt} className="printBtn" title={t('printOrderTitle')}>
+                                {tr('printBtn', 'Print')}
                               </button>
-                            ) : (
-                              <span className="completedMessage">{t('orderCompletedMsg')} ✓</span>
-                            )}
-                            <button type="button" onClick={handlePrintReceipt} className="printBtn" title={t('printOrderTitle')}>
-                              {tr('printBtn', 'Print')}
-                            </button>
+                            </div>
                           </div>
                         </div>
                       </div>
