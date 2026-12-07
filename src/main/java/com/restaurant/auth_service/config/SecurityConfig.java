@@ -22,7 +22,8 @@ public class SecurityConfig {
         return (web) -> web.ignoring().requestMatchers(
             "/error",
             "/swagger-ui/**",
-            "/v3/api-docs/**"
+            "/v3/api-docs/**",
+            "/api/v1/webhooks/**"
         );
     }
 
@@ -32,6 +33,7 @@ public class SecurityConfig {
             .cors(Customizer.withDefaults())
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/api/v1/webhooks/**").permitAll()
                 .anyRequest().permitAll()
             );
 
