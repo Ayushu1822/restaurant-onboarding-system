@@ -1,4 +1,4 @@
-package com.orders24.backend.controller;
+package com.restaurant.auth_service.controller;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
