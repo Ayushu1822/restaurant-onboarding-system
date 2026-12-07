@@ -191,11 +191,10 @@ export default function TablesModule() {
 
   const [selectedTable, setSelectedTable] = useState(null);
   const [activeOrderTable, setActiveOrderTable] = useState(null);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showCaptainManageModal, setShowCaptainManageModal] = useState(false);
-  const [editingCaptain, setEditingCaptain] = useState(null);
 
-  const [showReceiptModal, setShowReceiptModal] = useState(false);
+  // Full-page views: billing page and receipt page
+  const [showBillingPage, setShowBillingPage] = useState(false);
+  const [showReceiptPage, setShowReceiptPage] = useState(false);
   const [completedOrderReceipt, setCompletedOrderReceipt] = useState(null);
   const [receiptConfig, setReceiptConfig] = useState({
     restaurantName: 'LINGA FOODS',
@@ -236,12 +235,9 @@ export default function TablesModule() {
     paymentReference: false
   });
 
-  const [showSplitModal, setShowSplitModal] = useState(false);
   const [cashAmount, setCashAmount] = useState('');
   const [onlineAmount, setOnlineAmount] = useState('');
 
-  const [newTableForm, setNewTableForm] = useState({ tableName: '', areaName: 'Main', pax: 4 });
-  const [newCaptainForm, setNewCaptainForm] = useState({ name: '', phone: '' });
   const [cartItems, setCartItems] = useState([]);
   const [sentSnapshotItems, setSentSnapshotItems] = useState([]);
   const [addedAfterKotItems, setAddedAfterKotItems] = useState([]);
@@ -723,6 +719,7 @@ export default function TablesModule() {
         const keys = getTableStorageKeys(email, foundTable.id);
 
         setActiveOrderTable(foundTable);
+        setShowBillingPage(false);
         setMenuSearchQuery('');
 
         const savedCart = safeParseJson(
@@ -766,134 +763,6 @@ export default function TablesModule() {
         setOrderNote('');
       }
     }
-  };
-
-  const handleAddTable = (e) => {
-    e.preventDefault();
-    if (!newTableForm.tableName) return alert(t('tbEnterTableNameAlert'));
-
-    const newTable = {
-      id: 'table-' + Date.now(),
-      name: newTableForm.tableName.toUpperCase(),
-      pax: Number(newTableForm.pax) || 4,
-      qrEnabled: true,
-      status: 'Available',
-      captain: 'Unassigned'
-    };
-
-    let areaExists = false;
-    const updatedAreas = areasAndTables.areas.map(area => {
-      if (area.name.toLowerCase() === newTableForm.areaName.toLowerCase()) {
-        areaExists = true;
-        return { ...area, tables: [...area.tables, newTable] };
-      }
-      return area;
-    });
-
-    if (!areaExists) {
-      updatedAreas.push({
-        id: 'area-' + Date.now(),
-        name: newTableForm.areaName,
-        tables: [newTable]
-      });
-    }
-
-    const updated = { ...areasAndTables, areas: updatedAreas };
-    areasRef.current = updated;
-    setAreasAndTables(updated);
-    syncToDatabase(updated);
-    setShowAddModal(false);
-    setNewTableForm({ tableName: '', areaName: 'Main', pax: 4 });
-  };
-
-  const handleDeleteTable = (targetAreaId, targetTableId) => {
-    if (!window.confirm(t('tbDeleteTableConfirm'))) return;
-
-    const updated = {
-      ...areasAndTables,
-      areas: areasAndTables.areas.map(area => {
-        if (area.id === targetAreaId) {
-          return {
-            ...area,
-            tables: area.tables.filter(tbl => tbl.id !== targetTableId)
-          };
-        }
-        return area;
-      })
-    };
-
-    areasRef.current = updated;
-    setAreasAndTables(updated);
-    syncToDatabase(updated);
-    setSelectedTable(null);
-  };
-
-  const handleAddCaptain = (e) => {
-    e.preventDefault();
-    if (!newCaptainForm.name) return alert(t('tbEnterCaptainNameAlert'));
-
-    const userEmail = getLoggedInEmail();
-    if (editingCaptain) {
-      fetch(`${API_BASE_URL}/api/v1/staff/${editingCaptain.id || editingCaptain._id}`, {
-        method: 'PUT',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          name: newCaptainForm.name,
-          role: 'CAPTAIN',
-          phone: newCaptainForm.phone,
-          restaurantEmail: userEmail
-        })
-      })
-        .then(res => {
-          if (res.ok) {
-            setEditingCaptain(null);
-            setNewCaptainForm({ name: '', phone: '' });
-            fetchCaptains(userEmail);
-            alert(t('tbCaptainUpdatedAlert'));
-          } else {
-            alert(t('tbCaptainUpdateFailAlert'));
-          }
-        })
-        .catch(err => alert('Error: ' + err.message));
-    } else {
-      fetch(`${API_BASE_URL}/api/v1/staff`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          name: newCaptainForm.name,
-          role: 'CAPTAIN',
-          phone: newCaptainForm.phone,
-          restaurantEmail: userEmail
-        })
-      })
-        .then(res => {
-          if (res.ok) {
-            setNewCaptainForm({ name: '', phone: '' });
-            fetchCaptains(userEmail);
-            alert(t('tbCaptainAddedAlert'));
-          } else {
-            alert(t('tbCaptainAddFailAlert'));
-          }
-        })
-        .catch(err => alert('Error: ' + err.message));
-    }
-  };
-
-  const handleDeleteCaptain = (captainId) => {
-    if (!window.confirm(t('tbDeleteCaptainConfirm'))) return;
-    const userEmail = getLoggedInEmail();
-    fetch(`${API_BASE_URL}/api/v1/staff/${captainId}`, {
-      method: 'DELETE',
-      headers: getAuthHeaders()
-    })
-      .then(res => {
-        if (res.ok) {
-          fetchCaptains(userEmail);
-        } else {
-          alert(t('tbCaptainDeleteFailAlert'));
-        }
-      })
-      .catch(err => alert('Error: ' + err.message));
   };
 
   const handleSendKOT = (paymentMode = 'Cash/Online') => {
@@ -1037,7 +906,8 @@ export default function TablesModule() {
         };
 
         setCompletedOrderReceipt(receiptData);
-        setShowReceiptModal(true);
+        setShowReceiptPage(true);
+        setShowBillingPage(false);
         setActiveOrderTable(null);
         setCartItems([]);
         setSentSnapshotItems([]);
@@ -1050,16 +920,30 @@ export default function TablesModule() {
       });
   };
 
+  const saveActiveCartSilently = () => {
+    if (!activeOrderTable) return;
+    const email = getLoggedInEmail();
+    const keys = getTableStorageKeys(email, activeOrderTable.id);
+    localStorage.setItem(keys.cartKey, JSON.stringify(cartItems));
+    localStorage.setItem(`table_cart_${activeOrderTable.id}`, JSON.stringify(cartItems));
+    if (sentSnapshotItems.length > 0) {
+      localStorage.setItem(keys.afterKotKey, JSON.stringify(addedAfterKotItems));
+      localStorage.setItem(`table_after_kot_${activeOrderTable.id}`, JSON.stringify(addedAfterKotItems));
+    }
+  };
+
   const handleSaveActiveCart = () => {
     if (activeOrderTable) {
-      const email = getLoggedInEmail();
-      const keys = getTableStorageKeys(email, activeOrderTable.id);
-      localStorage.setItem(keys.cartKey, JSON.stringify(cartItems));
-      if (sentSnapshotItems.length > 0) {
-        localStorage.setItem(keys.afterKotKey, JSON.stringify(addedAfterKotItems));
-      }
+      saveActiveCartSilently();
       showMsg(t('tbCartSavedToast'), 'success');
     }
+  };
+
+  const handleBackToTables = () => {
+    saveActiveCartSilently();
+    setShowBillingPage(false);
+    setActiveOrderTable(null);
+    setMenuSearchQuery('');
   };
 
   const isFieldOn = (key, defVal = true) => {
@@ -1167,8 +1051,7 @@ export default function TablesModule() {
       )
     : menuItems;
 
-  const categories = [...new Set(filteredMenuItems.map(item => item.category))];
-
+  // ===================== POS + BILLING (full page, main content area) =====================
   if (activeOrderTable) {
     const subtotal = cartItems.reduce((acc, item) => acc + (item.price * item.qty), 0);
     const totalTaxAmount = cartItems.reduce((acc, item) => acc + ((item.price * item.qty * item.taxRate) / 100), 0);
@@ -1177,12 +1060,146 @@ export default function TablesModule() {
     const hasInitialKotSent = sentSnapshotItems.length > 0;
     const pendingNewDelta = hasInitialKotSent ? computeAfterKotDiff(cartItems, sentSnapshotItems) : [];
 
+    const isAddedItem = (item) => {
+      if (!hasInitialKotSent) return false;
+      const historyMatch = addedAfterKotItems.find(
+        a => String(a.id) === String(item.id) || a.name === item.name
+      );
+      return Boolean(historyMatch && (Number(historyMatch.qty) || 0) > 0);
+    };
+
+    // ---------- Full-page billing ----------
+    if (showBillingPage) {
+      const confirmSplit = () => {
+        const c = Number(cashAmount) || 0;
+        const o = Number(onlineAmount) || 0;
+        if (c + o !== totalAmount) {
+          return alert(
+            t('tbSplitMismatchAlert')
+              .replace('{cash}', c)
+              .replace('{online}', o)
+              .replace('{sum}', c + o)
+              .replace('{total}', totalAmount)
+          );
+        }
+        markTableOrdersCleared(activeOrderTable.id, activeOrderTable.name);
+        handleSendKOT(`Cash: ₹${c} | Online: ₹${o}`);
+      };
+
+      return (
+        <div className="tb-pos">
+          <style>{css}</style>
+
+          <div className="tb-pos-header">
+            <div className="tb-pos-header-left">
+              <button onClick={() => setShowBillingPage(false)} className="tb-back-btn">← Back to Order</button>
+              <h3 className="tb-pos-title">Billing · {t('tbTablePrefix')} {activeOrderTable.name} ({activeOrderTable.areaName})</h3>
+              <span className="tb-pos-captain">🧑‍✈️ {activeOrderTable.captain || t('tbUnassignedLabel')}</span>
+            </div>
+          </div>
+
+          <div className="tb-bill-body">
+            <div className="tb-bill-summary">
+              <h4 className="tb-panel-title">{t('tbOrderReceiptTaxHeading')}</h4>
+
+              <div className="tb-bill-list">
+                {cartItems.map((item, idx) => {
+                  const itemTotal = item.price * item.qty;
+                  const itemTax = (itemTotal * item.taxRate) / 100;
+                  return (
+                    <div key={item.id ?? idx} className="tb-bill-row">
+                      <div className="tb-bill-row-main">
+                        <div className="tb-cart-name">
+                          {item.name}
+                          {isAddedItem(item) && <span className="tb-after-tag">Added</span>}
+                        </div>
+                        <div className="tb-bill-row-sub">
+                          ₹{item.price} x {item.qty} · {t('posTaxLabel')}: +₹{itemTax.toFixed(2)}
+                        </div>
+                      </div>
+                      <div className="tb-bill-row-amt">₹{itemTotal}</div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {orderNote && (
+                <div className="tb-bill-note">
+                  <span className="tb-label">{t('tbKitchenInstructionUpper')}</span>
+                  <div>{orderNote}</div>
+                </div>
+              )}
+
+              <div className="tb-totals">
+                <div className="tb-totals-row">
+                  <span>{t('subtotal')}:</span>
+                  <span>₹{subtotal.toFixed(2)}</span>
+                </div>
+                <div className="tb-totals-row is-faint">
+                  <span>{t('tbTotalTaxIncluded')}:</span>
+                  <span>₹{totalTaxAmount.toFixed(2)}</span>
+                </div>
+                <div className="tb-totals-grand">
+                  <span>{t('posTotalAmount')}:</span>
+                  <span className="tb-green">₹{totalAmount}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="tb-bill-pay">
+              <h4 className="tb-panel-title">{t('tbSplitModalTitle')}</h4>
+              <p className="tb-split-total">{t('tbTotalBillAmount')}: <strong className="tb-green">₹{totalAmount}</strong></p>
+
+              <div className="tb-block">
+                <label className="tb-label">{t('tbCashAmountLabel')} (₹):</label>
+                <input
+                  type="number"
+                  className="tb-input"
+                  placeholder="0"
+                  value={cashAmount}
+                  onChange={e => {
+                    const val = Number(e.target.value) || 0;
+                    setCashAmount(e.target.value);
+                    const remaining = Math.max(0, totalAmount - val);
+                    setOnlineAmount(remaining.toString());
+                  }}
+                />
+              </div>
+
+              <div className="tb-block tb-block-lg">
+                <label className="tb-label">{t('tbOnlineAmountLabel')} (₹):</label>
+                <input
+                  type="number"
+                  className="tb-input"
+                  placeholder="0"
+                  value={onlineAmount}
+                  onChange={e => {
+                    const val = Number(e.target.value) || 0;
+                    setOnlineAmount(e.target.value);
+                    const remaining = Math.max(0, totalAmount - val);
+                    setCashAmount(remaining.toString());
+                  }}
+                />
+              </div>
+
+              <div className="tb-btn-row tb-btn-row-wrap">
+                <button onClick={confirmSplit} className="tb-confirm-btn">{t('tbConfirmSplitBtn')}</button>
+                <button onClick={() => setShowBillingPage(false)} className="tb-light-btn">{t('cancelBtn')}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ---------- POS terminal ----------
     return (
       <div className="tb-pos">
         <style>{css}</style>
 
         <div className="tb-pos-header">
           <div className="tb-pos-header-left">
+            <button onClick={handleBackToTables} className="tb-back-btn">← Back to Tables</button>
             <h3 className="tb-pos-title">{t('tbTablePrefix')} {activeOrderTable.name} ({activeOrderTable.areaName}) {t('tbPosTerminalTitle')}</h3>
             <span className="tb-pos-captain">🧑‍✈️ {activeOrderTable.captain || t('tbUnassignedLabel')}</span>
             {liveKitchenStatus && (
@@ -1191,11 +1208,16 @@ export default function TablesModule() {
               </span>
             )}
           </div>
-          <div style={{ display: 'flex', gap: '10px' }}>
-            <button onClick={handleSaveActiveCart} className="tb-exit-btn" style={{ background: '#059669', borderColor: '#10b981' }}>💾 {t('tbSaveCartBtn')}</button>
-            <button onClick={() => setActiveOrderTable(null)} className="tb-exit-btn">✕ {t('tbExitPosBtn')}</button>
+          <div className="tb-pos-header-right">
+            <button onClick={handleSaveActiveCart} className="tb-save-btn">💾 {t('tbSaveCartBtn')}</button>
           </div>
         </div>
+
+        {message.text && (
+          <div className={`tb-alert tb-alert-pos ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
+            {message.text}
+          </div>
+        )}
 
         <div className="tb-pos-body">
           <div className="tb-menu-panel">
@@ -1206,7 +1228,7 @@ export default function TablesModule() {
                   type="text"
                   value={menuSearchQuery}
                   onChange={e => setMenuSearchQuery(e.target.value)}
-                  placeholder="Search menu item or category..."
+                  placeholder="Search menu item..."
                   aria-label="Search menu items"
                   className="tb-menu-search-input"
                 />
@@ -1230,44 +1252,34 @@ export default function TablesModule() {
                   : t('tbNoMenuItemsHint')}
               </div>
             ) : (
-              categories.map(category => {
-                const catItems = filteredMenuItems.filter(item => item.category === category);
-                if (catItems.length === 0) return null;
-
-                return (
-                  <div key={category} className="tb-cat-block">
-                    <div className="tb-cat">📁 {category.toUpperCase()}</div>
-                    <div className="tb-food-grid">
-                      {catItems.map(food => {
-                        const existingInCart = cartItems.find(i => i.id === food.id);
-                        return (
-                          <div
-                            key={food.id}
-                            onClick={() => {
-                              const nextCart = existingInCart
-                                ? cartItems.map(i => (i.id === food.id ? { ...i, qty: i.qty + 1 } : i))
-                                : [...cartItems, { ...food, qty: 1 }];
-                              syncCartState(activeOrderTable.id, nextCart);
-                            }}
-                            className="tb-food"
-                          >
-                            <div className="tb-food-name">
-                              {food.name}
-                              {existingInCart && (
-                                <span className="tb-food-in-cart"> · {existingInCart.qty}x</span>
-                              )}
-                            </div>
-                            <div className="tb-food-row">
-                              <div className="tb-food-price">₹{food.price}</div>
-                              <span className="tb-food-tax">🏷️ {food.taxGroup}</span>
-                            </div>
-                          </div>
-                        );
-                      })}
+              <div className="tb-food-grid">
+                {filteredMenuItems.map(food => {
+                  const existingInCart = cartItems.find(i => i.id === food.id);
+                  return (
+                    <div
+                      key={food.id}
+                      onClick={() => {
+                        const nextCart = existingInCart
+                          ? cartItems.map(i => (i.id === food.id ? { ...i, qty: i.qty + 1 } : i))
+                          : [...cartItems, { ...food, qty: 1 }];
+                        syncCartState(activeOrderTable.id, nextCart);
+                      }}
+                      className="tb-food"
+                    >
+                      <div className="tb-food-name">
+                        {food.name}
+                        {existingInCart && (
+                          <span className="tb-food-in-cart"> · {existingInCart.qty}x</span>
+                        )}
+                      </div>
+                      <div className="tb-food-row">
+                        <div className="tb-food-price">₹{food.price}</div>
+                        <span className="tb-food-tax">🏷️ {food.taxGroup}</span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+              </div>
             )}
           </div>
 
@@ -1281,19 +1293,13 @@ export default function TablesModule() {
                 cartItems.map((item, idx) => {
                   const itemTotal = item.price * item.qty;
                   const itemTax = (itemTotal * item.taxRate) / 100;
-                  const historyMatch = hasInitialKotSent
-                    ? addedAfterKotItems.find(
-                        a => String(a.id) === String(item.id) || a.name === item.name
-                      )
-                    : null;
-                  const isAddedInLaterOrder = Boolean(historyMatch && (Number(historyMatch.qty) || 0) > 0);
 
                   return (
                     <div key={item.id ?? idx} className="tb-cart-item">
                       <div className="tb-cart-top">
                         <div className="tb-cart-name">
                           {item.name}
-                          {isAddedInLaterOrder && (
+                          {isAddedItem(item) && (
                             <span className="tb-after-tag">Added</span>
                           )}
                         </div>
@@ -1368,7 +1374,7 @@ export default function TablesModule() {
                 onClick={() => {
                   setCashAmount('');
                   setOnlineAmount(totalAmount.toString());
-                  setShowSplitModal(true);
+                  setShowBillingPage(true);
                 }}
                 disabled={cartItems.length === 0}
                 className="tb-split-btn"
@@ -1385,76 +1391,81 @@ export default function TablesModule() {
             </div>
           </div>
         </div>
-
-        {showSplitModal && (
-          <div className="tb-overlay" onClick={() => setShowSplitModal(false)}>
-            <div className="tb-modal" onClick={e => e.stopPropagation()}>
-              <h3 className="tb-modal-title tb-mb">{t('tbSplitModalTitle')}</h3>
-              <p className="tb-split-total">{t('tbTotalBillAmount')}: <strong className="tb-green">₹{totalAmount}</strong></p>
-
-              <div className="tb-block">
-                <label className="tb-label">{t('tbCashAmountLabel')} (₹):</label>
-                <input
-                  type="number"
-                  className="tb-input"
-                  placeholder="0"
-                  value={cashAmount}
-                  onChange={e => {
-                    const val = Number(e.target.value) || 0;
-                    setCashAmount(e.target.value);
-                    const remaining = Math.max(0, totalAmount - val);
-                    setOnlineAmount(remaining.toString());
-                  }}
-                />
-              </div>
-
-              <div className="tb-block tb-block-lg">
-                <label className="tb-label">{t('tbOnlineAmountLabel')} (₹):</label>
-                <input
-                  type="number"
-                  className="tb-input"
-                  placeholder="0"
-                  value={onlineAmount}
-                  onChange={e => {
-                    const val = Number(e.target.value) || 0;
-                    setOnlineAmount(e.target.value);
-                    const remaining = Math.max(0, totalAmount - val);
-                    setCashAmount(remaining.toString());
-                  }}
-                />
-              </div>
-
-              <div className="tb-btn-row">
-                <button
-                  onClick={() => {
-                    const c = Number(cashAmount) || 0;
-                    const o = Number(onlineAmount) || 0;
-                    if (c + o !== totalAmount) {
-                      return alert(
-                        t('tbSplitMismatchAlert')
-                          .replace('{cash}', c)
-                          .replace('{online}', o)
-                          .replace('{sum}', c + o)
-                          .replace('{total}', totalAmount)
-                      );
-                    }
-                    markTableOrdersCleared(activeOrderTable.id, activeOrderTable.name);
-                    handleSendKOT(`Cash: ₹${c} | Online: ₹${o}`);
-                    setShowSplitModal(false);
-                  }}
-                  className="tb-confirm-btn"
-                >
-                  {t('tbConfirmSplitBtn')}
-                </button>
-                <button onClick={() => setShowSplitModal(false)} className="tb-light-btn">{t('cancelBtn')}</button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     );
   }
 
+  // ===================== Full-page receipt =====================
+  if (showReceiptPage && completedOrderReceipt) {
+    return (
+      <div className="tb-pos">
+        <style>{css}</style>
+
+        <div className="tb-pos-header">
+          <div className="tb-pos-header-left">
+            <button onClick={() => setShowReceiptPage(false)} className="tb-back-btn">← Back to Tables</button>
+            <h3 className="tb-pos-title">🧾 {t('tbOrderReceiptKotTitle')}</h3>
+          </div>
+        </div>
+
+        <div className="tb-receipt-page">
+          <div className="tb-receipt tb-receipt-wide">
+            <div className="tb-receipt-title">{receiptConfig.restaurantName}</div>
+            <div className="tb-receipt-time">{completedOrderReceipt.timestamp}</div>
+            <div><strong>{t('receiptOrderId')}:</strong> {completedOrderReceipt.orderId}</div>
+            <div><strong>{t('tbTableLabel')}:</strong> {completedOrderReceipt.tableName} ({completedOrderReceipt.areaName})</div>
+            <div><strong>{t('tbCaptainLabel')}:</strong> {completedOrderReceipt.captain}</div>
+            <div><strong>{t('receiptType')}:</strong> Dine-In</div>
+            <div><strong>{t('receiptPayment')}:</strong> {translateDbValue(completedOrderReceipt.paymentMode)}</div>
+            <div className="tb-receipt-line"></div>
+            <div className="tb-receipt-bold">{t('receiptItemsHeading')}:</div>
+            {completedOrderReceipt.items.map((it, idx) => (
+              <div key={idx} className="tb-receipt-row">
+                <span>{it.qty}x {it.name}</span>
+                <span>₹{it.price * it.qty}</span>
+              </div>
+            ))}
+            {completedOrderReceipt.newlyAddedItems && completedOrderReceipt.newlyAddedItems.length > 0 && (
+              <>
+                <div className="tb-receipt-line"></div>
+                <div className="tb-receipt-bold">Added Items:</div>
+                {completedOrderReceipt.newlyAddedItems.map((it, idx) => (
+                  <div key={`added-${idx}`} className="tb-receipt-row">
+                    <span>+{it.qty}x {it.name}</span>
+                    <span>₹{it.price * it.qty}</span>
+                  </div>
+                ))}
+              </>
+            )}
+            <div className="tb-receipt-line"></div>
+            <div className="tb-receipt-row">
+              <span>{t('subtotal')}:</span>
+              <span>₹{completedOrderReceipt.subtotal.toFixed(2)}</span>
+            </div>
+            <div className="tb-receipt-row">
+              <span>{t('posTaxLabel')}:</span>
+              <span>₹{completedOrderReceipt.totalTax.toFixed(2)}</span>
+            </div>
+            <div className="tb-receipt-row tb-receipt-total">
+              <span>{t('total')}:</span>
+              <span>₹{completedOrderReceipt.totalAmount}</span>
+            </div>
+
+            <div className="tb-btn-row tb-receipt-actions">
+              <button onClick={handlePrintReceipt} className="tb-print-btn">
+                🖨️ {t('tbPrintDownloadReceiptBtn')}
+              </button>
+              <button onClick={() => setShowReceiptPage(false)} className="tb-done-btn">
+                {t('tbDoneBtn')}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===================== Tables floor =====================
   return (
     <div className="tb">
       <style>{css}</style>
@@ -1465,10 +1476,6 @@ export default function TablesModule() {
           <p className="tb-subtitle">
             <strong className="tb-green">{availableCount}/{allTablesList.length} {t('tbTablesOpenCount')}</strong> · {t('tbSyncedLiveSettings')}
           </p>
-        </div>
-        <div className="tb-header-btns">
-          <button onClick={() => { setEditingCaptain(null); setNewCaptainForm({ name: '', phone: '' }); setShowCaptainManageModal(true); }} className="tb-captain-btn">🧑‍✈️ {t('tbManageCaptainsBtn')} ({captainsList.length})</button>
-          <button onClick={() => setShowAddModal(true)} className="tb-add-btn">+ {t('tbAddTableBtn')}</button>
         </div>
       </div>
 
@@ -1583,164 +1590,7 @@ export default function TablesModule() {
             </div>
 
             <div className="tb-modal-foot">
-              <button onClick={() => handleDeleteTable(selectedTable.areaId, selectedTable.id)} className="tb-delete-btn">{t('tbDeleteTableBtn')}</button>
               <button onClick={() => setSelectedTable(null)} className="tb-close-btn">{t('closeBtn')}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showAddModal && (
-        <div className="tb-overlay" onClick={() => setShowAddModal(false)}>
-          <form onSubmit={handleAddTable} className="tb-modal" onClick={e => e.stopPropagation()}>
-            <h3 className="tb-modal-title tb-mb">{t('tbAddNewTableTitle')}</h3>
-            <label className="tb-label">{t('tbTableNameUpper')}:</label>
-            <input className="tb-input" placeholder={t('tbTableNamePlaceholder')} value={newTableForm.tableName} onChange={e => setNewTableForm({ ...newTableForm, tableName: e.target.value })} required />
-            <label className="tb-label">{t('tbSectionAreaUpper')}:</label>
-            <input className="tb-input" placeholder={t('tbSectionAreaPlaceholder')} value={newTableForm.areaName} onChange={e => setNewTableForm({ ...newTableForm, areaName: e.target.value })} required />
-            <label className="tb-label">{t('tbSeatsPaxUpper')}:</label>
-            <input type="number" className="tb-input" value={newTableForm.pax} onChange={e => setNewTableForm({ ...newTableForm, pax: e.target.value })} required />
-            <button type="submit" className="tb-add-btn tb-add-btn-full">{t('tbCreateTableBtn')}</button>
-          </form>
-        </div>
-      )}
-
-      {showCaptainManageModal && (
-        <div className="tb-overlay" onClick={() => setShowCaptainManageModal(false)}>
-          <div className="tb-modal tb-modal-md" onClick={e => e.stopPropagation()}>
-            <div className="tb-modal-head">
-              <h3 className="tb-modal-title">🧑‍✈️ {t('tbManageCaptainsTitle')}</h3>
-              <button onClick={() => setShowCaptainManageModal(false)} className="tb-close-x">✕</button>
-            </div>
-
-            <div className="tb-cap-list">
-              {captainsList.length === 0 ? (
-                <div className="tb-cap-empty">{t('tbNoCaptainsYet')}</div>
-              ) : (
-                captainsList.map(c => {
-                  const cId = c.id || c._id;
-                  return (
-                    <div key={cId || c.name} className="tb-cap-row">
-                      <div>
-                        <div className="tb-cap-name">{c.name}</div>
-                        <div className="tb-cap-phone">📞 {c.phone || t('tbNoPhoneLabel')}</div>
-                      </div>
-                      <div className="tb-cap-btns">
-                        <button
-                          onClick={() => {
-                            setEditingCaptain(c);
-                            setNewCaptainForm({ name: c.name || '', phone: c.phone || '' });
-                          }}
-                          className="tb-edit-btn"
-                        >
-                          {t('tbEditBtn')}
-                        </button>
-                        <button
-                          onClick={() => handleDeleteCaptain(cId)}
-                          className="tb-del-btn"
-                        >
-                          {t('tbDeleteBtn')}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            <form onSubmit={handleAddCaptain} className="tb-cap-form">
-              <h4 className="tb-cap-form-title">
-                {editingCaptain ? `✏️ ${t('tbEditCaptainPrefix')}: ${editingCaptain.name}` : `+ ${t('tbAddNewCaptainTitle')}`}
-              </h4>
-              <label className="tb-label">{t('tbCaptainNameUpper')}:</label>
-              <input className="tb-input" placeholder={t('tbCaptainNamePlaceholder')} value={newCaptainForm.name} onChange={e => setNewCaptainForm({ ...newCaptainForm, name: e.target.value })} required />
-
-              <label className="tb-label">{t('tbPhoneUpper')}:</label>
-              <input className="tb-input" placeholder={t('posTenDigitMobile')} value={newCaptainForm.phone} onChange={e => setNewCaptainForm({ ...newCaptainForm, phone: e.target.value })} />
-
-              <div className="tb-btn-row">
-                <button type="submit" className="tb-captain-btn tb-captain-save">
-                  {editingCaptain ? t('tbUpdateCaptainBtn') : t('tbSaveCaptainBtn')}
-                </button>
-                {editingCaptain && (
-                  <button
-                    type="button"
-                    onClick={() => { setEditingCaptain(null); setNewCaptainForm({ name: '', phone: '' }); }}
-                    className="tb-light-btn"
-                  >
-                    {t('cancelBtn')}
-                  </button>
-                )}
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {showReceiptModal && completedOrderReceipt && (
-        <div className="tb-overlay" onClick={() => setShowReceiptModal(false)}>
-          <div className="tb-modal tb-modal-sm" onClick={e => e.stopPropagation()}>
-            <div className="tb-modal-head">
-              <h3 className="tb-modal-title">🧾 {t('tbOrderReceiptKotTitle')}</h3>
-              <button onClick={() => setShowReceiptModal(false)} className="tb-close-x">✕</button>
-            </div>
-
-            <div className="tb-receipt">
-              <div className="tb-receipt-title">{receiptConfig.restaurantName}</div>
-              <div className="tb-receipt-time">{completedOrderReceipt.timestamp}</div>
-              <div><strong>{t('receiptOrderId')}:</strong> {completedOrderReceipt.orderId}</div>
-              <div><strong>{t('tbTableLabel')}:</strong> {completedOrderReceipt.tableName} ({completedOrderReceipt.areaName})</div>
-              <div><strong>{t('tbCaptainLabel')}:</strong> {completedOrderReceipt.captain}</div>
-              <div><strong>{t('receiptType')}:</strong> Dine-In</div>
-              <div><strong>{t('receiptPayment')}:</strong> {translateDbValue(completedOrderReceipt.paymentMode)}</div>
-              <div className="tb-receipt-line"></div>
-              <div className="tb-receipt-bold">{t('receiptItemsHeading')}:</div>
-              {completedOrderReceipt.items.map((it, idx) => (
-                <div key={idx} className="tb-receipt-row">
-                  <span>{it.qty}x {it.name}</span>
-                  <span>₹{it.price * it.qty}</span>
-                </div>
-              ))}
-              {completedOrderReceipt.newlyAddedItems && completedOrderReceipt.newlyAddedItems.length > 0 && (
-                <>
-                  <div className="tb-receipt-line"></div>
-                  <div className="tb-receipt-bold">Added Items:</div>
-                  {completedOrderReceipt.newlyAddedItems.map((it, idx) => (
-                    <div key={`added-${idx}`} className="tb-receipt-row">
-                      <span>+{it.qty}x {it.name}</span>
-                      <span>₹{it.price * it.qty}</span>
-                    </div>
-                  ))}
-                </>
-              )}
-              <div className="tb-receipt-line"></div>
-              <div className="tb-receipt-row">
-                <span>{t('subtotal')}:</span>
-                <span>₹{completedOrderReceipt.subtotal.toFixed(2)}</span>
-              </div>
-              <div className="tb-receipt-row">
-                <span>{t('posTaxLabel')}:</span>
-                <span>₹{completedOrderReceipt.totalTax.toFixed(2)}</span>
-              </div>
-              <div className="tb-receipt-row tb-receipt-total">
-                <span>{t('total')}:</span>
-                <span>₹{completedOrderReceipt.totalAmount}</span>
-              </div>
-            </div>
-
-            <div className="tb-btn-row">
-              <button
-                onClick={handlePrintReceipt}
-                className="tb-print-btn"
-              >
-                🖨️ {t('tbPrintDownloadReceiptBtn')}
-              </button>
-              <button
-                onClick={() => setShowReceiptModal(false)}
-                className="tb-done-btn"
-              >
-                {t('tbDoneBtn')}
-              </button>
             </div>
           </div>
         </div>
@@ -1801,27 +1651,6 @@ const css = `
 }
 .tb-title { margin: 0; font-size: clamp(26px, 3.4vw, 34px); font-weight: 800; letter-spacing: -0.03em; color: var(--ink); }
 .tb-subtitle { margin: 6px 0 0 0; color: var(--ink-faint); font-size: 15px; font-weight: 600; }
-.tb-header-btns { display: flex; gap: 12px; flex-wrap: wrap; }
-
-.tb-add-btn,
-.tb-captain-btn {
-  font-family: inherit;
-  color: #fff;
-  border: none;
-  padding: 14px 24px;
-  border-radius: 14px;
-  font-weight: 800;
-  font-size: 15px;
-  cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
-}
-.tb-add-btn { background: linear-gradient(135deg, #10b981, #047857); box-shadow: 0 8px 20px rgba(5, 150, 105, 0.28); }
-.tb-captain-btn { background: linear-gradient(135deg, #3b82f6, #1d4ed8); box-shadow: 0 8px 20px rgba(37, 99, 235, 0.28); }
-.tb-add-btn:hover { transform: translateY(-3px); filter: brightness(1.06); box-shadow: 0 14px 28px rgba(5, 150, 105, 0.38); }
-.tb-captain-btn:hover { transform: translateY(-3px); filter: brightness(1.06); box-shadow: 0 14px 28px rgba(37, 99, 235, 0.38); }
-.tb-add-btn:active, .tb-captain-btn:active { transform: translateY(0) scale(0.97); }
-.tb-add-btn-full { width: 100%; padding: 15px; margin-top: 10px; font-size: 16px; }
-.tb-captain-save { flex: 1; padding: 14px; text-align: center; }
 
 .tb-alert {
   padding: 14px 18px;
@@ -1834,6 +1663,7 @@ const css = `
 }
 .tb-alert.is-success { background: #f0fdf4; color: #166534; border-color: #4ade80; }
 .tb-alert.is-error { background: #fef2f2; color: #991b1b; border-color: #f87171; }
+.tb-alert-pos { margin: 12px 20px 0 20px; }
 
 .tb-center {
   display: flex;
@@ -2004,8 +1834,6 @@ const css = `
   text-align: left;
   animation: tb-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.tb-modal-md { width: min(540px, 100%); }
-.tb-modal-sm { width: min(440px, 100%); }
 
 .tb-modal-head {
   display: flex;
@@ -2072,8 +1900,7 @@ const css = `
 .tb-action-clear:hover { transform: translateY(-2px); box-shadow: 0 10px 20px rgba(16, 185, 129, 0.25); filter: brightness(0.98); }
 .tb-action-open:hover { transform: translateY(-2px); box-shadow: 0 10px 20px rgba(56, 189, 248, 0.3); filter: brightness(0.98); }
 
-.tb-modal-foot { display: flex; justify-content: space-between; gap: 10px; border-top: 1.5px solid var(--line); padding-top: 16px; }
-.tb-delete-btn,
+.tb-modal-foot { display: flex; justify-content: flex-end; gap: 10px; border-top: 1.5px solid var(--line); padding-top: 16px; }
 .tb-close-btn {
   font-family: inherit;
   padding: 12px 20px;
@@ -2082,13 +1909,14 @@ const css = `
   font-size: 15px;
   cursor: pointer;
   transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+  background: #f1f5f9;
+  color: var(--ink-soft);
+  border: 2px solid #cbd5e1;
 }
-.tb-delete-btn { background: #fee2e2; color: #991b1b; border: 2px solid #fca5a5; }
-.tb-delete-btn:hover { background: #ef4444; color: #fff; border-color: #ef4444; transform: translateY(-2px); box-shadow: 0 10px 20px rgba(239, 68, 68, 0.3); }
-.tb-close-btn { background: #f1f5f9; color: var(--ink-soft); border: 2px solid #cbd5e1; }
 .tb-close-btn:hover { background: #e2e8f0; transform: translateY(-2px); }
 
 .tb-btn-row { display: flex; gap: 12px; }
+.tb-btn-row-wrap { flex-wrap: wrap; }
 .tb-light-btn {
   font-family: inherit;
   padding: 13px 20px;
@@ -2102,41 +1930,6 @@ const css = `
   transition: transform 0.2s ease, background 0.2s ease;
 }
 .tb-light-btn:hover { background: #e2e8f0; transform: translateY(-2px); }
-
-.tb-cap-list { max-height: 230px; overflow-y: auto; margin-bottom: 18px; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
-.tb-cap-empty { text-align: center; color: #94a3b8; font-size: 14px; font-weight: 700; padding: 24px; background: #f8fafc; border-radius: 14px; border: 2px dashed #cbd5e1; }
-.tb-cap-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  background: #f8fafc;
-  padding: 14px 16px;
-  border-radius: 14px;
-  border: 1.5px solid var(--line);
-  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
-}
-.tb-cap-row:hover { border-color: var(--green); background: #f0fdf4; transform: translateX(4px); box-shadow: 0 8px 18px rgba(5, 150, 105, 0.12); }
-.tb-cap-name { font-size: 16px; font-weight: 800; color: var(--ink); }
-.tb-cap-phone { font-size: 13px; color: var(--ink-faint); font-weight: 700; margin-top: 2px; }
-.tb-cap-btns { display: flex; gap: 8px; }
-.tb-edit-btn,
-.tb-del-btn {
-  font-family: inherit;
-  padding: 8px 14px;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 800;
-  cursor: pointer;
-  transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease;
-}
-.tb-edit-btn { background: #eff6ff; color: #1d4ed8; border: 1.5px solid #93c5fd; }
-.tb-edit-btn:hover { background: #2563eb; color: #fff; border-color: #2563eb; transform: translateY(-2px); }
-.tb-del-btn { background: #fee2e2; color: #991b1b; border: 1.5px solid #fca5a5; }
-.tb-del-btn:hover { background: #ef4444; color: #fff; border-color: #ef4444; transform: translateY(-2px); }
-
-.tb-cap-form { border-top: 2px solid var(--line); padding-top: 18px; }
-.tb-cap-form-title { margin: 0 0 14px 0; font-size: 16px; font-weight: 800; color: var(--ink-soft); }
 
 .tb-receipt {
   background: #f8fafc;
@@ -2186,32 +1979,39 @@ const css = `
 }
 .tb-done-btn:hover { transform: translateY(-2px); filter: brightness(1.07); box-shadow: 0 12px 24px rgba(5, 150, 105, 0.38); }
 
-/* ======================== POS TERMINAL ======================== */
+/* ======================== FULL-PAGE VIEWS (POS / BILLING / RECEIPT) ========================
+   These fill only the main content area (the space next to the sidebar, below the header).
+   The page scrolls inside this container, so it no longer depends on the screen resolution. */
 .tb-pos {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 1 1 auto;
+  width: 100%;
   height: 100%;
-  background: #fff;
-  border-radius: 22px;
-  border: 1px solid #cbd5e1;
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.1);
-  overflow: hidden;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--canvas);
   animation: tb-fade 0.3s ease both;
 }
 
 .tb-pos-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 18px 26px;
+  padding: 14px 24px;
   background: linear-gradient(135deg, #0f172a, #1e293b);
   color: #fff;
+  flex-shrink: 0;
 }
-.tb-pos-header-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.tb-pos-title { margin: 0; font-size: clamp(18px, 2.2vw, 22px); font-weight: 800; letter-spacing: -0.01em; }
+.tb-pos-header-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-width: 0; }
+.tb-pos-header-right { display: flex; gap: 10px; flex-wrap: wrap; }
+.tb-pos-title { margin: 0; font-size: clamp(17px, 2vw, 21px); font-weight: 800; letter-spacing: -0.01em; }
 .tb-pos-captain {
   background: var(--green);
   color: #fff;
@@ -2233,10 +2033,9 @@ const css = `
 .tb-kitchen-badge.is-preparing { background: #d97706; color: #fff; }
 .tb-kitchen-badge.is-completed { background: #059669; color: #fff; }
 
-.tb-exit-btn {
+.tb-back-btn,
+.tb-save-btn {
   font-family: inherit;
-  background: rgba(255, 255, 255, 0.14);
-  border: 2px solid rgba(255, 255, 255, 0.3);
   color: #fff;
   padding: 10px 18px;
   border-radius: 12px;
@@ -2245,12 +2044,34 @@ const css = `
   font-size: 15px;
   transition: background 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
 }
-.tb-exit-btn:hover { background: #ef4444; border-color: #ef4444; transform: translateY(-2px); }
+.tb-back-btn { background: rgba(255, 255, 255, 0.14); border: 2px solid rgba(255, 255, 255, 0.3); }
+.tb-back-btn:hover { background: rgba(255, 255, 255, 0.28); border-color: rgba(255, 255, 255, 0.6); transform: translateX(-2px); }
+.tb-save-btn { background: #059669; border: 2px solid #10b981; }
+.tb-save-btn:hover { background: #047857; transform: translateY(-2px); }
+.tb-back-btn:focus-visible, .tb-save-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 
-.tb-pos-body { display: flex; flex: 1; min-height: 0; overflow: hidden; background: #f8fafc; }
+.tb-pos-body {
+  display: flex;
+  align-items: flex-start;
+  flex: 1 0 auto;
+  gap: 0;
+  background: #f8fafc;
+}
 
-.tb-menu-panel { flex: 1.4; min-width: 0; padding: 26px; overflow-y: auto; border-right: 2px solid var(--line); }
-.tb-cart-panel { flex: 0 0 min(430px, 100%); background: #fff; display: flex; flex-direction: column; padding: 26px; overflow-y: auto; }
+.tb-menu-panel { flex: 1.4; min-width: 0; padding: 24px; border-right: 2px solid var(--line); }
+.tb-cart-panel {
+  flex: 0 0 min(430px, 38%);
+  min-width: 320px;
+  position: sticky;
+  top: 66px;
+  align-self: flex-start;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+}
 
 .tb-menu-top {
   display: flex;
@@ -2300,19 +2121,6 @@ const css = `
 
 .tb-panel-title { margin: 0 0 16px 0; font-size: 13px; font-weight: 800; color: var(--ink-faint); letter-spacing: 0.06em; }
 
-.tb-cat-block { margin-bottom: 26px; }
-.tb-cat {
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--green-dark);
-  margin-bottom: 14px;
-  background: #ecfdf5;
-  padding: 8px 14px;
-  border-radius: 10px;
-  display: inline-block;
-  border: 1.5px solid #10b981;
-}
-
 .tb-food-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 16px; }
 .tb-food {
   background: #fff;
@@ -2341,7 +2149,7 @@ const css = `
   font-weight: 800;
 }
 
-.tb-cart-list { flex: 1; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; padding-right: 2px; }
+.tb-cart-list { flex: 1; min-height: 120px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
 .tb-cart-empty {
   text-align: center;
   color: #94a3b8;
@@ -2414,6 +2222,46 @@ const css = `
 .tb-kot-btn:disabled { background: #cbd5e1; box-shadow: none; cursor: not-allowed; }
 .tb-split-btn:disabled { background: #f1f5f9; color: #94a3b8; box-shadow: none; cursor: not-allowed; }
 
+/* ---- Billing page ---- */
+.tb-bill-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  padding: 24px;
+  flex: 1 0 auto;
+}
+.tb-bill-summary,
+.tb-bill-pay {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 24px;
+  box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.14);
+}
+.tb-bill-list { display: flex; flex-direction: column; margin-bottom: 18px; }
+.tb-bill-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1.5px solid var(--line);
+}
+.tb-bill-row:last-child { border-bottom: none; }
+.tb-bill-row-main { min-width: 0; }
+.tb-bill-row-sub { margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--ink-faint); }
+.tb-bill-row-amt { font-size: 17px; font-weight: 800; color: var(--ink); white-space: nowrap; }
+.tb-bill-note {
+  background: #f8fafc;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
 .tb-split-total { font-size: 15px; color: var(--ink-faint); font-weight: 700; margin: 0 0 16px 0; }
 .tb-split-total strong { font-size: 20px; }
 .tb-confirm-btn {
@@ -2432,6 +2280,23 @@ const css = `
 }
 .tb-confirm-btn:hover { transform: translateY(-2px); filter: brightness(1.07); box-shadow: 0 12px 24px rgba(5, 150, 105, 0.38); }
 
+/* ---- Receipt page ---- */
+.tb-receipt-page {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 24px;
+  flex: 1 0 auto;
+}
+.tb-receipt-wide {
+  width: min(560px, 100%);
+  background: #fff;
+  margin-bottom: 0;
+  padding: 26px;
+  box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.14);
+}
+.tb-receipt-actions { margin-top: 22px; }
+
 @keyframes tb-rise {
   from { opacity: 0; transform: translateY(20px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -2447,18 +2312,26 @@ const css = `
 }
 @keyframes tb-spin { to { transform: rotate(360deg); } }
 
+@media (prefers-reduced-motion: reduce) {
+  .tb *, .tb-pos * { animation: none !important; transition: none !important; }
+}
+
 @media (max-width: 980px) {
-  .tb-pos { height: auto; min-height: 100%; overflow-y: auto; }
-  .tb-pos-body { flex-direction: column; overflow: visible; }
-  .tb-menu-panel { border-right: none; border-bottom: 2px solid var(--line); overflow: visible; }
-  .tb-cart-panel { flex: 1 1 auto; overflow: visible; }
+  .tb-pos-body { flex-direction: column; align-items: stretch; }
+  .tb-menu-panel { border-right: none; border-bottom: 2px solid var(--line); }
+  .tb-cart-panel {
+    position: static;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-height: none;
+    overflow: visible;
+  }
+  .tb-bill-body { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .tb-header-btns { width: 100%; }
-  .tb-header-btns .tb-add-btn, .tb-header-btns .tb-captain-btn { flex: 1; }
-  .tb-pos-header { padding: 14px 16px; }
-  .tb-menu-panel, .tb-cart-panel { padding: 18px; }
+  .tb-pos-header { padding: 12px 14px; }
+  .tb-menu-panel, .tb-cart-panel, .tb-bill-body, .tb-receipt-page { padding: 16px; }
+  .tb-bill-summary, .tb-bill-pay { padding: 18px; }
   .tb-btn-row { flex-direction: column; }
-  .tb-cap-row { flex-wrap: wrap; }
 }
 `;
