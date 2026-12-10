@@ -1341,6 +1341,7 @@ export default function TablesModule() {
               )}
             </div>
 
+            <div className="tb-cart-foot">
             <div className="tb-block">
               <label className="tb-label">{t('tbKitchenInstructionUpper')}</label>
               <input
@@ -1388,6 +1389,7 @@ export default function TablesModule() {
               >
                 🖨️ {pendingNewDelta.length > 0 ? `Send Added Items to KOT (+${pendingNewDelta.reduce((s, i) => s + i.qty, 0)})` : t('tbSendKotReceiptBtn')}
               </button>
+            </div>
             </div>
           </div>
         </div>
@@ -1467,9 +1469,9 @@ export default function TablesModule() {
 
   // ===================== Tables floor =====================
   return (
-    <div className="tb">
+    <div className="tb-root">
       <style>{css}</style>
-
+      <div className="tb">
       <div className="tb-header">
         <div>
           <h2 className="tb-title">{t('tbFloorTitle')}</h2>
@@ -1539,6 +1541,8 @@ export default function TablesModule() {
         })
       )}
 
+      </div>
+
       {selectedTable && (
         <div className="tb-overlay" onClick={() => setSelectedTable(null)}>
           <div className="tb-modal" onClick={e => e.stopPropagation()}>
@@ -1602,7 +1606,7 @@ export default function TablesModule() {
 const css = `
 @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap');
 
-.tb, .tb-pos {
+.tb, .tb-pos, .tb-root {
   --ink: #0f172a;
   --ink-soft: #334155;
   --ink-faint: #64748b;
@@ -1619,14 +1623,26 @@ const css = `
   color: var(--ink);
   box-sizing: border-box;
 }
+.tb-root *, .tb-root *::before, .tb-root *::after,
 .tb *, .tb *::before, .tb *::after,
 .tb-pos *, .tb-pos *::before, .tb-pos *::after { box-sizing: border-box; }
+
+.tb-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
 
 .tb {
   display: flex;
   flex-direction: column;
   flex: 1;
   height: 100%;
+  min-height: 0;
   padding: clamp(16px, 3vw, 32px);
   padding-bottom: 80px;
   overflow-y: auto;
@@ -1809,10 +1825,10 @@ const css = `
 .tb-table:hover .tb-table-cta { background: var(--green); color: #fff; letter-spacing: 0.02em; }
 
 .tb-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   background: rgba(15, 23, 42, 0.6);
   backdrop-filter: blur(8px);
   display: flex;
@@ -2065,13 +2081,16 @@ const css = `
   position: sticky;
   top: 66px;
   align-self: flex-start;
-  max-height: calc(100vh - 140px);
-  overflow-y: auto;
+  height: calc(100vh - 150px);
+  min-height: 420px;
+  overflow: hidden;
   background: #fff;
   display: flex;
   flex-direction: column;
   padding: 24px;
 }
+.tb-cart-foot { flex-shrink: 0; border-top: 2px solid var(--line); padding-top: 14px; }
+.tb-cart-foot .tb-totals { border-top: none; padding-top: 0; margin-bottom: 14px; }
 
 .tb-menu-top {
   display: flex;
@@ -2149,7 +2168,7 @@ const css = `
   font-weight: 800;
 }
 
-.tb-cart-list { flex: 1; min-height: 120px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.tb-cart-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
 .tb-cart-empty {
   text-align: center;
   color: #94a3b8;
@@ -2323,9 +2342,11 @@ const css = `
     position: static;
     flex: 1 1 auto;
     min-width: 0;
-    max-height: none;
+    height: auto;
+    min-height: 0;
     overflow: visible;
   }
+  .tb-cart-list { flex: none; max-height: 340px; }
   .tb-bill-body { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
