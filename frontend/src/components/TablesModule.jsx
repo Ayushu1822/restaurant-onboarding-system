@@ -2090,7 +2090,21 @@ const css = `
   padding: 24px;
 }
 .tb-cart-foot { flex-shrink: 0; border-top: 2px solid var(--line); padding-top: 14px; }
-.tb-cart-foot .tb-totals { border-top: none; padding-top: 0; margin-bottom: 14px; }
+/* Compact footer: more room for the items list */
+.tb-cart-panel { padding: 16px 18px; height: calc(100vh - 120px); }
+.tb-cart-panel .tb-panel-title { margin-bottom: 8px; }
+.tb-cart-foot { padding-top: 8px; }
+.tb-cart-foot .tb-block { margin-bottom: 8px; }
+.tb-cart-foot .tb-label { margin-bottom: 4px; font-size: 11px; }
+.tb-cart-foot .tb-input { padding: 8px 12px; font-size: 14px; border-radius: 10px; }
+.tb-cart-foot .tb-totals { border-top: none; padding-top: 0; margin-bottom: 8px; font-size: 13px; }
+.tb-cart-foot .tb-totals-row { margin-bottom: 3px; }
+.tb-cart-foot .tb-totals-row.is-faint { margin-bottom: 6px; }
+.tb-cart-foot .tb-totals-grand { font-size: 18px; padding-top: 6px; }
+.tb-cart-foot .tb-pay-col { flex-direction: row; gap: 8px; }
+.tb-cart-foot .tb-pay-col button { flex: 1; padding: 11px 8px; font-size: 14px; border-radius: 12px; }
+.tb-cart-panel .tb-cart-list { gap: 8px; margin-bottom: 8px; }
+.tb-cart-panel .tb-cart-item { padding: 10px 12px; }
 
 .tb-menu-top {
   display: flex;
