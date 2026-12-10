@@ -16,14 +16,13 @@ export default function CounterPOS() {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
   const [orderType, setOrderType] = useState(null); // 'Dine-In' or 'Takeaway'
 
-  const [hoveredCard, setHoveredCard] = useState(null);
-  const [hoveredBtn, setHoveredBtn] = useState(null);
-  const [hoveredRow, setHoveredRow] = useState(null);
-
   const [menuItems, setMenuItems] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState([]);
   const [specialNote, setSpecialNote] = useState('');
+
+  // Full-page billing view
+  const [showBilling, setShowBilling] = useState(false);
 
   // Receipt Configuration state synced with Settings Module
   const [receiptConfig, setReceiptConfig] = useState({
@@ -84,7 +83,7 @@ export default function CounterPOS() {
 
   const [paymentMethod, setPaymentMethod] = useState('UPI');
 
-  // 💳 Split Payment State for Receipt & Checkout
+  // Split Payment State (lives on the billing page)
   const [splitPayment, setSplitPayment] = useState(false);
   const [pay1Method, setPay1Method] = useState('Cash');
   const [pay1Amount, setPay1Amount] = useState('');
@@ -252,6 +251,13 @@ export default function CounterPOS() {
   const tax = cart.reduce((acc, item) => acc + ((item.price * item.qty * item.taxRate) / 100), 0);
   const totalAmount = Math.round(subtotal + tax);
 
+  // POS -> Billing page
+  const handleProceedToBilling = () => {
+    if (cart.length === 0) return alert(t('posCartEmptyAlert'));
+    if (!customerPhone || !customerName) return alert(t('posAddCustomerAlert'));
+    setShowBilling(true);
+  };
+
   const handleCheckout = () => {
     if (cart.length === 0) return alert(t('posCartEmptyAlert'));
     if (!customerPhone || !customerName) return alert(t('posAddCustomerAlert'));
@@ -307,13 +313,28 @@ export default function CounterPOS() {
       })
       .then(data => {
         setIsSubmitting(false);
+        setShowBilling(false);
         setLastCompletedOrder({ ...orderPayload, id: data.displayId || orderPayload.displayId });
       })
       .catch(err => {
         console.error("Order save error:", err);
         setIsSubmitting(false);
+        setShowBilling(false);
         setLastCompletedOrder({ ...orderPayload, id: orderPayload.displayId });
       });
+  };
+
+  // Leaves the receipt page and resets everything back to the mode selector
+  const handleExitReceipt = () => {
+    setLastCompletedOrder(null);
+    setShowBilling(false);
+    setCart([]);
+    setCustomerPhone('');
+    setCustomerName('');
+    setSpecialNote('');
+    setOrderType(null);
+    setSplitPayment(false);
+    setPay1Amount('');
   };
 
   const isFieldOn = (key, defVal = true) => {
@@ -341,7 +362,7 @@ export default function CounterPOS() {
           <span>₹${(it.unitPrice * it.quantity).toFixed(2)}</span>
         </div>
         ${isFieldOn('itemRate', true) ? `<div style="font-size: 9px; color: #555;">${t('receiptRate')}: ₹${it.unitPrice} ${t('posEach')} (${it.taxRate}% ${t('receiptTaxShort')})</div>` : ''}
-        ${isFieldOn('itemNotes', true) && it.itemDescription ? `<div style="font-size: 9px; color: #b45309; font-style: italic;"> • ${it.itemDescription}</div>` : ''}
+        ${isFieldOn('itemNotes', true) && it.itemDescription ? `<div style="font-size: 9px; color: #b45309; font-style: italic;"> • ${it.itemDescription}</div>` : ''}
       </div>
     `).join('');
 
@@ -426,14 +447,131 @@ export default function CounterPOS() {
     return isLive && matchesSearch;
   });
 
-  const uniqueCategories = Array.from(new Set(filteredMenu.map(i => i.category || t('posDishesCategory'))));
-
   const filteredRecentCustomers = savedCustomers.filter(c => {
     const q = recentSearchQuery.toLowerCase();
     return (c.customerName || '').toLowerCase().includes(q) || (c.customerPhone || '').toLowerCase().includes(q);
   });
 
-  // FULL-SCREEN IMMERSIVE MODE SELECTOR
+  // Customer popup (blur covers only the main content area)
+  const customerModal = showCustomerModal && (
+    <div className="cp-overlay" onClick={() => setShowCustomerModal(false)}>
+      <div className="cp-modal" onClick={e => e.stopPropagation()}>
+        <div className="cp-modal-head">
+          <button onClick={() => setShowCustomerModal(false)} className="cp-back-btn cp-back-light">← Back</button>
+          <h3 className="cp-modal-title">{t('posAddCustomerProfileTitle')}</h3>
+          <button onClick={() => setShowCustomerModal(false)} className="cp-close-x">✕</button>
+        </div>
+
+        <form onSubmit={handleSaveCustomerProfile} className="cp-form">
+          <label className="cp-label">{t('posCustomerNameRequired')}</label>
+          <input
+            className="cp-input"
+            placeholder={t('posFullNamePlaceholder')}
+            value={customerName}
+            onChange={e => setCustomerName(e.target.value)}
+            required
+          />
+
+          <div className="cp-two-col">
+            <div className="cp-col">
+              <label className="cp-label">{t('posGenderLabel')}</label>
+              <select className="cp-input" value={gender} onChange={e => setGender(e.target.value)}>
+                <option value="Male">{t('posGenderMale')}</option>
+                <option value="Female">{t('posGenderFemale')}</option>
+                <option value="Other">{t('posGenderOther')}</option>
+              </select>
+            </div>
+
+            <div className="cp-col">
+              <label className="cp-label">{t('posAgeGroupLabel')}</label>
+              <select className="cp-input" value={ageGroup} onChange={e => setAgeGroup(e.target.value)}>
+                {AGE_GROUPS.map(ag => <option key={ag} value={ag}>{ag} {t('posYrsShort')}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div className="cp-two-col">
+            <div className="cp-col">
+              <label className="cp-label">{t('posPreferredFoodLabel')}</label>
+              <select className="cp-input" value={preferredFood} onChange={e => setPreferredFood(e.target.value)}>
+                <option value="Veg">{t('posFoodVeg')}</option>
+                <option value="Non-Veg">{t('posFoodNonVeg')}</option>
+                <option value="Vegan">{t('posFoodVegan')}</option>
+                <option value="Eggetarian">{t('posFoodEggetarian')}</option>
+              </select>
+            </div>
+
+            <div className="cp-col">
+              <label className="cp-label">{t('posPhoneNumberRequired')}</label>
+              <input
+                className="cp-input"
+                placeholder={t('posTenDigitMobile')}
+                value={customerPhone}
+                onChange={e => handlePhoneLookup(e.target.value)}
+                required
+              />
+            </div>
+          </div>
+
+          <label className="cp-label">{t('posEmailAddressLabel')}</label>
+          <input
+            className="cp-input"
+            placeholder="customer@email.com"
+            value={customerEmail}
+            onChange={e => setCustomerEmail(e.target.value)}
+          />
+
+          <label className="cp-label">{t('receiptDeliveryAddress')}</label>
+          <textarea
+            className="cp-input cp-textarea"
+            placeholder={t('posAddressPlaceholder')}
+            value={address}
+            onChange={e => setAddress(e.target.value)}
+          />
+
+          <button type="submit" className="cp-save-btn">{t('posSaveApplyProfileBtn')}</button>
+        </form>
+
+        {savedCustomers.length > 0 && (
+          <div className="cp-recent">
+            <div className="cp-recent-head">
+              <span className="cp-recent-title">{t('posRecentCustomers')}</span>
+              <input
+                className="cp-recent-search"
+                placeholder={t('posFilterListPlaceholder')}
+                value={recentSearchQuery}
+                onChange={e => setRecentSearchQuery(e.target.value)}
+              />
+            </div>
+
+            <div className="cp-recent-list">
+              {filteredRecentCustomers.length === 0 ? (
+                <div className="cp-recent-empty">{t('posNoMatchingGuests')}</div>
+              ) : (
+                filteredRecentCustomers.map((c, idx) => (
+                  <div key={idx} onClick={() => handleSelectExistingCustomer(c)} className="cp-recent-row">
+                    <div className="cp-recent-info">
+                      <div className="cp-recent-name">{c.customerName}</div>
+                      <div className="cp-recent-phone">{c.customerPhone} {c.ageGroup ? `• ${c.ageGroup}` : ''}</div>
+                    </div>
+                    <button
+                      onClick={(e) => handleDeleteCustomer(e, c.customerPhone)}
+                      title={t('posRemoveRecentTitle')}
+                      className="cp-recent-del"
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // ===================== MODE SELECTOR =====================
   if (!orderType) {
     return (
       <div className="cp-select">
@@ -444,23 +582,13 @@ export default function CounterPOS() {
           <p className="cp-select-sub">{t('posSelectChannelSub')}</p>
 
           <div className="cp-mode-row">
-            <div
-              onClick={() => setOrderType('Dine-In')}
-              onMouseEnter={() => setHoveredCard('Dine-In')}
-              onMouseLeave={() => setHoveredCard(null)}
-              className="cp-mode"
-            >
+            <div onClick={() => setOrderType('Dine-In')} className="cp-mode">
               <span className="cp-mode-icon">🪑</span>
               <div className="cp-mode-name">{t('posDineInMode')}</div>
               <div className="cp-mode-sub">{t('posTableServiceCounter')}</div>
             </div>
 
-            <div
-              onClick={() => setOrderType('Takeaway')}
-              onMouseEnter={() => setHoveredCard('Takeaway')}
-              onMouseLeave={() => setHoveredCard(null)}
-              className="cp-mode is-takeaway"
-            >
+            <div onClick={() => setOrderType('Takeaway')} className="cp-mode is-takeaway">
               <span className="cp-mode-icon">🛍️</span>
               <div className="cp-mode-name">{t('posTakeawayMode')}</div>
               <div className="cp-mode-sub">{t('posCounterParcelPickup')}</div>
@@ -471,322 +599,21 @@ export default function CounterPOS() {
     );
   }
 
-  return (
-    <div className="cp">
-      <style>{css}</style>
+  // ===================== RECEIPT (full page) =====================
+  if (lastCompletedOrder) {
+    return (
+      <div className="cp cp-page">
+        <style>{css}</style>
 
-      {/* Main Counter POS Workspace */}
-      <div className="cp-menu">
-        <div className="cp-head">
-          <div>
-            <h2 className="cp-title">{t('navCounterPos')} ({translateDbValue(orderType)})</h2>
-            <span className="cp-subtitle"><i className="cp-live" />{t('posLiveMenuTaxSynced')}</span>
-          </div>
-          <div className="cp-head-tools">
-            <input
-              className="cp-search"
-              placeholder={`🔍 ${t('posSearchDishesPlaceholder')}`}
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-            />
-            <button
-              onClick={() => setOrderType(null)}
-              onMouseEnter={() => setHoveredBtn('changeMode')}
-              onMouseLeave={() => setHoveredBtn(null)}
-              className="cp-switch-btn"
-            >
-              {t('posChangeModeBtn')}
-            </button>
+        <div className="cp-page-head">
+          <div className="cp-page-head-left">
+            <button onClick={handleExitReceipt} className="cp-back-btn">← Back</button>
+            <h2 className="cp-title">🧾 {t('receiptOrderId')}: {lastCompletedOrder.id}</h2>
           </div>
         </div>
 
-        {/* Categorized Rectangular Card Grid */}
-        <div className="cp-menu-scroll">
-          {filteredMenu.length === 0 ? (
-            <div className="cp-empty">
-              <span className="cp-empty-icon">🍽️</span>
-              {t('posNoLiveMenuItems')}
-            </div>
-          ) : (
-            uniqueCategories.map(cat => {
-              const catItems = filteredMenu.filter(item => (item.category || t('posDishesCategory')) === cat);
-              if (catItems.length === 0) return null;
-
-              return (
-                <div key={cat} className="cp-cat-block">
-                  <div className="cp-cat-title">{cat}</div>
-                  <div className="cp-grid">
-                    {catItems.map(item => {
-                      const itemId = item.id || item.menuId;
-                      const itemName = item.name || item.itemName;
-                      const itemPrice = item.unitPrice || item.price;
-                      const itemCat = item.category || t('posDishesCategory');
-                      const cartItem = cart.find(i => i.id === itemId);
-                      const isInCart = Boolean(cartItem);
-
-                      return (
-                        <div
-                          key={itemId}
-                          onClick={() => handleAddToCart(item)}
-                          onMouseEnter={() => setHoveredCard(itemId)}
-                          onMouseLeave={() => setHoveredCard(null)}
-                          className={`cp-card ${isInCart ? 'is-in-cart' : ''}`}
-                        >
-                          <div className="cp-card-top">
-                            <div className="cp-card-name-wrap">
-                              <div className={`cp-check ${isInCart ? 'is-on' : ''}`}>
-                                {isInCart && <span className="cp-check-mark">✓</span>}
-                              </div>
-                              <span className="cp-card-name">{itemName}</span>
-                            </div>
-                          </div>
-
-                          <div className="cp-card-meta">
-                            <span>{itemCat}</span>
-                            <span className="cp-tax-chip">🏷️ {item.taxGroup}</span>
-                          </div>
-
-                          <div className="cp-card-bottom">
-                            <span className="cp-card-price">₹{itemPrice}</span>
-                            <span className="cp-add-chip">
-                              {isInCart ? `${t('posAddedLabel')} (${cartItem.qty})` : `+ ${t('posAddBtn')}`}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* Right Billing & Cart Sidebar */}
-      <div className="cp-cart">
-        <div className="cp-cart-head">
-          <h3 className="cp-cart-title">{t('posCurrentBill')}</h3>
-          <button
-            onClick={() => setShowCustomerModal(true)}
-            onMouseEnter={() => setHoveredBtn('addCustomer')}
-            onMouseLeave={() => setHoveredBtn(null)}
-            className={`cp-customer-btn ${customerPhone ? 'has-customer' : ''}`}
-          >
-            {customerPhone ? `👤 ${customerName}` : `+ ${t('posAddCustomerBtn')}`}
-          </button>
-        </div>
-
-        <div className="cp-cart-list">
-          {cart.length === 0 ? (
-            <div className="cp-cart-empty"><span className="cp-empty-icon">🛒</span>{t('posCartEmptyHint')}</div>
-          ) : (
-            cart.map(item => (
-              <div key={item.id} className="cp-cart-row">
-                <div className="cp-cart-info">
-                  <div className="cp-cart-name">{item.name}</div>
-                  <div className="cp-cart-meta">₹{item.price} {t('posEach')} · <span className="cp-cart-tax">{item.taxRate}% {t('posTaxLabel')}</span></div>
-                </div>
-                <div className="cp-qty-wrap">
-                  <button onClick={() => handleUpdateQty(item.id, -1)} className="cp-qty-btn">-</button>
-                  <span className="cp-qty-num">{item.qty}</span>
-                  <button onClick={() => handleUpdateQty(item.id, 1)} className="cp-qty-btn">+</button>
-                </div>
-                <div className="cp-cart-line">₹{item.price * item.qty}</div>
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* 📝 Special Note / Customer Instructions Input Box */}
-        <div className="cp-note-block">
-          <label className="cp-note-label">{t('posSpecialNoteUpper')}</label>
-          <input
-            className="cp-note-input"
-            placeholder={t('posSpecialNotePlaceholder')}
-            value={specialNote}
-            onChange={e => setSpecialNote(e.target.value)}
-          />
-        </div>
-
-        <div className="cp-cart-footer">
-          <div className="cp-sum-row">
-            <span>{t('subtotal')}</span>
-            <span>₹{subtotal.toFixed(2)}</span>
-          </div>
-          <div className="cp-sum-row cp-sum-tax">
-            <span>{t('totalTax')} ({t('posMappedWord')})</span>
-            <span>₹{tax.toFixed(2)}</span>
-          </div>
-          <div className="cp-sum-total">
-            <span>{t('posTotalAmount')}</span>
-            <span className="cp-green">₹{totalAmount.toFixed(2)}</span>
-          </div>
-
-          <div className="cp-pay-row">
-            {['UPI', 'CASH', 'CARD'].map(m => (
-              <button
-                key={m}
-                onClick={() => setPaymentMethod(m)}
-                className={`cp-pay-btn ${paymentMethod === m ? 'is-active' : ''}`}
-              >
-                {translateDbValue(m)}
-              </button>
-            ))}
-          </div>
-
-          <button
-            onClick={handleCheckout}
-            disabled={isSubmitting}
-            onMouseEnter={() => setHoveredBtn('checkout')}
-            onMouseLeave={() => setHoveredBtn(null)}
-            className="cp-checkout-btn"
-          >
-            {isSubmitting ? t('posProcessingDots') : t('posCompleteOrderPrintBtn')}
-          </button>
-        </div>
-      </div>
-
-      {/* Customer Form Modal */}
-      {showCustomerModal && (
-        <div className="cp-overlay">
-          <div className="cp-modal">
-            <div className="cp-modal-head">
-              <h3 className="cp-modal-title">{t('posAddCustomerProfileTitle')}</h3>
-              <button onClick={() => setShowCustomerModal(false)} className="cp-close-x">✕</button>
-            </div>
-
-            <form onSubmit={handleSaveCustomerProfile} className="cp-form">
-              <label className="cp-label">{t('posCustomerNameRequired')}</label>
-              <input
-                className="cp-input"
-                placeholder={t('posFullNamePlaceholder')}
-                value={customerName}
-                onChange={e => setCustomerName(e.target.value)}
-                required
-              />
-
-              <div className="cp-two-col">
-                <div className="cp-col">
-                  <label className="cp-label">{t('posGenderLabel')}</label>
-                  <select
-                    className="cp-input"
-                    value={gender}
-                    onChange={e => setGender(e.target.value)}
-                  >
-                    <option value="Male">{t('posGenderMale')}</option>
-                    <option value="Female">{t('posGenderFemale')}</option>
-                    <option value="Other">{t('posGenderOther')}</option>
-                  </select>
-                </div>
-
-                <div className="cp-col">
-                  <label className="cp-label">{t('posAgeGroupLabel')}</label>
-                  <select
-                    className="cp-input"
-                    value={ageGroup}
-                    onChange={e => setAgeGroup(e.target.value)}
-                  >
-                    {AGE_GROUPS.map(ag => <option key={ag} value={ag}>{ag} {t('posYrsShort')}</option>)}
-                  </select>
-                </div>
-              </div>
-
-              <div className="cp-two-col">
-                <div className="cp-col">
-                  <label className="cp-label">{t('posPreferredFoodLabel')}</label>
-                  <select
-                    className="cp-input"
-                    value={preferredFood}
-                    onChange={e => setPreferredFood(e.target.value)}
-                  >
-                    <option value="Veg">{t('posFoodVeg')}</option>
-                    <option value="Non-Veg">{t('posFoodNonVeg')}</option>
-                    <option value="Vegan">{t('posFoodVegan')}</option>
-                    <option value="Eggetarian">{t('posFoodEggetarian')}</option>
-                  </select>
-                </div>
-
-                <div className="cp-col">
-                  <label className="cp-label">{t('posPhoneNumberRequired')}</label>
-                  <input
-                    className="cp-input"
-                    placeholder={t('posTenDigitMobile')}
-                    value={customerPhone}
-                    onChange={e => handlePhoneLookup(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
-
-              <label className="cp-label">{t('posEmailAddressLabel')}</label>
-              <input
-                className="cp-input"
-                placeholder="customer@email.com"
-                value={customerEmail}
-                onChange={e => setCustomerEmail(e.target.value)}
-              />
-
-              <label className="cp-label">{t('receiptDeliveryAddress')}</label>
-              <textarea
-                className="cp-input cp-textarea"
-                placeholder={t('posAddressPlaceholder')}
-                value={address}
-                onChange={e => setAddress(e.target.value)}
-              />
-
-              <button type="submit" className="cp-save-btn">{t('posSaveApplyProfileBtn')}</button>
-            </form>
-
-            {savedCustomers.length > 0 && (
-              <div className="cp-recent">
-                <div className="cp-recent-head">
-                  <span className="cp-recent-title">{t('posRecentCustomers')}</span>
-                  <input
-                    className="cp-recent-search"
-                    placeholder={t('posFilterListPlaceholder')}
-                    value={recentSearchQuery}
-                    onChange={e => setRecentSearchQuery(e.target.value)}
-                  />
-                </div>
-
-                <div className="cp-recent-list">
-                  {filteredRecentCustomers.length === 0 ? (
-                    <div className="cp-recent-empty">{t('posNoMatchingGuests')}</div>
-                  ) : (
-                    filteredRecentCustomers.map((c, idx) => (
-                      <div
-                        key={idx}
-                        onClick={() => handleSelectExistingCustomer(c)}
-                        onMouseEnter={() => setHoveredRow(idx)}
-                        onMouseLeave={() => setHoveredRow(null)}
-                        className="cp-recent-row"
-                      >
-                        <div className="cp-recent-info">
-                          <div className="cp-recent-name">{c.customerName}</div>
-                          <div className="cp-recent-phone">{c.customerPhone} {c.ageGroup ? `• ${c.ageGroup}` : ''}</div>
-                        </div>
-                        <button
-                          onClick={(e) => handleDeleteCustomer(e, c.customerPhone)}
-                          title={t('posRemoveRecentTitle')}
-                          className="cp-recent-del"
-                        >
-                          🗑️
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Bill & Receipt Modal with Split Payment Option */}
-      {lastCompletedOrder && (
-        <div className="cp-overlay">
-          <div className="cp-modal cp-receipt">
+        <div className="cp-page-body">
+          <div className="cp-panel cp-receipt-panel">
             <div className="cp-receipt-head">
               <h3 className="cp-receipt-name">{receiptConfig.restaurantName}</h3>
               <div className="cp-receipt-header-text">{receiptConfig.headerText}</div>
@@ -799,6 +626,7 @@ export default function CounterPOS() {
             <div className="cp-receipt-info">
               <div><strong>{t('receiptCustomer')}:</strong> {lastCompletedOrder.customerName} ({lastCompletedOrder.customerPhone})</div>
               <div><strong>{t('posFulfillmentLabel')}:</strong> {translateDbValue(lastCompletedOrder.orderType)} ({lastCompletedOrder.deliveryAddress})</div>
+              <div><strong>{t('receiptPayment')}:</strong> {lastCompletedOrder.paymentMethod}</div>
               {lastCompletedOrder.customerRequest && (
                 <div><strong>{t('receiptNote')}:</strong> <span className="cp-receipt-note">{lastCompletedOrder.customerRequest}</span></div>
               )}
@@ -826,57 +654,274 @@ export default function CounterPOS() {
               <span className="cp-green">₹{Number(lastCompletedOrder.totalAmount).toFixed(2)}</span>
             </div>
 
-            {/* 💳 SPLIT PAYMENT SECTION INSIDE RECEIPT MODAL */}
-            <div className="cp-split-box">
-              <div className="cp-split-head">
-                <div>
-                  <div className="cp-split-title">⚡ {t('posSplitPaymentTitle')}</div>
-                  <div className="cp-split-sub">{t('posSplitPaymentSub')}</div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={splitPayment}
-                  onChange={(e) => setSplitPayment(e.target.checked)}
-                  className="cp-split-check"
-                />
-              </div>
-
-              {splitPayment && (
-                <div className="cp-split-body">
-                  <div className="cp-split-row">
-                    <span className="cp-split-label">{t('posPay1Label')}:</span>
-                    <select value={pay1Method} onChange={e => setPay1Method(e.target.value)} className="cp-split-select">
-                      <option value="Cash">{t('posPayCash')} 💵</option>
-                      <option value="UPI">{t('posPayUpi')} 📱</option>
-                      <option value="Card">{t('posPayCard')} 💳</option>
-                    </select>
-                    <input
-                      type="number"
-                      placeholder={t('posAmountPlaceholder')}
-                      value={pay1Amount}
-                      onChange={e => setPay1Amount(e.target.value)}
-                      className="cp-split-input"
-                    />
-                  </div>
-                  <div className="cp-split-pay2">
-                    {t('posPay2Label')} ({translateDbValue(pay2Method)}): ₹{(lastCompletedOrder.totalAmount - (Number(pay1Amount) || 0)).toFixed(2)}
-                  </div>
-                </div>
-              )}
-            </div>
-
             <div className="cp-btn-row">
               <button onClick={handlePrintReceipt} className="cp-print-btn">
                 🖨️ {t('posPrintDownloadBillBtn')}
               </button>
-              <button onClick={() => { setLastCompletedOrder(null); setCart([]); setCustomerPhone(''); setCustomerName(''); setSpecialNote(''); setOrderType(null); setSplitPayment(false); }} className="cp-new-btn">
-                {t('posNewOrderBtn')}
-              </button>
             </div>
           </div>
         </div>
-      )}
+      </div>
+    );
+  }
 
+  // ===================== BILLING (full page) =====================
+  if (showBilling) {
+    const pay2Remaining = (totalAmount - (Number(pay1Amount) || 0)).toFixed(2);
+
+    return (
+      <div className="cp cp-page">
+        <style>{css}</style>
+
+        <div className="cp-page-head">
+          <div className="cp-page-head-left">
+            <button onClick={() => setShowBilling(false)} className="cp-back-btn">← Back to Order</button>
+            <h2 className="cp-title">Billing ({translateDbValue(orderType)})</h2>
+          </div>
+          <button onClick={() => setShowCustomerModal(true)} className="cp-customer-btn has-customer">
+            👤 {customerName}
+          </button>
+        </div>
+
+        <div className="cp-page-body">
+          <div className="cp-bill-grid">
+            <div className="cp-panel">
+              <h3 className="cp-panel-title">{t('posCurrentBill')}</h3>
+
+              <div className="cp-bill-list">
+                {cart.map(item => (
+                  <div key={item.id} className="cp-bill-row">
+                    <div className="cp-bill-main">
+                      <div className="cp-cart-name">{item.name} <span className="cp-bill-qty">x {item.qty}</span></div>
+                      <div className="cp-cart-meta">₹{item.price} {t('posEach')} · <span className="cp-cart-tax">{item.taxRate}% {t('posTaxLabel')}</span></div>
+                    </div>
+                    <div className="cp-cart-line">₹{item.price * item.qty}</div>
+                  </div>
+                ))}
+              </div>
+
+              {specialNote && (
+                <div className="cp-bill-note">
+                  <span className="cp-note-label">{t('posSpecialNoteUpper')}</span>
+                  <div>{specialNote}</div>
+                </div>
+              )}
+
+              <div className="cp-sum-row">
+                <span>{t('subtotal')}</span>
+                <span>₹{subtotal.toFixed(2)}</span>
+              </div>
+              <div className="cp-sum-row cp-sum-tax">
+                <span>{t('totalTax')} ({t('posMappedWord')})</span>
+                <span>₹{tax.toFixed(2)}</span>
+              </div>
+              <div className="cp-sum-total">
+                <span>{t('posTotalAmount')}</span>
+                <span className="cp-green">₹{totalAmount.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div className="cp-panel">
+              <h3 className="cp-panel-title">Payment</h3>
+
+              <div className="cp-pay-row">
+                {['UPI', 'CASH', 'CARD'].map(m => (
+                  <button
+                    key={m}
+                    onClick={() => setPaymentMethod(m)}
+                    disabled={splitPayment}
+                    className={`cp-pay-btn ${!splitPayment && paymentMethod === m ? 'is-active' : ''}`}
+                  >
+                    {translateDbValue(m)}
+                  </button>
+                ))}
+              </div>
+
+              <div className="cp-split-box">
+                <div className="cp-split-head">
+                  <div>
+                    <div className="cp-split-title">⚡ {t('posSplitPaymentTitle')}</div>
+                    <div className="cp-split-sub">{t('posSplitPaymentSub')}</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={splitPayment}
+                    onChange={(e) => setSplitPayment(e.target.checked)}
+                    className="cp-split-check"
+                  />
+                </div>
+
+                {splitPayment && (
+                  <div className="cp-split-body">
+                    <div className="cp-split-row">
+                      <span className="cp-split-label">{t('posPay1Label')}:</span>
+                      <select value={pay1Method} onChange={e => setPay1Method(e.target.value)} className="cp-split-select">
+                        <option value="Cash">{t('posPayCash')} 💵</option>
+                        <option value="UPI">{t('posPayUpi')} 📱</option>
+                        <option value="Card">{t('posPayCard')} 💳</option>
+                      </select>
+                      <input
+                        type="number"
+                        placeholder={t('posAmountPlaceholder')}
+                        value={pay1Amount}
+                        onChange={e => setPay1Amount(e.target.value)}
+                        className="cp-split-input"
+                      />
+                    </div>
+                    <div className="cp-split-row">
+                      <span className="cp-split-label">{t('posPay2Label')}:</span>
+                      <select value={pay2Method} onChange={e => setPay2Method(e.target.value)} className="cp-split-select">
+                        <option value="Cash">{t('posPayCash')} 💵</option>
+                        <option value="UPI">{t('posPayUpi')} 📱</option>
+                        <option value="Card">{t('posPayCard')} 💳</option>
+                      </select>
+                      <span className="cp-split-remain">₹{pay2Remaining}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="cp-btn-row cp-btn-row-wrap">
+                <button onClick={handleCheckout} disabled={isSubmitting} className="cp-checkout-btn">
+                  {isSubmitting ? t('posProcessingDots') : t('posCompleteOrderPrintBtn')}
+                </button>
+                <button onClick={() => setShowBilling(false)} className="cp-new-btn">{t('cancelBtn')}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {customerModal}
+      </div>
+    );
+  }
+
+  // ===================== POS =====================
+  return (
+    <div className="cp">
+      <style>{css}</style>
+
+      {/* Main Counter POS Workspace */}
+      <div className="cp-menu">
+        <div className="cp-head">
+          <div className="cp-head-left">
+            <button onClick={() => setOrderType(null)} className="cp-back-btn">← Back</button>
+            <div>
+              <h2 className="cp-title">{t('navCounterPos')} ({translateDbValue(orderType)})</h2>
+              <span className="cp-subtitle"><i className="cp-live" />{t('posLiveMenuTaxSynced')}</span>
+            </div>
+          </div>
+          <div className="cp-head-tools">
+            <input
+              className="cp-search"
+              placeholder={`🔍 ${t('posSearchDishesPlaceholder')}`}
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {/* Compact card grid (same cards as Tables, no category tags) */}
+        <div className="cp-menu-scroll">
+          {filteredMenu.length === 0 ? (
+            <div className="cp-empty">
+              <span className="cp-empty-icon">🍽️</span>
+              {t('posNoLiveMenuItems')}
+            </div>
+          ) : (
+            <div className="cp-grid">
+              {filteredMenu.map(item => {
+                const itemId = item.id || item.menuId;
+                const itemName = item.name || item.itemName;
+                const itemPrice = item.unitPrice || item.price;
+                const cartItem = cart.find(i => i.id === itemId);
+
+                return (
+                  <div
+                    key={itemId}
+                    onClick={() => handleAddToCart(item)}
+                    className={`cp-card ${cartItem ? 'is-in-cart' : ''}`}
+                  >
+                    <div className="cp-card-name">
+                      {itemName}
+                      {cartItem && <span className="cp-card-qty"> · {cartItem.qty}x</span>}
+                    </div>
+                    <div className="cp-card-bottom">
+                      <span className="cp-card-price">₹{itemPrice}</span>
+                      <span className="cp-tax-chip">🏷️ {item.taxGroup}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Right Cart Sidebar */}
+      <div className="cp-cart">
+        <div className="cp-cart-head">
+          <h3 className="cp-cart-title">{t('posCurrentBill')}</h3>
+          <button
+            onClick={() => setShowCustomerModal(true)}
+            className={`cp-customer-btn ${customerPhone ? 'has-customer' : ''}`}
+          >
+            {customerPhone ? `👤 ${customerName}` : `+ ${t('posAddCustomerBtn')}`}
+          </button>
+        </div>
+
+        <div className="cp-cart-list">
+          {cart.length === 0 ? (
+            <div className="cp-cart-empty"><span className="cp-empty-icon">🛒</span>{t('posCartEmptyHint')}</div>
+          ) : (
+            cart.map(item => (
+              <div key={item.id} className="cp-cart-row">
+                <div className="cp-cart-info">
+                  <div className="cp-cart-name">{item.name}</div>
+                  <div className="cp-cart-meta">₹{item.price} {t('posEach')} · <span className="cp-cart-tax">{item.taxRate}% {t('posTaxLabel')}</span></div>
+                </div>
+                <div className="cp-qty-wrap">
+                  <button onClick={() => handleUpdateQty(item.id, -1)} className="cp-qty-btn">-</button>
+                  <span className="cp-qty-num">{item.qty}</span>
+                  <button onClick={() => handleUpdateQty(item.id, 1)} className="cp-qty-btn">+</button>
+                </div>
+                <div className="cp-cart-line">₹{item.price * item.qty}</div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="cp-cart-footer">
+          <div className="cp-note-block">
+            <label className="cp-note-label">{t('posSpecialNoteUpper')}</label>
+            <input
+              className="cp-note-input"
+              placeholder={t('posSpecialNotePlaceholder')}
+              value={specialNote}
+              onChange={e => setSpecialNote(e.target.value)}
+            />
+          </div>
+
+          <div className="cp-sum-row">
+            <span>{t('subtotal')}</span>
+            <span>₹{subtotal.toFixed(2)}</span>
+          </div>
+          <div className="cp-sum-row cp-sum-tax">
+            <span>{t('totalTax')} ({t('posMappedWord')})</span>
+            <span>₹{tax.toFixed(2)}</span>
+          </div>
+          <div className="cp-sum-total">
+            <span>{t('posTotalAmount')}</span>
+            <span className="cp-green">₹{totalAmount.toFixed(2)}</span>
+          </div>
+
+          <button onClick={handleProceedToBilling} disabled={cart.length === 0} className="cp-checkout-btn">
+            Proceed to Billing →
+          </button>
+        </div>
+      </div>
+
+      {customerModal}
     </div>
   );
 }
@@ -905,10 +950,10 @@ const css = `
 .cp::before, .cp-select::before, .cp::after, .cp-select::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; z-index: 0; opacity: .5; }
 .cp::before, .cp-select::before { width: 440px; height: 440px; top: -140px; right: -90px; background: radial-gradient(circle, var(--teal-l), transparent 70%); animation: cp-drift 14s ease-in-out infinite, cp-hue 10s linear infinite; }
 .cp::after, .cp-select::after { width: 400px; height: 400px; bottom: -150px; left: -110px; background: radial-gradient(circle, var(--gold-l), transparent 70%); animation: cp-drift 18s ease-in-out infinite reverse, cp-hue 14s linear infinite reverse; }
-.cp-menu, .cp-cart, .cp-select-card { position: relative; z-index: 1; }
+.cp-menu, .cp-cart, .cp-select-card, .cp-page-head, .cp-page-body { position: relative; z-index: 1; }
 
 /* Shared moving-gradient text for titles */
-.cp-title, .cp-select-title, .cp-cart-title, .cp-modal-title {
+.cp-title, .cp-select-title, .cp-cart-title, .cp-modal-title, .cp-panel-title {
   background: linear-gradient(90deg, var(--teal-d), var(--gold), var(--teal-l), var(--teal-d));
   background-size: 300% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -929,7 +974,7 @@ const css = `
   width: 84px; height: 84px; margin: 0 auto 16px; display: grid; place-items: center; font-size: 42px; border-radius: 26px;
   background: linear-gradient(135deg, #ccfbf1, #fef3c7); border: 2px solid var(--teal-bd);
   box-shadow: 0 0 28px rgba(20, 184, 166, .45);
-  animation: cp-float 3s ease-in-out infinite, cp-hue 8s linear infinite;
+  animation: cp-float 3s ease-in-out infinite, cp-hue-sharp 8s linear infinite;
 }
 .cp-select-title { margin: 0 0 8px; font-size: clamp(26px, 4vw, 32px); font-weight: 800; letter-spacing: -.03em; }
 .cp-select-sub { font-size: 16px; color: var(--ink-faint); font-weight: 600; margin: 0 0 30px; }
@@ -949,159 +994,129 @@ const css = `
 .cp-mode-name { font-size: 20px; font-weight: 800; letter-spacing: .02em; }
 .cp-mode-sub { font-size: 14px; color: var(--ink-faint); font-weight: 600; margin-top: 6px; }
 
+/* ======================== SHARED BUTTONS ======================== */
+.cp-back-btn {
+  font-family: inherit; background: #fff; color: var(--teal-d); border: 2px solid var(--teal-l);
+  padding: 10px 16px; border-radius: 12px; font-size: 14px; font-weight: 800; cursor: pointer; flex-shrink: 0;
+  transition: transform .2s, background .2s, color .2s, box-shadow .2s;
+}
+.cp-back-btn:hover { background: linear-gradient(135deg, var(--teal), var(--teal-l)); color: #fff; transform: translateX(-3px); box-shadow: 0 8px 18px rgba(13, 148, 136, .35); }
+.cp-back-btn:active { transform: scale(.97); }
+.cp-back-light { padding: 8px 14px; }
+
 /* ======================== POS LAYOUT (fits the screen) ======================== */
 .cp { display: flex; flex: 1; width: 100%; height: 100%; min-height: 0; }
-.cp-menu { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: clamp(14px, 2vw, 26px); overflow: hidden; }
-.cp-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 18px; animation: cp-rise .5s var(--ease) both; }
-.cp-title { margin: 0; font-size: clamp(22px, 2.6vw, 30px); font-weight: 800; letter-spacing: -.02em; }
-.cp-subtitle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-faint); font-weight: 700; }
+.cp-menu { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: clamp(12px, 1.6vw, 20px); overflow: hidden; }
+.cp-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; animation: cp-rise .5s var(--ease) both; }
+.cp-head-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.cp-title { margin: 0; font-size: clamp(20px, 2.3vw, 26px); font-weight: 800; letter-spacing: -.02em; }
+.cp-subtitle { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-faint); font-weight: 700; }
 .cp-live { width: 9px; height: 9px; border-radius: 50%; background: #10b981; animation: cp-blink 1.2s ease-in-out infinite, cp-ring 1.8s infinite; }
 .cp-head-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.cp-search { width: 300px; max-width: 100%; font-family: inherit; padding: 13px 18px; border-radius: 14px; border: 2px solid var(--bd); background: #fff; font-size: 15px; font-weight: 700; color: var(--ink); outline: none; box-shadow: 0 2px 8px rgba(15, 23, 42, .05); transition: border-color .2s, box-shadow .2s, width .25s; }
+.cp-search { width: 280px; max-width: 100%; font-family: inherit; padding: 11px 16px; border-radius: 14px; border: 2px solid var(--bd); background: #fff; font-size: 14px; font-weight: 700; color: var(--ink); outline: none; box-shadow: 0 2px 8px rgba(15, 23, 42, .05); transition: border-color .2s, box-shadow .2s; }
 .cp-search::placeholder { color: #94a3b8; font-weight: 600; }
-.cp-search:focus { width: 340px; border-color: var(--teal-l); box-shadow: 0 0 0 4px rgba(20, 184, 166, .22), 0 0 22px rgba(20, 184, 166, .25); }
-.cp-switch-btn { font-family: inherit; background: #fff; color: var(--ink-soft); border: 2px solid var(--bd); padding: 13px 20px; border-radius: 14px; font-size: 15px; font-weight: 800; cursor: pointer; transition: transform .2s, background .2s, color .2s, border-color .2s, box-shadow .2s; }
-.cp-switch-btn:hover { background: linear-gradient(135deg, var(--teal), var(--teal-l)); color: #fff; border-color: var(--teal); transform: translateY(-2px); box-shadow: 0 10px 22px rgba(13, 148, 136, .35), 0 0 20px rgba(20, 184, 166, .35); }
-.cp-switch-btn:active { transform: scale(.97); }
+.cp-search:focus { border-color: var(--teal-l); box-shadow: 0 0 0 4px rgba(20, 184, 166, .22), 0 0 22px rgba(20, 184, 166, .25); }
 
-.cp-menu-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 24px 2px; scrollbar-width: thin; scrollbar-color: #5eead4 transparent; }
+.cp-menu-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 16px 2px; scrollbar-width: thin; scrollbar-color: #5eead4 transparent; }
 .cp-empty, .cp-cart-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--ink-faint); font-weight: 700; background: linear-gradient(180deg, var(--teal-fill), #fff); border: 2px dashed var(--teal-bd); border-radius: 22px; }
 .cp-empty { padding: 56px 24px; font-size: 16px; }
-.cp-cart-empty { padding: 30px 16px; font-size: 15px; border-radius: 16px; }
-.cp-empty-icon { font-size: 40px; animation: cp-float 3s ease-in-out infinite; }
+.cp-cart-empty { padding: 26px 16px; font-size: 14px; border-radius: 16px; }
+.cp-empty-icon { font-size: 36px; animation: cp-float 3s ease-in-out infinite; }
 
-.cp-cat-block { margin-bottom: 26px; }
-.cp-cat-title { display: inline-block; font-size: 14px; font-weight: 800; color: #fff; letter-spacing: .05em; text-transform: uppercase; padding: 7px 16px; border-radius: 12px; margin-bottom: 14px; background: linear-gradient(110deg, var(--teal-d), var(--teal-l), var(--gold), var(--teal-d)); background-size: 300% 100%; animation: cp-gradient 8s linear infinite; box-shadow: 0 6px 16px rgba(13, 148, 136, .3); }
-.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; }
-
-/* Menu cards: gradient border glow + shimmer on hover */
-.cp-card { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; text-align: left; border-radius: 20px; padding: 18px; cursor: pointer; border: 2px solid transparent;
-  background: linear-gradient(170deg, #fff, #f3f8f9) padding-box, linear-gradient(120deg, var(--bd), var(--bd)) border-box;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, .06);
-  transition: transform .25s ease, box-shadow .25s ease;
-  animation: cp-rise .45s var(--ease) both; }
-.cp-card:nth-child(2) { animation-delay: .04s; } .cp-card:nth-child(3) { animation-delay: .08s; } .cp-card:nth-child(4) { animation-delay: .12s; } .cp-card:nth-child(n+5) { animation-delay: .16s; }
-.cp-card::after { content: ""; position: absolute; top: 0; bottom: 0; left: -70%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .7), transparent); transform: skewX(-20deg); transition: left .7s ease; pointer-events: none; }
-.cp-card:hover { transform: translateY(-6px); background: linear-gradient(170deg, #f6fffd, #e3faf5) padding-box, linear-gradient(120deg, var(--teal-l), var(--gold-l), var(--teal), var(--gold-l)) border-box; background-size: 100% 100%, 300% 300%; animation: cp-border 4s linear infinite; box-shadow: 0 22px 36px -14px rgba(13, 148, 136, .45), 0 0 26px rgba(20, 184, 166, .3); }
+/* Compact menu cards (same structure as Tables) */
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 12px; }
+.cp-card { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; text-align: left; border-radius: 16px; padding: 12px 14px; cursor: pointer; border: 2px solid var(--bd-soft);
+  background: linear-gradient(170deg, #fff, #f3f8f9);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, .05);
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease, background .2s ease; }
+.cp-card::after { content: ""; position: absolute; top: 0; bottom: 0; left: -70%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .7), transparent); transform: skewX(-20deg); transition: left .6s ease; pointer-events: none; }
+.cp-card:hover { transform: translateY(-4px); border-color: var(--teal-l); background: linear-gradient(170deg, #f6fffd, #e3faf5); box-shadow: 0 16px 28px -12px rgba(13, 148, 136, .4), 0 0 20px rgba(20, 184, 166, .25); }
 .cp-card:hover::after { left: 130%; }
-.cp-card:active { transform: translateY(-1px) scale(.98); }
-.cp-card.is-in-cart { background: linear-gradient(120deg, #ecfdf5, #fef3c7, #ccfbf1, #ecfdf5) padding-box, linear-gradient(120deg, var(--teal-l), var(--gold-l), var(--teal)) border-box; background-size: 300% 300%, 300% 300%; animation: cp-gradient 8s ease infinite; box-shadow: 0 12px 26px -12px rgba(13, 148, 136, .5), 0 0 20px rgba(251, 191, 36, .25); }
-.cp-card-top { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; }
-.cp-card-name-wrap { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.cp-card-name { font-size: 17px; font-weight: 800; }
-.cp-check { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; border: 2.5px solid #9fb0c5; background: #fff; display: flex; align-items: center; justify-content: center; transition: background .2s, border-color .2s, transform .25s; }
-.cp-check.is-on { border-color: var(--teal); background: linear-gradient(135deg, var(--teal), var(--teal-l)); transform: scale(1.12); box-shadow: 0 0 12px rgba(20, 184, 166, .7); animation: cp-pop-check .3s ease both; }
-.cp-check-mark { color: #fff; font-size: 12px; font-weight: 800; line-height: 1; }
-.cp-card-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; font-weight: 700; color: var(--ink-faint); margin: 0 0 14px 34px; }
-.cp-tax-chip { background: #fff; border: 1.5px solid var(--bd-soft); padding: 3px 9px; border-radius: 8px; font-weight: 800; color: var(--ink-soft); font-size: 12px; }
-.cp-card-bottom { display: flex; justify-content: space-between; align-items: center; margin-left: 34px; }
-.cp-card-price { font-size: 20px; font-weight: 800; color: var(--gold-d); text-shadow: 0 0 14px rgba(251, 191, 36, .45); }
-.cp-add-chip { background: var(--teal-fill); color: var(--teal-d); border: 2px solid var(--teal-bd); padding: 6px 16px; border-radius: 999px; font-size: 13px; font-weight: 800; transition: background .2s, color .2s, border-color .2s, transform .2s, box-shadow .2s; }
-.cp-card:hover .cp-add-chip, .cp-card.is-in-cart .cp-add-chip { background: linear-gradient(135deg, var(--teal), var(--teal-l)); color: #fff; border-color: var(--teal); transform: scale(1.06); box-shadow: 0 0 16px rgba(20, 184, 166, .55); }
+.cp-card:active { transform: scale(.98); }
+.cp-card.is-in-cart { border-color: var(--teal); background: linear-gradient(135deg, #ecfdf5, #fef3c7); box-shadow: 0 8px 18px -10px rgba(13, 148, 136, .5); }
+.cp-card-name { font-size: 15px; font-weight: 800; color: #1e293b; line-height: 1.25; }
+.cp-card-qty { color: var(--teal-d); font-size: 13px; }
+.cp-card-bottom { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cp-card-price { font-size: 17px; font-weight: 800; color: var(--gold-d); }
+.cp-tax-chip { background: #fff; border: 1.5px solid var(--bd-soft); padding: 2px 8px; border-radius: 8px; font-weight: 800; color: var(--ink-soft); font-size: 11px; }
 
-/* ======================== CART (pinned footer, scrolling list) ======================== */
-.cp-cart { width: 410px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; padding: clamp(14px, 2vw, 24px); border-left: 2px solid var(--teal-bd); background: linear-gradient(180deg, rgba(255, 255, 255, .94), rgba(240, 253, 250, .94)); box-shadow: -14px 0 34px -20px rgba(13, 148, 136, .4); animation: cp-slide-left .5s var(--ease) both; }
-.cp-cart-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
-.cp-cart-title { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
-.cp-customer-btn { font-family: inherit; background: var(--teal-fill); color: var(--teal-d); border: 2px solid var(--teal-l); padding: 9px 16px; border-radius: 12px; font-weight: 800; font-size: 14px; cursor: pointer; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: transform .2s, background .2s, color .2s, box-shadow .2s; }
-.cp-customer-btn.has-customer { background: linear-gradient(135deg, var(--teal), var(--teal-l)); color: #fff; border-color: var(--teal); box-shadow: 0 0 16px rgba(20, 184, 166, .45); }
-.cp-customer-btn:hover { background: linear-gradient(135deg, var(--teal), var(--teal-l)); color: #fff; transform: translateY(-2px); box-shadow: 0 10px 22px rgba(13, 148, 136, .38), 0 0 18px rgba(20, 184, 166, .4); }
+/* ======================== CART (scrolling list, pinned compact footer) ======================== */
+.cp-cart { width: 380px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; padding: 14px 16px; border-left: 2px solid var(--teal-bd); background: linear-gradient(180deg, rgba(255, 255, 255, .94), rgba(240, 253, 250, .94)); box-shadow: -14px 0 34px -20px rgba(13, 148, 136, .4); animation: cp-slide-left .5s var(--ease) both; }
+.cp-cart-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.cp-cart-title { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.cp-customer-btn { font-family: inherit; background: var(--teal-fill); color: var(--teal-d); border: 2px solid var(--teal-l); padding: 8px 14px; border-radius: 12px; font-weight: 800; font-size: 13px; cursor: pointer; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: transform .2s, background .2s, color .2s, box-shadow .2s; }
+.cp-customer-btn.has-customer { background: linear-gradient(135deg, var(--teal), var(--teal-l)); color: #fff; border-color: var(--teal); box-shadow: 0 0 14px rgba(20, 184, 166, .4); }
+.cp-customer-btn:hover { background: linear-gradient(135deg, var(--teal), var(--teal-l)); color: #fff; transform: translateY(-2px); box-shadow: 0 10px 20px rgba(13, 148, 136, .35); }
 .cp-customer-btn:active { transform: scale(.97); }
 
-.cp-cart-list { flex: 1; min-height: 120px; overflow-y: auto; border-top: 2px solid var(--bd-soft); border-bottom: 2px solid var(--bd-soft); padding: 12px 4px 12px 0; display: flex; flex-direction: column; gap: 10px; text-align: left; scrollbar-width: thin; scrollbar-color: #5eead4 transparent; }
-.cp-cart-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #f1f7f8; border: 2px solid var(--bd-soft); padding: 11px 14px; border-radius: 16px; transition: border-color .2s, background .2s, transform .2s, box-shadow .2s; animation: cp-pop .3s var(--ease) both; }
-.cp-cart-row:hover { border-color: var(--teal-l); background: var(--teal-fill); transform: translateX(-3px); box-shadow: 0 8px 18px rgba(20, 184, 166, .2), 0 0 16px rgba(20, 184, 166, .18); }
+.cp-cart-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; border-top: 2px solid var(--bd-soft); padding: 10px 4px 8px 0; display: flex; flex-direction: column; gap: 8px; text-align: left; scrollbar-width: thin; scrollbar-color: #5eead4 transparent; }
+.cp-cart-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #f1f7f8; border: 2px solid var(--bd-soft); padding: 8px 12px; border-radius: 14px; transition: border-color .2s, background .2s, transform .2s, box-shadow .2s; animation: cp-pop .3s var(--ease) both; }
+.cp-cart-row:hover { border-color: var(--teal-l); background: var(--teal-fill); box-shadow: 0 6px 14px rgba(20, 184, 166, .18); }
 .cp-cart-info { flex: 1; min-width: 0; }
-.cp-cart-name { font-size: 15px; font-weight: 800; }
+.cp-cart-name { font-size: 14px; font-weight: 800; }
 .cp-cart-meta { font-size: 12px; color: var(--ink-faint); font-weight: 700; margin-top: 2px; }
 .cp-cart-tax { color: var(--teal-d); font-weight: 800; }
-.cp-qty-wrap { display: flex; align-items: center; gap: 8px; }
-.cp-qty-btn { width: 32px; height: 32px; font-family: inherit; font-size: 17px; font-weight: 800; background: #fff; color: var(--ink-soft); border: 2px solid var(--bd); border-radius: 10px; cursor: pointer; transition: background .18s, color .18s, border-color .18s, transform .15s, box-shadow .18s; }
-.cp-qty-btn:hover { background: var(--teal); color: #fff; border-color: var(--teal); transform: scale(1.12); box-shadow: 0 0 14px rgba(20, 184, 166, .55); }
+.cp-qty-wrap { display: flex; align-items: center; gap: 6px; }
+.cp-qty-btn { width: 28px; height: 28px; font-family: inherit; font-size: 16px; font-weight: 800; background: #fff; color: var(--ink-soft); border: 2px solid var(--bd); border-radius: 9px; cursor: pointer; transition: background .18s, color .18s, border-color .18s, transform .15s; }
+.cp-qty-btn:hover { background: var(--teal); color: #fff; border-color: var(--teal); transform: scale(1.1); }
 .cp-qty-btn:active { transform: scale(.92); }
-.cp-qty-num { font-size: 16px; font-weight: 800; min-width: 22px; text-align: center; }
-.cp-cart-line { font-size: 15px; font-weight: 800; width: 64px; text-align: right; color: var(--gold-d); }
+.cp-qty-num { font-size: 15px; font-weight: 800; min-width: 20px; text-align: center; }
+.cp-cart-line { font-size: 14px; font-weight: 800; min-width: 56px; text-align: right; color: var(--gold-d); }
 
-.cp-note-block { margin: 12px 0 10px; }
-.cp-note-label { font-size: 12px; font-weight: 800; color: var(--ink-faint); display: block; margin-bottom: 6px; letter-spacing: .03em; }
-.cp-note-input { width: 100%; font-family: inherit; padding: 11px 14px; border-radius: 12px; border: 2px solid var(--bd); font-size: 14px; font-weight: 700; color: var(--ink); background: #fffdf5; outline: none; transition: border-color .2s, box-shadow .2s, background .2s; }
+.cp-cart-footer { flex-shrink: 0; border-top: 2px solid var(--bd-soft); padding-top: 8px; }
+.cp-note-block { margin: 0 0 8px; }
+.cp-note-label { font-size: 11px; font-weight: 800; color: var(--ink-faint); display: block; margin-bottom: 4px; letter-spacing: .03em; }
+.cp-note-input { width: 100%; font-family: inherit; padding: 8px 12px; border-radius: 10px; border: 2px solid var(--bd); font-size: 13px; font-weight: 700; color: var(--ink); background: #fffdf5; outline: none; transition: border-color .2s, box-shadow .2s, background .2s; }
 .cp-note-input::placeholder { color: #a8a29e; font-weight: 600; }
-.cp-note-input:focus { border-color: var(--gold-l); background: #fff; box-shadow: 0 0 0 4px rgba(251, 191, 36, .25), 0 0 20px rgba(251, 191, 36, .3); }
+.cp-note-input:focus { border-color: var(--gold-l); background: #fff; box-shadow: 0 0 0 3px rgba(251, 191, 36, .25); }
 
-.cp-cart-footer { padding-top: 4px; flex-shrink: 0; }
-.cp-sum-row { display: flex; justify-content: space-between; font-size: 15px; font-weight: 700; margin-bottom: 6px; color: var(--ink-faint); }
-.cp-sum-tax { margin-bottom: 10px; }
-.cp-sum-total { display: flex; justify-content: space-between; align-items: center; font-size: 22px; font-weight: 800; border-radius: 16px; padding: 12px 16px; margin-bottom: 14px; border: 2px solid transparent;
+.cp-sum-row { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 3px; color: var(--ink-faint); }
+.cp-sum-tax { margin-bottom: 6px; }
+.cp-sum-total { display: flex; justify-content: space-between; align-items: center; font-size: 18px; font-weight: 800; border-radius: 14px; padding: 8px 14px; margin-bottom: 8px; border: 2px solid transparent;
   background: linear-gradient(120deg, #f0fdfa, #fef3c7, #ccfbf1, #f0fdfa) padding-box, linear-gradient(120deg, var(--teal-l), var(--gold-l), var(--teal)) border-box;
-  background-size: 300% 300%, 300% 300%; animation: cp-gradient 7s ease infinite; box-shadow: 0 0 22px rgba(20, 184, 166, .22); }
-.cp-sum-total .cp-green { color: var(--gold-d); text-shadow: 0 0 16px rgba(251, 191, 36, .55); }
+  background-size: 300% 300%, 300% 300%; animation: cp-gradient 7s ease infinite; }
+.cp-sum-total .cp-green { color: var(--gold-d); }
 
 .cp-pay-row { display: flex; gap: 10px; margin-bottom: 14px; }
-.cp-pay-btn { flex: 1; font-family: inherit; padding: 11px 8px; border-radius: 12px; border: 2px solid var(--bd); background: #fff; color: var(--ink-soft); font-weight: 800; font-size: 14px; cursor: pointer; transition: transform .2s, background .2s, color .2s, border-color .2s, box-shadow .2s; }
-.cp-pay-btn:hover { transform: translateY(-2px); border-color: var(--teal-l); background: var(--teal-fill); box-shadow: 0 0 16px rgba(20, 184, 166, .3); }
-.cp-pay-btn.is-active { background: linear-gradient(135deg, var(--teal), var(--teal-l)); color: #fff; border-color: var(--teal); box-shadow: 0 10px 20px rgba(13, 148, 136, .35), 0 0 18px rgba(20, 184, 166, .45); transform: translateY(-2px); }
+.cp-pay-btn { flex: 1; font-family: inherit; padding: 12px 8px; border-radius: 12px; border: 2px solid var(--bd); background: #fff; color: var(--ink-soft); font-weight: 800; font-size: 14px; cursor: pointer; transition: transform .2s, background .2s, color .2s, border-color .2s, box-shadow .2s; }
+.cp-pay-btn:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--teal-l); background: var(--teal-fill); box-shadow: 0 0 16px rgba(20, 184, 166, .3); }
+.cp-pay-btn.is-active { background: linear-gradient(135deg, var(--teal), var(--teal-l)); color: #fff; border-color: var(--teal); box-shadow: 0 10px 20px rgba(13, 148, 136, .35); transform: translateY(-2px); }
+.cp-pay-btn:disabled { opacity: .5; cursor: not-allowed; }
 
-.cp-checkout-btn, .cp-print-btn, .cp-save-btn { position: relative; overflow: hidden; font-family: inherit; color: #fff; border: none; font-weight: 800; cursor: pointer; background: linear-gradient(110deg, var(--teal-d), var(--teal-l), var(--gold-d), var(--teal-d)); background-size: 300% 100%; animation: cp-gradient 6s linear infinite; box-shadow: 0 10px 24px rgba(13, 148, 136, .38), 0 0 24px rgba(20, 184, 166, .3); transition: transform .2s, box-shadow .2s, filter .2s; }
-.cp-checkout-btn { width: 100%; padding: 15px; border-radius: 16px; font-size: 16px; }
+.cp-checkout-btn, .cp-print-btn, .cp-save-btn { position: relative; overflow: hidden; font-family: inherit; color: #fff; border: none; font-weight: 800; cursor: pointer; background: linear-gradient(110deg, var(--teal-d), var(--teal-l), var(--gold-d), var(--teal-d)); background-size: 300% 100%; animation: cp-gradient 6s linear infinite; box-shadow: 0 10px 24px rgba(13, 148, 136, .38); transition: transform .2s, box-shadow .2s, filter .2s; }
+.cp-checkout-btn { width: 100%; padding: 12px; border-radius: 14px; font-size: 15px; flex: 1; }
 .cp-save-btn { width: 100%; padding: 14px; border-radius: 14px; font-size: 16px; margin-top: 4px; }
 .cp-print-btn { flex: 1; padding: 14px; border-radius: 14px; font-size: 15px; }
-.cp-checkout-btn::after, .cp-print-btn::after, .cp-save-btn::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .45), transparent); animation: cp-shine 3.2s ease-in-out infinite; }
-.cp-checkout-btn:hover:not(:disabled), .cp-print-btn:hover, .cp-save-btn:hover { transform: translateY(-3px); filter: brightness(1.07); box-shadow: 0 16px 32px rgba(13, 148, 136, .5), 0 0 34px rgba(251, 191, 36, .45); }
+.cp-checkout-btn::after, .cp-print-btn::after, .cp-save-btn::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .45), transparent); animation: cp-shine 3.2s ease-in-out infinite; pointer-events: none; }
+.cp-checkout-btn:hover:not(:disabled), .cp-print-btn:hover, .cp-save-btn:hover { transform: translateY(-3px); filter: brightness(1.07); box-shadow: 0 16px 32px rgba(13, 148, 136, .5); }
 .cp-checkout-btn:active:not(:disabled), .cp-print-btn:active, .cp-save-btn:active { transform: scale(.98); }
-.cp-checkout-btn:disabled { opacity: .65; cursor: wait; }
+.cp-checkout-btn:disabled { opacity: .55; cursor: not-allowed; }
 
-/* ======================== MODALS ======================== */
-.cp-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, .62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: flex; justify-content: center; align-items: center; padding: 16px; z-index: 2000; animation: cp-fade .25s ease both; }
-.cp-modal { width: min(520px, 100%); max-height: 92vh; overflow-y: auto; padding: clamp(20px, 3vw, 30px); border-radius: 28px; text-align: left; border: 3px solid transparent;
-  background: linear-gradient(#fff, #fff) padding-box, linear-gradient(120deg, var(--teal-l), var(--gold-l), var(--teal), var(--gold-l), var(--teal-l)) border-box; background-size: 100% 100%, 300% 300%;
-  box-shadow: 0 30px 64px rgba(0, 0, 0, .35), 0 0 50px rgba(20, 184, 166, .28);
-  animation: cp-pop .32s var(--ease) both, cp-border 6s linear infinite; scrollbar-width: thin; scrollbar-color: #5eead4 transparent; }
-.cp-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
-.cp-modal-title { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
-.cp-close-x { font-family: inherit; background: #f1f5f9; border: 2px solid var(--bd-soft); width: 40px; height: 40px; border-radius: 50%; font-size: 16px; font-weight: 800; color: var(--ink-faint); cursor: pointer; flex-shrink: 0; transition: background .2s, color .2s, transform .25s, border-color .2s; }
-.cp-close-x:hover { background: #fee2e2; color: var(--red); border-color: #fca5a5; transform: rotate(90deg); }
+/* ======================== FULL PAGES (billing / receipt) ========================
+   Fill only the main content area; the page scrolls inside it. */
+.cp-page { flex-direction: column; overflow: hidden; }
+.cp-page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 22px; background: rgba(255, 255, 255, .92); border-bottom: 2px solid var(--teal-bd); flex-shrink: 0; }
+.cp-page-head-left { display: flex; align-items: center; gap: 14px; min-width: 0; flex-wrap: wrap; }
+.cp-page-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 22px; scrollbar-width: thin; scrollbar-color: #5eead4 transparent; }
+.cp-panel { background: rgba(255, 255, 255, .96); border: 2px solid var(--bd-soft); border-radius: 22px; padding: 22px; box-shadow: 0 10px 26px -14px rgba(15, 23, 42, .18); animation: cp-rise .4s var(--ease) both; }
+.cp-panel-title { margin: 0 0 14px; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
 
-.cp-form { text-align: left; }
-.cp-label { font-size: 13px; font-weight: 800; display: block; margin-bottom: 6px; color: var(--ink-soft); }
-.cp-input { width: 100%; font-family: inherit; padding: 12px 15px; border-radius: 12px; border: 2px solid var(--bd); font-size: 15px; font-weight: 700; color: var(--ink); margin-bottom: 14px; background: #f6fafa; outline: none; transition: border-color .2s, box-shadow .2s, background .2s; }
-.cp-input::placeholder { color: #94a3b8; font-weight: 600; }
-.cp-input:focus { border-color: var(--teal-l); background: #fff; box-shadow: 0 0 0 4px rgba(20, 184, 166, .22), 0 0 18px rgba(20, 184, 166, .2); }
-.cp-textarea { height: 80px; resize: none; line-height: 1.45; }
-.cp-two-col { display: flex; gap: 14px; }
-.cp-col { flex: 1; min-width: 0; }
+.cp-bill-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.cp-bill-list { display: flex; flex-direction: column; margin-bottom: 14px; }
+.cp-bill-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 11px 0; border-bottom: 1.5px solid var(--bd-soft); }
+.cp-bill-row:last-child { border-bottom: none; }
+.cp-bill-main { min-width: 0; }
+.cp-bill-qty { color: var(--teal-d); font-size: 13px; }
+.cp-bill-note { background: #fffdf5; border: 1.5px solid #fde68a; border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; font-weight: 700; color: var(--ink-soft); }
+.cp-bill-grid .cp-sum-row { font-size: 15px; margin-bottom: 6px; }
+.cp-bill-grid .cp-sum-total { font-size: 22px; padding: 12px 16px; margin-bottom: 0; }
 
-.cp-recent { margin-top: 18px; border-top: 2px solid var(--bd-soft); padding-top: 14px; text-align: left; }
-.cp-recent-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
-.cp-recent-title { font-size: 13px; font-weight: 800; color: var(--ink-faint); text-transform: uppercase; letter-spacing: .04em; }
-.cp-recent-search { width: 130px; font-family: inherit; padding: 7px 11px; border-radius: 10px; border: 2px solid var(--bd); font-size: 13px; font-weight: 700; outline: none; background: #f6fafa; transition: border-color .2s, box-shadow .2s, width .25s; }
-.cp-recent-search:focus { width: 160px; border-color: var(--teal-l); background: #fff; box-shadow: 0 0 0 3px rgba(20, 184, 166, .22); }
-.cp-recent-list { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
-.cp-recent-empty { font-size: 14px; color: #94a3b8; font-weight: 700; text-align: center; padding: 14px 0; }
-.cp-recent-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 14px; cursor: pointer; border: 2px solid var(--bd-soft); background: #f3f8f9; transition: background .18s, border-color .18s, transform .18s, box-shadow .18s; }
-.cp-recent-row:hover { background: var(--teal-fill); border-color: var(--teal-l); transform: translateX(4px); box-shadow: 0 8px 16px rgba(20, 184, 166, .2), 0 0 14px rgba(20, 184, 166, .2); }
-.cp-recent-info { flex: 1; overflow: hidden; }
-.cp-recent-name { font-weight: 800; font-size: 15px; }
-.cp-recent-phone { font-size: 13px; color: var(--ink-faint); font-weight: 600; }
-.cp-recent-del { font-family: inherit; background: transparent; border: none; cursor: pointer; font-size: 16px; padding: 6px 8px; border-radius: 10px; transition: background .2s, transform .2s; }
-.cp-recent-del:hover { background: #fee2e2; transform: scale(1.18) rotate(-8deg); }
+.cp-btn-row { display: flex; gap: 12px; }
+.cp-btn-row-wrap { flex-wrap: wrap; }
+.cp-new-btn { font-family: inherit; background: #f1f5f9; color: var(--ink-soft); border: 2px solid var(--bd); padding: 12px 20px; border-radius: 14px; font-weight: 800; font-size: 15px; cursor: pointer; transition: transform .2s, background .2s, box-shadow .2s; }
+.cp-new-btn:hover { background: #e2e8f0; transform: translateY(-2px); box-shadow: 0 10px 20px rgba(15, 23, 42, .1); }
 
-/* ======================== RECEIPT ======================== */
-.cp-receipt { width: min(470px, 100%); }
-.cp-receipt-head { text-align: center; margin-bottom: 14px; }
-.cp-receipt-name { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
-.cp-receipt-header-text { font-size: 13px; color: var(--ink-faint); font-weight: 700; margin-top: 2px; }
-.cp-receipt-address { font-size: 12px; color: var(--ink-faint); font-weight: 600; margin-top: 3px; line-height: 1.4; }
-.cp-receipt-id { font-size: 13px; font-weight: 700; color: var(--ink-soft); border-bottom: 2px dashed var(--bd); padding-bottom: 10px; margin-top: 10px; }
-.cp-receipt-info { font-size: 14px; font-weight: 600; margin-bottom: 12px; line-height: 1.55; color: var(--ink-soft); }
-.cp-receipt-note { color: var(--gold-d); font-weight: 800; }
-.cp-receipt-items { border-top: 2px dashed var(--bd); border-bottom: 2px dashed var(--bd); padding: 12px 0; margin-bottom: 12px; max-height: 170px; overflow-y: auto; }
-.cp-receipt-item { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; margin-bottom: 6px; gap: 10px; }
-.cp-receipt-sum { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; margin-bottom: 6px; color: var(--ink-faint); }
-.cp-receipt-sum-tax { margin-bottom: 10px; }
-.cp-receipt-total { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 19px; border-radius: 14px; padding: 11px 14px; margin-bottom: 14px; border: 2px solid var(--teal-bd); background: linear-gradient(120deg, #f0fdfa, #fef3c7, #ccfbf1, #f0fdfa); background-size: 300% 300%; animation: cp-gradient 7s ease infinite; }
-.cp-receipt-total .cp-green { color: var(--gold-d); text-shadow: 0 0 14px rgba(251, 191, 36, .5); }
-
-.cp-split-box { background: linear-gradient(160deg, #f0fdfa, #e6faf6); border: 2px solid var(--teal-bd); border-radius: 16px; padding: 13px 15px; margin-bottom: 16px; }
+.cp-split-box { background: linear-gradient(160deg, #f0fdfa, #e6faf6); border: 2px solid var(--teal-bd); border-radius: 16px; padding: 13px 15px; margin-bottom: 18px; }
 .cp-split-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .cp-split-title { font-weight: 800; font-size: 15px; }
 .cp-split-sub { font-size: 12px; color: var(--ink-faint); font-weight: 600; margin-top: 2px; }
@@ -1111,52 +1126,98 @@ const css = `
 .cp-split-label { font-size: 13px; font-weight: 800; width: 52px; flex-shrink: 0; }
 .cp-split-select, .cp-split-input { font-family: inherit; padding: 9px 11px; border-radius: 10px; border: 2px solid var(--bd); font-size: 14px; background: #fff; outline: none; font-weight: 700; transition: border-color .2s, box-shadow .2s; }
 .cp-split-select { flex: 1; cursor: pointer; }
-.cp-split-input { width: 100px; }
+.cp-split-input { width: 110px; }
 .cp-split-select:focus, .cp-split-input:focus { border-color: var(--teal-l); box-shadow: 0 0 0 3px rgba(20, 184, 166, .22); }
-.cp-split-pay2 { font-size: 13px; color: var(--teal-d); font-weight: 800; }
+.cp-split-remain { width: 110px; text-align: right; font-size: 14px; font-weight: 800; color: var(--teal-d); }
 
-.cp-btn-row { display: flex; gap: 12px; }
-.cp-new-btn { flex: 1; font-family: inherit; background: #f1f5f9; color: var(--ink-soft); border: 2px solid var(--bd); padding: 14px; border-radius: 14px; font-weight: 800; font-size: 15px; cursor: pointer; transition: transform .2s, background .2s, box-shadow .2s; }
-.cp-new-btn:hover { background: #e2e8f0; transform: translateY(-2px); box-shadow: 0 10px 20px rgba(15, 23, 42, .1); }
-.cp-new-btn:active { transform: scale(.98); }
+/* ======================== RECEIPT PAGE ======================== */
+.cp-receipt-panel { width: min(520px, 100%); margin: 0 auto; }
+.cp-receipt-head { text-align: center; margin-bottom: 14px; }
+.cp-receipt-name { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+.cp-receipt-header-text { font-size: 13px; color: var(--ink-faint); font-weight: 700; margin-top: 2px; }
+.cp-receipt-address { font-size: 12px; color: var(--ink-faint); font-weight: 600; margin-top: 3px; line-height: 1.4; }
+.cp-receipt-id { font-size: 13px; font-weight: 700; color: var(--ink-soft); border-bottom: 2px dashed var(--bd); padding-bottom: 10px; margin-top: 10px; }
+.cp-receipt-info { font-size: 14px; font-weight: 600; margin-bottom: 12px; line-height: 1.55; color: var(--ink-soft); }
+.cp-receipt-note { color: var(--gold-d); font-weight: 800; }
+.cp-receipt-items { border-top: 2px dashed var(--bd); border-bottom: 2px dashed var(--bd); padding: 12px 0; margin-bottom: 12px; }
+.cp-receipt-item { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; margin-bottom: 6px; gap: 10px; }
+.cp-receipt-sum { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; margin-bottom: 6px; color: var(--ink-faint); }
+.cp-receipt-sum-tax { margin-bottom: 10px; }
+.cp-receipt-total { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 19px; border-radius: 14px; padding: 11px 14px; margin-bottom: 16px; border: 2px solid var(--teal-bd); background: linear-gradient(120deg, #f0fdfa, #fef3c7, #ccfbf1, #f0fdfa); background-size: 300% 300%; animation: cp-gradient 7s ease infinite; }
+.cp-receipt-total .cp-green { color: var(--gold-d); }
+
+/* ======================== CUSTOMER POPUP (blur covers only the main area) ======================== */
+.cp-overlay { position: absolute; inset: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, .55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: flex; justify-content: center; align-items: center; padding: 16px; z-index: 50; animation: cp-fade .25s ease both; }
+.cp-modal { width: min(520px, 100%); max-height: 100%; overflow-y: auto; padding: clamp(18px, 3vw, 28px); border-radius: 26px; text-align: left; border: 3px solid transparent;
+  background: linear-gradient(#fff, #fff) padding-box, linear-gradient(120deg, var(--teal-l), var(--gold-l), var(--teal), var(--gold-l), var(--teal-l)) border-box; background-size: 100% 100%, 300% 300%;
+  box-shadow: 0 30px 64px rgba(0, 0, 0, .35), 0 0 50px rgba(20, 184, 166, .28);
+  animation: cp-pop .32s var(--ease) both, cp-border 6s linear infinite; scrollbar-width: thin; scrollbar-color: #5eead4 transparent; }
+.cp-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.cp-modal-title { margin: 0; flex: 1; font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.cp-close-x { font-family: inherit; background: #f1f5f9; border: 2px solid var(--bd-soft); width: 38px; height: 38px; border-radius: 50%; font-size: 15px; font-weight: 800; color: var(--ink-faint); cursor: pointer; flex-shrink: 0; transition: background .2s, color .2s, transform .25s, border-color .2s; }
+.cp-close-x:hover { background: #fee2e2; color: var(--red); border-color: #fca5a5; transform: rotate(90deg); }
+
+.cp-form { text-align: left; }
+.cp-label { font-size: 13px; font-weight: 800; display: block; margin-bottom: 6px; color: var(--ink-soft); }
+.cp-input { width: 100%; font-family: inherit; padding: 11px 14px; border-radius: 12px; border: 2px solid var(--bd); font-size: 15px; font-weight: 700; color: var(--ink); margin-bottom: 12px; background: #f6fafa; outline: none; transition: border-color .2s, box-shadow .2s, background .2s; }
+.cp-input::placeholder { color: #94a3b8; font-weight: 600; }
+.cp-input:focus { border-color: var(--teal-l); background: #fff; box-shadow: 0 0 0 4px rgba(20, 184, 166, .22); }
+.cp-textarea { height: 72px; resize: none; line-height: 1.45; }
+.cp-two-col { display: flex; gap: 14px; }
+.cp-col { flex: 1; min-width: 0; }
+
+.cp-recent { margin-top: 16px; border-top: 2px solid var(--bd-soft); padding-top: 12px; text-align: left; }
+.cp-recent-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.cp-recent-title { font-size: 13px; font-weight: 800; color: var(--ink-faint); text-transform: uppercase; letter-spacing: .04em; }
+.cp-recent-search { width: 130px; font-family: inherit; padding: 7px 11px; border-radius: 10px; border: 2px solid var(--bd); font-size: 13px; font-weight: 700; outline: none; background: #f6fafa; transition: border-color .2s, box-shadow .2s; }
+.cp-recent-search:focus { border-color: var(--teal-l); background: #fff; box-shadow: 0 0 0 3px rgba(20, 184, 166, .22); }
+.cp-recent-list { max-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+.cp-recent-empty { font-size: 14px; color: #94a3b8; font-weight: 700; text-align: center; padding: 14px 0; }
+.cp-recent-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; cursor: pointer; border: 2px solid var(--bd-soft); background: #f3f8f9; transition: background .18s, border-color .18s, transform .18s, box-shadow .18s; }
+.cp-recent-row:hover { background: var(--teal-fill); border-color: var(--teal-l); transform: translateX(4px); box-shadow: 0 8px 16px rgba(20, 184, 166, .2); }
+.cp-recent-info { flex: 1; overflow: hidden; }
+.cp-recent-name { font-weight: 800; font-size: 15px; }
+.cp-recent-phone { font-size: 13px; color: var(--ink-faint); font-weight: 600; }
+.cp-recent-del { font-family: inherit; background: transparent; border: none; cursor: pointer; font-size: 16px; padding: 6px 8px; border-radius: 10px; transition: background .2s, transform .2s; }
+.cp-recent-del:hover { background: #fee2e2; transform: scale(1.18) rotate(-8deg); }
 
 /* ======================== ANIMATIONS ======================== */
 @keyframes cp-rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes cp-slide-left { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes cp-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes cp-pop { from { opacity: 0; transform: translateY(14px) scale(.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes cp-pop-check { 0% { transform: scale(.6); } 60% { transform: scale(1.3); } 100% { transform: scale(1.12); } }
 @keyframes cp-drop { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes cp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
 @keyframes cp-gradient { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
 @keyframes cp-border { 0% { background-position: 0 0, 0% 50%; } 50% { background-position: 0 0, 100% 50%; } 100% { background-position: 0 0, 0% 50%; } }
 @keyframes cp-drift { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(-60px, 40px) scale(1.15); } }
 @keyframes cp-hue { 0% { filter: blur(70px) hue-rotate(0deg); } 50% { filter: blur(70px) hue-rotate(45deg); } 100% { filter: blur(70px) hue-rotate(0deg); } }
+@keyframes cp-hue-sharp { 0%, 100% { filter: hue-rotate(0deg); } 50% { filter: hue-rotate(40deg); } }
 @keyframes cp-shine { 0% { transform: translateX(-130%); } 60%, 100% { transform: translateX(330%); } }
 @keyframes cp-blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
 @keyframes cp-ring { 0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, .7); } 70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); } 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
-/* the icon uses hue-rotate without blur */
-.cp-select-icon { animation-name: cp-float, cp-hue-sharp; }
-@keyframes cp-hue-sharp { 0%, 100% { filter: hue-rotate(0deg); } 50% { filter: hue-rotate(40deg); } }
 
 .cp button:focus-visible, .cp-select .cp-mode:focus-visible { outline: 3px solid rgba(13, 148, 136, .6); outline-offset: 2px; }
 
 /* ======================== RESPONSIVE ======================== */
-@media (max-width: 1024px) { .cp-cart { width: 360px; } }
+@media (max-width: 1024px) { .cp-cart { width: 340px; } }
 @media (max-width: 900px) {
-  .cp { flex-direction: column; height: auto; min-height: 100%; overflow: visible; }
+  .cp:not(.cp-page) { flex-direction: column; height: auto; min-height: 100%; overflow: visible; }
   .cp-menu, .cp-menu-scroll { overflow: visible; }
   .cp-cart { width: 100%; border-left: none; border-top: 2px solid var(--teal-bd); box-shadow: 0 -14px 34px -22px rgba(13, 148, 136, .4); }
-  .cp-search, .cp-search:focus { width: 100%; }
+  .cp-cart-list { flex: none; max-height: 300px; }
+  .cp-search { width: 100%; }
   .cp-head-tools { width: 100%; }
-  .cp-switch-btn { flex: 1; }
+  .cp-bill-grid { grid-template-columns: 1fr; }
+  .cp-overlay { align-items: flex-start; }
 }
 @media (max-width: 560px) {
   .cp-mode-row { flex-direction: column; }
   .cp-two-col { flex-direction: column; gap: 0; }
   .cp-btn-row { flex-direction: column; }
   .cp-split-row { flex-wrap: wrap; }
-  .cp-split-input { width: 100%; }
+  .cp-split-input, .cp-split-remain { width: 100%; text-align: left; }
+  .cp-page-head, .cp-page-body { padding-left: 14px; padding-right: 14px; }
 }
 
 /* ======================== REDUCED MOTION ======================== */
