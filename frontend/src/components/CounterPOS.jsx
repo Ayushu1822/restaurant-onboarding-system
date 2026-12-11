@@ -7,11 +7,6 @@ const API_BASE_URL = (
   'http://localhost:8080'
 ).replace(/\/$/, '');
 
-const AGE_GROUPS = [
-  '0-6', '6-12', '12-18', '18-24', '25-34',
-  '35-44', '45-54', '55-64', '65-74', '75-84', '85-100+'
-];
-
 export default function CounterPOS() {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
   const [orderType, setOrderType] = useState(null); // 'Dine-In' or 'Takeaway'
@@ -70,13 +65,10 @@ export default function CounterPOS() {
   // Identical Customer Form State matching CustomersModule
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [customerName, setCustomerName] = useState('');
-  const [gender, setGender] = useState('Male');
-  const [ageGroup, setAgeGroup] = useState('25-34');
-  const [preferredFood, setPreferredFood] = useState('Veg');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [whatsappNumber, setWhatsappNumber] = useState('');
-  const [customerEmail, setCustomerEmail] = useState('');
-  const [address, setAddress] = useState('');
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newCustName, setNewCustName] = useState('');
+  const [newCustPhone, setNewCustPhone] = useState('');
 
   const [savedCustomers, setSavedCustomers] = useState([]);
   const [recentSearchQuery, setRecentSearchQuery] = useState('');
@@ -162,51 +154,43 @@ export default function CounterPOS() {
       .catch(err => console.log("Customers fetch error:", err));
   }, [getLocalizedField, t]);
 
-  const handlePhoneLookup = (phone) => {
-    setCustomerPhone(phone);
-    setWhatsappNumber(phone);
-    const found = savedCustomers.find(c => c.customerPhone === phone);
-    if (found) {
-      setCustomerName(found.customerName || '');
-      setGender(found.gender || 'Male');
-      setAgeGroup(found.ageGroup || '25-34');
-      setPreferredFood(found.preferredFood || 'Veg');
-      setCustomerEmail(found.customerEmail || '');
-      setAddress(found.address || '');
-    }
+  const openCustomerModal = () => {
+    setRecentSearchQuery('');
+    setShowAddForm(false);
+    setShowCustomerModal(true);
   };
 
   const handleSelectExistingCustomer = (c) => {
-    setCustomerPhone(c.customerPhone);
-    setWhatsappNumber(c.whatsappNumber || c.customerPhone);
+    setCustomerPhone(c.customerPhone || '');
     setCustomerName(c.customerName || '');
-    setGender(c.gender || 'Male');
-    setAgeGroup(c.ageGroup || '25-34');
-    setPreferredFood(c.preferredFood || 'Veg');
-    setCustomerEmail(c.customerEmail || '');
-    setAddress(c.address || '');
     setShowCustomerModal(false);
   };
 
-  const handleDeleteCustomer = (e, phoneToRemove) => {
-    e.stopPropagation();
-    setSavedCustomers(savedCustomers.filter(c => c.customerPhone !== phoneToRemove));
+  const handleClearCustomer = () => {
+    setCustomerPhone('');
+    setCustomerName('');
+    setShowCustomerModal(false);
   };
 
+  const handleStartAddCustomer = () => {
+    const q = recentSearchQuery.trim();
+    const looksLikePhone = /^[0-9+\-\s]+$/.test(q);
+    setNewCustPhone(looksLikePhone ? q : '');
+    setNewCustName(!looksLikePhone ? q : '');
+    setShowAddForm(true);
+  };
+
+  // New customer needs only phone (required) and name (optional)
   const handleSaveCustomerProfile = (e) => {
     e.preventDefault();
-    if (!customerPhone || !customerName) return alert(t('posEnterNamePhoneAlert'));
+    const phone = newCustPhone.trim();
+    if (!phone) return alert(t('posEnterNamePhoneAlert'));
 
     const userEmail = localStorage.getItem('userEmail') || '';
     const custObj = {
-      customerName,
-      gender,
-      ageGroup,
-      preferredFood,
-      customerPhone,
-      whatsappNumber: whatsappNumber || customerPhone,
-      customerEmail,
-      address,
+      customerName: newCustName.trim(),
+      customerPhone: phone,
+      whatsappNumber: phone,
       restaurantEmail: userEmail
     };
 
@@ -216,9 +200,14 @@ export default function CounterPOS() {
       body: JSON.stringify(custObj)
     }).catch(err => console.log("Customer save error:", err));
 
-    if (!savedCustomers.some(c => c.customerPhone === customerPhone)) {
+    if (!savedCustomers.some(c => c.customerPhone === phone)) {
       setSavedCustomers([custObj, ...savedCustomers]);
     }
+    setCustomerName(custObj.customerName);
+    setCustomerPhone(phone);
+    setNewCustName('');
+    setNewCustPhone('');
+    setShowAddForm(false);
     setShowCustomerModal(false);
   };
 
@@ -254,13 +243,11 @@ export default function CounterPOS() {
   // POS -> Billing page
   const handleProceedToBilling = () => {
     if (cart.length === 0) return alert(t('posCartEmptyAlert'));
-    if (!customerPhone || !customerName) return alert(t('posAddCustomerAlert'));
     setShowBilling(true);
   };
 
   const handleCheckout = () => {
     if (cart.length === 0) return alert(t('posCartEmptyAlert'));
-    if (!customerPhone || !customerName) return alert(t('posAddCustomerAlert'));
 
     setIsSubmitting(true);
     const userEmail = localStorage.getItem('userEmail') || '';
@@ -278,9 +265,9 @@ export default function CounterPOS() {
       displayId: `#POS-${Math.floor(1000 + Math.random() * 9000)}`,
       tokenNumber: Math.floor(100 + Math.random() * 900),
       restaurantEmail: userEmail,
-      customerName,
-      customerPhone,
-      customerEmail,
+      customerName: customerName || '',
+      customerPhone: customerPhone || '',
+      customerEmail: '',
       orderType: orderType,
       channel: 'COUNTER',
       deliveryAddress: addressLabel,
@@ -447,125 +434,83 @@ export default function CounterPOS() {
     return isLive && matchesSearch;
   });
 
-  const filteredRecentCustomers = savedCustomers.filter(c => {
-    const q = recentSearchQuery.toLowerCase();
-    return (c.customerName || '').toLowerCase().includes(q) || (c.customerPhone || '').toLowerCase().includes(q);
-  });
+  // Customer popup: search first, add new only when not found (blur covers only the main area)
+  const customerLabel = customerName || customerPhone;
+  const searchQ = recentSearchQuery.trim().toLowerCase();
+  const customerResults = savedCustomers.filter(c =>
+    !searchQ ||
+    (c.customerName || '').toLowerCase().includes(searchQ) ||
+    (c.customerPhone || '').toLowerCase().includes(searchQ)
+  );
 
-  // Customer popup (blur covers only the main content area)
   const customerModal = showCustomerModal && (
     <div className="cp-overlay" onClick={() => setShowCustomerModal(false)}>
       <div className="cp-modal" onClick={e => e.stopPropagation()}>
         <div className="cp-modal-head">
-          <button onClick={() => setShowCustomerModal(false)} className="cp-back-btn cp-back-light">← Back</button>
-          <h3 className="cp-modal-title">{t('posAddCustomerProfileTitle')}</h3>
+          <button
+            onClick={() => (showAddForm ? setShowAddForm(false) : setShowCustomerModal(false))}
+            className="cp-back-btn cp-back-light"
+          >
+            ← Back
+          </button>
+          <h3 className="cp-modal-title">{showAddForm ? 'Add New Customer' : 'Select Customer'}</h3>
           <button onClick={() => setShowCustomerModal(false)} className="cp-close-x">✕</button>
         </div>
 
-        <form onSubmit={handleSaveCustomerProfile} className="cp-form">
-          <label className="cp-label">{t('posCustomerNameRequired')}</label>
-          <input
-            className="cp-input"
-            placeholder={t('posFullNamePlaceholder')}
-            value={customerName}
-            onChange={e => setCustomerName(e.target.value)}
-            required
-          />
+        {!showAddForm ? (
+          <>
+            <input
+              className="cp-input"
+              placeholder="🔍 Search by name or phone"
+              value={recentSearchQuery}
+              onChange={e => setRecentSearchQuery(e.target.value)}
+              autoFocus
+            />
 
-          <div className="cp-two-col">
-            <div className="cp-col">
-              <label className="cp-label">{t('posGenderLabel')}</label>
-              <select className="cp-input" value={gender} onChange={e => setGender(e.target.value)}>
-                <option value="Male">{t('posGenderMale')}</option>
-                <option value="Female">{t('posGenderFemale')}</option>
-                <option value="Other">{t('posGenderOther')}</option>
-              </select>
-            </div>
-
-            <div className="cp-col">
-              <label className="cp-label">{t('posAgeGroupLabel')}</label>
-              <select className="cp-input" value={ageGroup} onChange={e => setAgeGroup(e.target.value)}>
-                {AGE_GROUPS.map(ag => <option key={ag} value={ag}>{ag} {t('posYrsShort')}</option>)}
-              </select>
-            </div>
-          </div>
-
-          <div className="cp-two-col">
-            <div className="cp-col">
-              <label className="cp-label">{t('posPreferredFoodLabel')}</label>
-              <select className="cp-input" value={preferredFood} onChange={e => setPreferredFood(e.target.value)}>
-                <option value="Veg">{t('posFoodVeg')}</option>
-                <option value="Non-Veg">{t('posFoodNonVeg')}</option>
-                <option value="Vegan">{t('posFoodVegan')}</option>
-                <option value="Eggetarian">{t('posFoodEggetarian')}</option>
-              </select>
-            </div>
-
-            <div className="cp-col">
-              <label className="cp-label">{t('posPhoneNumberRequired')}</label>
-              <input
-                className="cp-input"
-                placeholder={t('posTenDigitMobile')}
-                value={customerPhone}
-                onChange={e => handlePhoneLookup(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-
-          <label className="cp-label">{t('posEmailAddressLabel')}</label>
-          <input
-            className="cp-input"
-            placeholder="customer@email.com"
-            value={customerEmail}
-            onChange={e => setCustomerEmail(e.target.value)}
-          />
-
-          <label className="cp-label">{t('receiptDeliveryAddress')}</label>
-          <textarea
-            className="cp-input cp-textarea"
-            placeholder={t('posAddressPlaceholder')}
-            value={address}
-            onChange={e => setAddress(e.target.value)}
-          />
-
-          <button type="submit" className="cp-save-btn">{t('posSaveApplyProfileBtn')}</button>
-        </form>
-
-        {savedCustomers.length > 0 && (
-          <div className="cp-recent">
-            <div className="cp-recent-head">
-              <span className="cp-recent-title">{t('posRecentCustomers')}</span>
-              <input
-                className="cp-recent-search"
-                placeholder={t('posFilterListPlaceholder')}
-                value={recentSearchQuery}
-                onChange={e => setRecentSearchQuery(e.target.value)}
-              />
-            </div>
-
-            <div className="cp-recent-list">
-              {filteredRecentCustomers.length === 0 ? (
-                <div className="cp-recent-empty">{t('posNoMatchingGuests')}</div>
-              ) : (
-                filteredRecentCustomers.map((c, idx) => (
-                  <div key={idx} onClick={() => handleSelectExistingCustomer(c)} className="cp-recent-row">
+            {customerResults.length > 0 ? (
+              <div className="cp-recent-list cp-result-list">
+                {customerResults.slice(0, 50).map((c, idx) => (
+                  <div key={c.customerPhone || idx} onClick={() => handleSelectExistingCustomer(c)} className="cp-recent-row">
                     <div className="cp-recent-info">
-                      <div className="cp-recent-name">{c.customerName}</div>
-                      <div className="cp-recent-phone">{c.customerPhone} {c.ageGroup ? `• ${c.ageGroup}` : ''}</div>
+                      <div className="cp-recent-name">{c.customerName || c.customerPhone}</div>
+                      <div className="cp-recent-phone">{c.customerPhone}</div>
                     </div>
-                    <button
-                      onClick={(e) => handleDeleteCustomer(e, c.customerPhone)}
-                      title={t('posRemoveRecentTitle')}
-                      className="cp-recent-del"
-                    >
-                      🗑️
-                    </button>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
+                ))}
+              </div>
+            ) : (
+              <div className="cp-notfound">
+                <div className="cp-notfound-text">No customer found</div>
+                <button onClick={handleStartAddCustomer} className="cp-save-btn">+ Add New Customer</button>
+              </div>
+            )}
+
+            {customerPhone && (
+              <button onClick={handleClearCustomer} className="cp-new-btn cp-remove-cust">Remove selected customer</button>
+            )}
+          </>
+        ) : (
+          <form onSubmit={handleSaveCustomerProfile} className="cp-form">
+            <label className="cp-label">Phone Number *</label>
+            <input
+              className="cp-input"
+              placeholder={t('posTenDigitMobile')}
+              value={newCustPhone}
+              onChange={e => setNewCustPhone(e.target.value)}
+              required
+              autoFocus
+            />
+
+            <label className="cp-label">Customer Name (optional)</label>
+            <input
+              className="cp-input"
+              placeholder={t('posFullNamePlaceholder')}
+              value={newCustName}
+              onChange={e => setNewCustName(e.target.value)}
+            />
+
+            <button type="submit" className="cp-save-btn">{t('posSaveApplyProfileBtn')}</button>
+          </form>
         )}
       </div>
     </div>
@@ -624,7 +569,9 @@ export default function CounterPOS() {
             </div>
 
             <div className="cp-receipt-info">
-              <div><strong>{t('receiptCustomer')}:</strong> {lastCompletedOrder.customerName} ({lastCompletedOrder.customerPhone})</div>
+              {(lastCompletedOrder.customerName || lastCompletedOrder.customerPhone) && (
+                <div><strong>{t('receiptCustomer')}:</strong> {lastCompletedOrder.customerName}{lastCompletedOrder.customerPhone ? ` (${lastCompletedOrder.customerPhone})` : ''}</div>
+              )}
               <div><strong>{t('posFulfillmentLabel')}:</strong> {translateDbValue(lastCompletedOrder.orderType)} ({lastCompletedOrder.deliveryAddress})</div>
               <div><strong>{t('receiptPayment')}:</strong> {lastCompletedOrder.paymentMethod}</div>
               {lastCompletedOrder.customerRequest && (
@@ -678,8 +625,8 @@ export default function CounterPOS() {
             <button onClick={() => setShowBilling(false)} className="cp-back-btn">← Back to Order</button>
             <h2 className="cp-title">Billing ({translateDbValue(orderType)})</h2>
           </div>
-          <button onClick={() => setShowCustomerModal(true)} className="cp-customer-btn has-customer">
-            👤 {customerName}
+          <button onClick={openCustomerModal} className={`cp-customer-btn ${customerPhone ? 'has-customer' : ''}`}>
+            {customerPhone ? `👤 ${customerLabel}` : `+ ${t('posAddCustomerBtn')}`}
           </button>
         </div>
 
@@ -863,10 +810,10 @@ export default function CounterPOS() {
         <div className="cp-cart-head">
           <h3 className="cp-cart-title">{t('posCurrentBill')}</h3>
           <button
-            onClick={() => setShowCustomerModal(true)}
+            onClick={openCustomerModal}
             className={`cp-customer-btn ${customerPhone ? 'has-customer' : ''}`}
           >
-            {customerPhone ? `👤 ${customerName}` : `+ ${t('posAddCustomerBtn')}`}
+            {customerPhone ? `👤 ${customerLabel}` : `+ ${t('posAddCustomerBtn')}`}
           </button>
         </div>
 
@@ -1180,6 +1127,12 @@ const css = `
 .cp-recent-phone { font-size: 13px; color: var(--ink-faint); font-weight: 600; }
 .cp-recent-del { font-family: inherit; background: transparent; border: none; cursor: pointer; font-size: 16px; padding: 6px 8px; border-radius: 10px; transition: background .2s, transform .2s; }
 .cp-recent-del:hover { background: #fee2e2; transform: scale(1.18) rotate(-8deg); }
+
+/* Customer search */
+.cp-result-list { max-height: 300px; margin-bottom: 8px; }
+.cp-notfound { text-align: center; padding: 16px 8px 6px; }
+.cp-notfound-text { font-size: 15px; font-weight: 800; color: var(--ink-faint); margin-bottom: 12px; }
+.cp-remove-cust { width: 100%; margin-top: 10px; padding: 10px; font-size: 14px; }
 
 /* ======================== ANIMATIONS ======================== */
 @keyframes cp-rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
