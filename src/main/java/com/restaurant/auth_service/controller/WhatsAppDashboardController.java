@@ -1,6 +1,5 @@
 package com.restaurant.auth_service.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.restaurant.auth_service.service.WhatsAppCoreService;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,16 +18,13 @@ public class WhatsAppDashboardController {
 
     private final JdbcTemplate jdbc;
     private final WhatsAppCoreService coreService;
-    private final ObjectMapper objectMapper;
 
     public WhatsAppDashboardController(
             JdbcTemplate jdbc,
-            WhatsAppCoreService coreService,
-            ObjectMapper objectMapper
+            WhatsAppCoreService coreService
     ) {
         this.jdbc = jdbc;
         this.coreService = coreService;
-        this.objectMapper = objectMapper;
     }
 
     @GetMapping("/conversations")
@@ -136,12 +132,12 @@ public class WhatsAppDashboardController {
         String triggerValue = String.valueOf(body.getOrDefault("triggerValue", "")).trim();
         String handoffAction = String.valueOf(body.getOrDefault("handoffAction", "NONE")).trim().toUpperCase();
 
-        String replyJson;
-        try {
-            replyJson = objectMapper.writeValueAsString(Map.of("text", replyText));
-        } catch (Exception ex) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to serialize reply payload");
-        }
+        String escaped = replyText
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+        String replyJson = "{\"text\":\"" + escaped + "\"}";
 
         UUID id = jdbc.queryForObject("""
             INSERT INTO wa_chatbot_rules (
