@@ -605,6 +605,9 @@ export default function CounterPOS() {
               <button onClick={handlePrintReceipt} className="cp-print-btn">
                 🖨️ {t('posPrintDownloadBillBtn')}
               </button>
+              <button onClick={handleExitReceipt} className="cp-done-btn">
+                {t('tbDoneBtn')}
+              </button>
             </div>
           </div>
         </div>
@@ -1127,6 +1130,10 @@ const css = `
 .cp-recent-phone { font-size: 13px; color: var(--ink-faint); font-weight: 600; }
 .cp-recent-del { font-family: inherit; background: transparent; border: none; cursor: pointer; font-size: 16px; padding: 6px 8px; border-radius: 10px; transition: background .2s, transform .2s; }
 .cp-recent-del:hover { background: #fee2e2; transform: scale(1.18) rotate(-8deg); }
+
+.cp-done-btn { flex: 1; font-family: inherit; padding: 14px; border-radius: 14px; font-size: 15px; font-weight: 800; color: var(--teal-d); background: #fff; border: 2px solid var(--teal-l); cursor: pointer; transition: transform .2s, background .2s, color .2s, box-shadow .2s; }
+.cp-done-btn:hover { background: linear-gradient(135deg, var(--teal), var(--teal-l)); color: #fff; transform: translateY(-2px); box-shadow: 0 10px 22px rgba(13, 148, 136, .35); }
+.cp-done-btn:active { transform: scale(.98); }
 
 /* Customer search */
 .cp-result-list { max-height: 300px; margin-bottom: 8px; }
