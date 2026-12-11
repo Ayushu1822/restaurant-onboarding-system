@@ -16,6 +16,31 @@ const TABS = [
   { id: "settings", label: "Webhook & Settings", shortLabel: "Settings", icon: "settings" },
 ];
 
+function BrandLogo() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="34"
+      height="34"
+      viewBox="0 0 48 48"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path
+        d="M39.41 16.82A17 17 0 1 1 28.4 7.58"
+        stroke="#1f2937"
+        strokeWidth="5"
+      />
+      <path
+        d="M15.5 25.5L22.5 32.5L36 13.5"
+        stroke="#e8590c"
+        strokeWidth="5"
+      />
+    </svg>
+  );
+}
+
 function NavIcon({ type }) {
   const paths = {
     inbox: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
@@ -395,12 +420,19 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waBrandLeft {
           display: flex;
+          align-items: center;
+          gap: 10px;
+          text-align: left;
+        }
+
+        .waBrandText {
+          display: flex;
           flex-direction: column;
           align-items: flex-start;
           text-align: left;
         }
 
-        .waBrandLeft strong {
+        .waBrandText strong {
           font-size: 18px;
           font-weight: 800;
           letter-spacing: -0.02em;
@@ -409,7 +441,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           text-align: left;
         }
 
-        .waBrandLeft small {
+        .waBrandText small {
           margin-top: 2px;
           font-size: 11px;
           font-weight: 700;
@@ -571,27 +603,27 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         .waContentArea {
           flex: 1;
           min-width: 0;
+          width: 100%;
           height: 100%;
           overflow-y: auto;
           overflow-x: hidden;
-          padding: 16px 20px 28px;
+          padding: 16px 20px 32px;
           display: flex;
           flex-direction: column;
-          align-items: flex-start;
+          align-items: stretch;
           text-align: left;
-          gap: 12px;
+          gap: 14px;
         }
 
-        .waHeroCompact {
+        .waHeroFull {
           width: 100%;
-          max-width: 940px;
           display: flex;
           flex-wrap: wrap;
           align-items: center;
           justify-content: space-between;
-          gap: 12px;
-          padding: 14px 20px;
-          border-radius: 16px;
+          gap: 14px;
+          padding: 16px 22px;
+          border-radius: 18px;
           background: linear-gradient(125deg, #10593c 0%, #083d28 100%);
           color: #ffffff;
           text-align: left;
@@ -601,54 +633,47 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           text-align: left;
         }
 
-        .waHeroCompact h1 {
+        .waHeroFull h1 {
           margin: 0;
-          font-size: 19px;
+          font-size: 20px;
           font-weight: 800;
           color: #ffffff;
           text-transform: uppercase;
           text-align: left;
         }
 
-        .waHeroCompact p {
-          margin: 2px 0 0;
-          font-size: 12px;
-          color: rgba(255, 255, 255, 0.86);
-          text-align: left;
-        }
-
         .waStatsRow {
           display: flex;
-          gap: 8px;
+          gap: 10px;
         }
 
         .waStatBox {
-          padding: 6px 12px;
-          border-radius: 10px;
+          min-width: 96px;
+          padding: 8px 14px;
+          border-radius: 12px;
           background: rgba(255, 255, 255, 0.14);
           text-align: center;
         }
 
         .waStatBox b {
           display: block;
-          font-size: 16px;
+          font-size: 17px;
           line-height: 1.1;
         }
 
         .waStatBox small {
-          font-size: 10.5px;
+          font-size: 11px;
           opacity: 0.85;
         }
 
         .waBanner {
           width: 100%;
-          max-width: 940px;
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 12px;
-          padding: 9px 14px;
-          border-radius: 11px;
+          padding: 10px 14px;
+          border-radius: 12px;
           font-size: 12.5px;
           font-weight: 700;
           text-align: left;
@@ -666,15 +691,14 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           color: #991b1b;
         }
 
-        .waInboxCompact {
+        .waInboxFull {
           width: 100%;
-          max-width: 940px;
           display: grid;
-          grid-template-columns: 260px 1fr;
-          height: 390px;
+          grid-template-columns: 300px 1fr;
+          height: 440px;
           background: #ffffff;
           border: 1.5px solid #dcebe3;
-          border-radius: 16px;
+          border-radius: 18px;
           overflow: hidden;
           text-align: left;
         }
@@ -688,7 +712,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         }
 
         .waSearchForm {
-          padding: 9px;
+          padding: 10px;
           border-bottom: 1px solid #e2ece7;
           display: flex;
           gap: 6px;
@@ -696,10 +720,10 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waInput {
           flex: 1;
-          height: 34px;
-          padding: 0 10px;
+          height: 36px;
+          padding: 0 11px;
           border: 1.5px solid #d8e5de;
-          border-radius: 8px;
+          border-radius: 9px;
           background: #ffffff;
           color: var(--ink);
           font-family: inherit;
@@ -717,7 +741,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         }
 
         .waConvItem {
-          padding: 9px 11px;
+          padding: 10px 12px;
           border-bottom: 1px solid #eef4f0;
           cursor: pointer;
           text-align: left;
@@ -743,7 +767,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waChatHeader {
           background: #ffffff;
-          padding: 9px 14px;
+          padding: 10px 16px;
           border-bottom: 1px solid #dcebe3;
           display: flex;
           align-items: center;
@@ -754,18 +778,18 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waMessagesBox {
           flex: 1;
-          padding: 10px 14px;
+          padding: 12px 16px;
           overflow-y: auto;
           display: flex;
           flex-direction: column;
-          gap: 7px;
+          gap: 8px;
         }
 
         .waBubble {
-          max-width: 74%;
-          padding: 7px 11px;
-          border-radius: 11px;
-          font-size: 12.5px;
+          max-width: 72%;
+          padding: 8px 12px;
+          border-radius: 12px;
+          font-size: 13px;
           text-align: left;
         }
 
@@ -783,19 +807,18 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waComposer {
           background: #ffffff;
-          padding: 9px 12px;
+          padding: 10px 14px;
           border-top: 1px solid #dcebe3;
           display: flex;
           gap: 8px;
         }
 
-        .waCardCompact {
+        .waCardFull {
           width: 100%;
-          max-width: 940px;
           background: #ffffff;
           border: 1.5px solid #dcebe3;
-          border-radius: 16px;
-          padding: 14px 16px;
+          border-radius: 18px;
+          padding: 16px 18px;
           text-align: left;
         }
 
@@ -810,17 +833,17 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waCardTitle {
           margin: 0;
-          font-size: 14px;
+          font-size: 14.5px;
           font-weight: 800;
           color: var(--ink);
           text-align: left;
         }
 
         .waBtnPrimary {
-          height: 34px;
-          padding: 0 14px;
+          height: 36px;
+          padding: 0 16px;
           border: 0;
-          border-radius: 8px;
+          border-radius: 9px;
           background: linear-gradient(135deg, var(--brand-l), var(--brand-d));
           color: #ffffff;
           font-family: inherit;
@@ -831,14 +854,14 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         }
 
         .waBtnSecondary {
-          height: 32px;
-          padding: 0 10px;
+          height: 33px;
+          padding: 0 11px;
           border: 1.5px solid #cbd5e1;
-          border-radius: 8px;
+          border-radius: 9px;
           background: #ffffff;
           color: #334155;
           font-family: inherit;
-          font-size: 11.5px;
+          font-size: 12px;
           font-weight: 700;
           cursor: pointer;
           white-space: nowrap;
@@ -846,8 +869,8 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waFormGrid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-          gap: 8px;
+          grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+          gap: 10px;
           margin-top: 8px;
         }
 
@@ -859,13 +882,13 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         .waTable {
           width: 100%;
           border-collapse: collapse;
-          font-size: 12px;
+          font-size: 12.5px;
           text-align: left;
         }
 
         .waTable th {
           text-align: left;
-          padding: 8px 10px;
+          padding: 8px 12px;
           border-bottom: 1.5px solid #dcebe3;
           background: #f4faf7;
           color: var(--brand-d);
@@ -873,7 +896,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waTable td {
           text-align: left;
-          padding: 8px 10px;
+          padding: 8px 12px;
           border-bottom: 1px solid #eef3f0;
         }
 
@@ -886,10 +909,10 @@ export default function WhatsAppDashboard({ user, onLogout }) {
             height: 56px;
             padding: 6px 14px;
           }
-          .waBrandLeft strong {
+          .waBrandText strong {
             font-size: 16px;
           }
-          .waBrandLeft small {
+          .waBrandText small {
             font-size: 10px;
           }
           .waAdminPill {
@@ -906,13 +929,13 @@ export default function WhatsAppDashboard({ user, onLogout }) {
             padding: 12px 12px 82px;
             gap: 10px;
           }
-          .waHeroCompact {
+          .waHeroFull {
             padding: 12px 14px;
             border-radius: 14px;
             flex-direction: column;
             align-items: flex-start;
           }
-          .waHeroCompact h1 {
+          .waHeroFull h1 {
             font-size: 17px;
           }
           .waStatsRow {
@@ -922,12 +945,13 @@ export default function WhatsAppDashboard({ user, onLogout }) {
             gap: 6px;
           }
           .waStatBox {
+            min-width: 0;
             padding: 6px 8px;
           }
           .waStatBox b {
             font-size: 15px;
           }
-          .waInboxCompact {
+          .waInboxFull {
             grid-template-columns: 1fr;
             height: auto;
             border-radius: 14px;
@@ -935,7 +959,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           .waConvSidebar {
             border-right: 0;
             border-bottom: 1.5px solid #dcebe3;
-            max-height: 155px;
+            max-height: 160px;
           }
           .waChatHeader {
             flex-wrap: wrap;
@@ -949,7 +973,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           .waBubble {
             max-width: 86%;
           }
-          .waCardCompact {
+          .waCardFull {
             padding: 12px;
             border-radius: 14px;
           }
@@ -991,8 +1015,11 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
       <header className="waTopbar">
         <div className="waBrandLeft">
-          <strong>Orders24</strong>
-          <small>WhatsApp Cloud Admin</small>
+          <BrandLogo />
+          <div className="waBrandText">
+            <strong>Orders24</strong>
+            <small>WhatsApp Cloud Admin</small>
+          </div>
         </div>
 
         <div className="waTopRight">
@@ -1048,10 +1075,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         </aside>
 
         <main className="waContentArea">
-          <section className="waHeroCompact">
+          <section className="waHeroFull">
             <div className="waHeroText">
               <h1>{currentTabMeta.label}</h1>
-              <p>{WA_API}</p>
             </div>
             <div className="waStatsRow">
               <div className="waStatBox">
@@ -1090,15 +1116,15 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
           {loading && (
             <div
-              className="waCardCompact"
-              style={{ fontSize: "12px", color: "#475569" }}
+              className="waCardFull"
+              style={{ fontSize: "12.5px", color: "#475569" }}
             >
               Loading…
             </div>
           )}
 
           {!loading && activeTab === "inbox" && (
-            <div className="waInboxCompact">
+            <div className="waInboxFull">
               <aside className="waConvSidebar">
                 <form className="waSearchForm" onSubmit={handleSearchSubmit}>
                   <input
@@ -1277,7 +1303,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           )}
 
           {!loading && activeTab === "contacts" && (
-            <div className="waCardCompact">
+            <div className="waCardFull">
               <div className="waCardHead">
                 <h2 className="waCardTitle">Contacts ({contacts.length})</h2>
                 <button
@@ -1324,7 +1350,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           )}
 
           {!loading && activeTab === "templates" && (
-            <div className="waCardCompact">
+            <div className="waCardFull">
               <div className="waCardHead">
                 <h2 className="waCardTitle">Templates ({templates.length})</h2>
                 <button
@@ -1374,7 +1400,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
           {!loading && activeTab === "rules" && (
             <>
-              <div className="waCardCompact">
+              <div className="waCardFull">
                 <div className="waCardHead">
                   <h2 className="waCardTitle">Automation Rules</h2>
                 </div>
@@ -1453,7 +1479,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                 </form>
               </div>
 
-              <div className="waCardCompact">
+              <div className="waCardFull">
                 <div className="waCardHead">
                   <h2 className="waCardTitle">Rules ({rules.length})</h2>
                 </div>
@@ -1501,7 +1527,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
           {!loading && activeTab === "settings" && (
             <>
-              <div className="waCardCompact">
+              <div className="waCardFull">
                 <div className="waCardHead">
                   <h2 className="waCardTitle">Webhook & Settings</h2>
                   <button
@@ -1544,7 +1570,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                 </div>
               </div>
 
-              <div className="waCardCompact">
+              <div className="waCardFull">
                 <div className="waCardHead">
                   <h2 className="waCardTitle">
                     Recent Webhook Events ({settingsData.recentEvents.length})
