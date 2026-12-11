@@ -7,7 +7,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -33,7 +32,7 @@ public class WhatsAppDashboardController {
     }
 
     @GetMapping("/conversations")
-    public List> listConversations(@RequestParam(required = false) String q) {
+    public Object listConversations(@RequestParam(required = false) String q) {
         String search = (q == null || q.isBlank()) ? "%" : "%" + q.trim().toLowerCase() + "%";
         return jdbc.queryForList("""
             SELECT c.id, c.state, c.bot_mode, c.unread_count, c.last_message_at, c.last_customer_message_at,
@@ -47,7 +46,7 @@ public class WhatsAppDashboardController {
     }
 
     @GetMapping("/conversations/{id}/messages")
-    public List> getMessages(@PathVariable UUID id) {
+    public Object getMessages(@PathVariable UUID id) {
         jdbc.update("UPDATE wa_conversations SET unread_count = 0 WHERE id = ?", id);
         return jdbc.queryForList("""
             SELECT id, direction, message_type, text_body, template_name, status, error_code, safe_error_message, created_at
@@ -89,7 +88,7 @@ public class WhatsAppDashboardController {
     }
 
     @GetMapping("/contacts")
-    public List> listContacts() {
+    public Object listContacts() {
         return jdbc.queryForList("""
             SELECT id, wa_id, phone_e164, display_name, opt_in_status, created_at
             FROM wa_contacts
@@ -98,7 +97,7 @@ public class WhatsAppDashboardController {
     }
 
     @GetMapping("/templates")
-    public List> listTemplates() {
+    public Object listTemplates() {
         return jdbc.queryForList("""
             SELECT id, name, language, category, status, components_json::text AS components, last_synced_at
             FROM wa_message_templates
@@ -107,7 +106,7 @@ public class WhatsAppDashboardController {
     }
 
     @GetMapping("/rules")
-    public List> listRules() {
+    public Object listRules() {
         return jdbc.queryForList("""
             SELECT id, name, priority, trigger_type, trigger_value, reply_type, reply_payload_json::text AS reply_payload, enabled, handoff_action
             FROM wa_chatbot_rules
@@ -157,10 +156,10 @@ public class WhatsAppDashboardController {
 
     @GetMapping("/settings/status")
     public Map<String, Object> getSettingsStatus() {
-        List> settings = jdbc.queryForList(
+        Object settings = jdbc.queryForList(
                 "SELECT setting_key, nonsecret_value, updated_at FROM wa_app_settings ORDER BY setting_key ASC"
         );
-        List> recentEvents = jdbc.queryForList("""
+        Object recentEvents = jdbc.queryForList("""
             SELECT id, processing_status, attempts, received_at, processed_at, last_error
             FROM wa_webhook_events
             ORDER BY received_at DESC
