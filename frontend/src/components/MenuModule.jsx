@@ -391,30 +391,35 @@ export default function MenuModule() {
                   return (
                     <div key={cat} className="mn-cat-block">
                       <div className="mn-cat-header">{cat}</div>
-                      <div className="mn-cat-card">
+                      <div className="mn-item-grid">
                         {catItems.map((item) => {
                           const isLive = item.status === 'LIVE';
                           const itemTitle = getLocalizedField(item, 'itemName') || item.itemName;
                           const itemDesc = getLocalizedField(item, 'description') || item.description;
 
                           return (
-                            <div key={item.id} className="mn-item-row">
-                              <div className="mn-item-left">
-                                <span className={`mn-dot ${isLive ? 'is-live' : 'is-paused'}`}></span>
-                                <div>
+                            <div key={item.id} className={`mn-item-card ${isLive ? '' : 'is-paused'}`}>
+                              <div className="mn-item-card-top">
+                                <div className="mn-item-card-title">
+                                  <span className={`mn-dot ${isLive ? 'is-live' : 'is-paused'}`}></span>
                                   <span className="mn-item-name">{itemTitle}</span>
-                                  {itemDesc && <div className="mn-item-desc">{itemDesc}</div>}
+                                </div>
+                                <div className="mn-item-card-actions">
+                                  <button onClick={() => handleOpenEditItem(item)} title="Edit item" aria-label="Edit item" className="mn-edit-btn">✏️</button>
+                                  <button onClick={() => handleDeleteItem(item.id, itemTitle)} title={t('tbDeleteBtn')} aria-label="Delete item" className="mn-delete-btn">🗑️</button>
                                 </div>
                               </div>
-                              <div className="mn-item-right">
-                                <span className="mn-tax-chip">🏷️ {item.taxGroup}</span>
+
+                              {itemDesc && <div className="mn-item-desc">{itemDesc}</div>}
+
+                              <div className="mn-item-card-bottom">
                                 <span className="mn-price">₹{Number(item.unitPrice || 0).toFixed(2)}</span>
-                                <button onClick={() => handleToggleStatus(item.id, item.status)} className={`mn-toggle ${isLive ? 'is-live' : 'is-paused'}`}>
-                                  {isLive ? `🟢 ${t('mnStatusLive')}` : `🔴 ${t('mnStatusPaused')}`}
-                                </button>
-                                <button onClick={() => handleOpenEditItem(item)} title="Edit item" aria-label="Edit item" className="mn-edit-btn">✏️</button>
-                                <button onClick={() => handleDeleteItem(item.id, itemTitle)} title={t('tbDeleteBtn')} aria-label="Delete item" className="mn-delete-btn">🗑️</button>
+                                <span className="mn-tax-chip">🏷️ {item.taxGroup}</span>
                               </div>
+
+                              <button onClick={() => handleToggleStatus(item.id, item.status)} className={`mn-toggle ${isLive ? 'is-live' : 'is-paused'}`}>
+                                {isLive ? `🟢 ${t('mnStatusLive')}` : `🔴 ${t('mnStatusPaused')}`}
+                              </button>
                             </div>
                           );
                         })}
@@ -1222,6 +1227,30 @@ const css = `
 .mn-edit-btn:hover { background: #dbeafe; transform: scale(1.15) rotate(8deg); }
 .mn-delete-btn:hover { background: #fee2e2; transform: scale(1.15) rotate(-8deg); }
 .mn-edit-btn:active, .mn-delete-btn:active { transform: scale(0.92); }
+
+/* Rectangular item cards (same style as Tables / Counter POS) */
+.mn-item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.mn-item-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+  animation: mn-fade 0.4s ease both;
+}
+.mn-item-card:hover { border-color: var(--green); background: #f0fdf9; transform: translateY(-4px); box-shadow: 0 16px 28px -12px rgba(5, 150, 105, 0.3); }
+.mn-item-card.is-paused { border-color: #fecaca; background: #fffafa; }
+.mn-item-card.is-paused:hover { border-color: #f87171; background: #fff5f5; box-shadow: 0 16px 28px -12px rgba(239, 68, 68, 0.25); }
+.mn-item-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.mn-item-card-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mn-item-card-actions { display: flex; gap: 2px; flex-shrink: 0; margin: -4px -6px 0 0; }
+.mn-item-card-bottom { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mn-item-card .mn-price { min-width: 0; text-align: left; font-size: 17px; color: var(--green); }
+.mn-item-card .mn-toggle { align-self: flex-start; }
 
 /* ---------- Other tabs ---------- */
 .mn-card-box {
