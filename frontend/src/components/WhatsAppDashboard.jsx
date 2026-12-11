@@ -19,9 +19,7 @@ const TABS = [
 function NavIcon({ type }) {
   const paths = {
     inbox: (
-      <>
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-      </>
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
     ),
     contacts: (
       <>
@@ -40,14 +38,12 @@ function NavIcon({ type }) {
       </>
     ),
     rules: (
-      <>
-        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-      </>
+      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
     ),
     settings: (
       <>
         <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06-.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
       </>
     ),
   };
@@ -118,8 +114,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         ? `${WA_API}/conversations?q=${encodeURIComponent(query.trim())}`
         : `${WA_API}/conversations`;
       const res = await fetch(url);
-      if (!res.ok)
+      if (!res.ok) {
         throw new Error(`Conversations request failed (HTTP ${res.status})`);
+      }
       const data = await res.json();
       const list = Array.isArray(data) ? data : [];
       setConversations(list);
@@ -144,7 +141,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
       const res = await fetch(
         `${WA_API}/conversations/${conversationId}/messages`
       );
-      if (!res.ok) throw new Error(`Messages request failed (HTTP ${res.status})`);
+      if (!res.ok) {
+        throw new Error(`Messages request failed (HTTP ${res.status})`);
+      }
       const data = await res.json();
       setMessages(Array.isArray(data) ? data : []);
     } catch (err) {
@@ -157,7 +156,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
     setError("");
     try {
       const res = await fetch(`${WA_API}/contacts`);
-      if (!res.ok) throw new Error(`Contacts request failed (HTTP ${res.status})`);
+      if (!res.ok) {
+        throw new Error(`Contacts request failed (HTTP ${res.status})`);
+      }
       const data = await res.json();
       setContacts(Array.isArray(data) ? data : []);
     } catch (err) {
@@ -172,8 +173,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
     setError("");
     try {
       const res = await fetch(`${WA_API}/templates`);
-      if (!res.ok)
+      if (!res.ok) {
         throw new Error(`Templates request failed (HTTP ${res.status})`);
+      }
       const data = await res.json();
       setTemplates(Array.isArray(data) ? data : []);
     } catch (err) {
@@ -188,7 +190,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
     setError("");
     try {
       const res = await fetch(`${WA_API}/rules`);
-      if (!res.ok) throw new Error(`Rules request failed (HTTP ${res.status})`);
+      if (!res.ok) {
+        throw new Error(`Rules request failed (HTTP ${res.status})`);
+      }
       const data = await res.json();
       setRules(Array.isArray(data) ? data : []);
     } catch (err) {
@@ -203,8 +207,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
     setError("");
     try {
       const res = await fetch(`${WA_API}/settings/status`);
-      if (!res.ok)
+      if (!res.ok) {
         throw new Error(`Settings request failed (HTTP ${res.status})`);
+      }
       const data = await res.json();
       setSettingsData({
         settings: Array.isArray(data?.settings) ? data.settings : [],
@@ -264,8 +269,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           body: JSON.stringify({ type: "text", text: draftText.trim() }),
         }
       );
-      if (!res.ok)
+      if (!res.ok) {
         throw new Error(`Send message failed (HTTP ${res.status})`);
+      }
       setDraftText("");
       setNotice("Outbound message queued.");
       await fetchMessages(selectedConv.id);
@@ -289,8 +295,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           body: JSON.stringify({ botMode: nextMode }),
         }
       );
-      if (!res.ok)
+      if (!res.ok) {
         throw new Error(`Bot mode update failed (HTTP ${res.status})`);
+      }
       setSelectedConv((prev) =>
         prev ? { ...prev, bot_mode: nextMode } : prev
       );
@@ -319,7 +326,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           handoffAction: newRule.handoffAction,
         }),
       });
-      if (!res.ok) throw new Error(`Create rule failed (HTTP ${res.status})`);
+      if (!res.ok) {
+        throw new Error(`Create rule failed (HTTP ${res.status})`);
+      }
       setNewRule({
         name: "",
         priority: 10,
@@ -335,8 +344,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
     }
   };
 
-  const currentTabMeta =
-    TABS.find((t) => t.id === activeTab) || TABS[0];
+  const currentTabMeta = TABS.find((t) => t.id === activeTab) || TABS[0];
 
   return (
     <div className="waRoot">
@@ -1155,9 +1163,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
             </div>
           )}
 
-          {loading && <div className="waSkeleton" />}
-
-          {!loading && activeTab === "inbox" && (
+          {loading ? (
+            <div className="waSkeleton" />
+          ) : activeTab === "inbox" ? (
             <div className="waInboxGrid">
               <aside className="waConvSidebar">
                 <form className="waSearchForm" onSubmit={handleSearchSubmit}>
@@ -1334,9 +1342,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                 )}
               </section>
             </div>
-          )}
-
-          {!loading && activeTab === "contacts" && (
+          ) : activeTab === "contacts" ? (
             <div className="waCard">
               <div
                 style={{
@@ -1368,22 +1374,28 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {contacts.map((c) => (
-                      <tr key={c.id}>
-                        <td>{c.display_name || "—"}</td>
-                        <td>{c.phone_e164 || "—"}</td>
-                        <td>{c.wa_id}</td>
-                        <td>{c.opt_in_status || "OPTED_IN"}</td>
-                        <td>{formatTime(c.created_at)}</td>
+                    {contacts.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ color: "#64748b" }}>
+                          No contacts synced yet.
+                        </td>
                       </tr>
-                    ))}
+                    ) : (
+                      contacts.map((c) => (
+                        <tr key={c.id}>
+                          <td>{c.display_name || "—"}</td>
+                          <td>{c.phone_e164 || "—"}</td>
+                          <td>{c.wa_id}</td>
+                          <td>{c.opt_in_status || "OPTED_IN"}</td>
+                          <td>{formatTime(c.created_at)}</td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
-          )}
-
-          {!loading && activeTab === "templates" && (
+          ) : activeTab === "templates" ? (
             <div className="waCard">
               <div
                 style={{
@@ -1415,24 +1427,30 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {templates.map((t) => (
-                      <tr key={t.id}>
-                        <td>
-                          <strong>{t.name}</strong>
+                    {templates.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ color: "#64748b" }}>
+                          No message templates synced yet.
                         </td>
-                        <td>{t.language}</td>
-                        <td>{t.category}</td>
-                        <td>{t.status}</td>
-                        <td>{formatTime(t.last_synced_at)}</td>
                       </tr>
-                    ))}
+                    ) : (
+                      templates.map((t) => (
+                        <tr key={t.id}>
+                          <td>
+                            <strong>{t.name}</strong>
+                          </td>
+                          <td>{t.language}</td>
+                          <td>{t.category}</td>
+                          <td>{t.status}</td>
+                          <td>{formatTime(t.last_synced_at)}</td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
-          )}
-
-          {!loading && activeTab === "rules" && (
+          ) : activeTab === "rules" ? (
             <>
               <div className="waCard">
                 <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 800 }}>
@@ -1540,28 +1558,34 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {rules.map((r) => (
-                        <tr key={r.id}>
-                          <td>{r.priority}</td>
-                          <td>
-                            <strong>{r.name}</strong>
+                      {rules.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} style={{ color: "#64748b" }}>
+                            No automation rules configured yet.
                           </td>
-                          <td>
-                            {r.trigger_type}: {r.trigger_value || "*"}
-                          </td>
-                          <td>{r.reply_payload}</td>
-                          <td>{r.handoff_action || "NONE"}</td>
-                          <td>{String(r.enabled)}</td>
                         </tr>
-                      ))}
+                      ) : (
+                        rules.map((r) => (
+                          <tr key={r.id}>
+                            <td>{r.priority}</td>
+                            <td>
+                              <strong>{r.name}</strong>
+                            </td>
+                            <td>
+                              {r.trigger_type}: {r.trigger_value || "*"}
+                            </td>
+                            <td>{r.reply_payload}</td>
+                            <td>{r.handoff_action || "NONE"}</td>
+                            <td>{String(r.enabled)}</td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
               </div>
             </>
-          )}
-
-          {!loading && activeTab === "settings" && (
+          ) : (
             <>
               <div className="waCard">
                 <div
@@ -1592,15 +1616,23 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {settingsData.settings.map((s, idx) => (
-                        <tr key={s.setting_key || idx}>
-                          <td>
-                            <strong>{s.setting_key}</strong>
+                      {settingsData.settings.length === 0 ? (
+                        <tr>
+                          <td colSpan={3} style={{ color: "#64748b" }}>
+                            No non-secret settings found.
                           </td>
-                          <td>{s.nonsecret_value}</td>
-                          <td>{formatTime(s.updated_at)}</td>
                         </tr>
-                      ))}
+                      ) : (
+                        settingsData.settings.map((s, idx) => (
+                          <tr key={s.setting_key || idx}>
+                            <td>
+                              <strong>{s.setting_key}</strong>
+                            </td>
+                            <td>{s.nonsecret_value}</td>
+                            <td>{formatTime(s.updated_at)}</td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1614,7 +1646,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                     fontWeight: 800,
                   }}
                 >
-                  Recent Webhook Events
+                  Recent Webhook Events ({settingsData.recentEvents.length})
                 </h2>
                 <div className="waTableWrap">
                   <table className="waTable">
@@ -1628,17 +1660,25 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {settingsData.recentEvents.map((ev, idx) => (
-                        <tr key={ev.id || idx}>
-                          <td>
-                            <strong>{ev.processing_status}</strong>
+                      {settingsData.recentEvents.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} style={{ color: "#64748b" }}>
+                            No recent webhook events recorded.
                           </td>
-                          <td>{ev.attempts}</td>
-                          <td>{formatTime(ev.received_at)}</td>
-                          <td>{formatTime(ev.processed_at)}</td>
-                          <td>{ev.last_error || "—"}</td>
                         </tr>
-                      ))}
+                      ) : (
+                        settingsData.recentEvents.map((ev, idx) => (
+                          <tr key={ev.id || idx}>
+                            <td>
+                              <strong>{ev.processing_status}</strong>
+                            </td>
+                            <td>{ev.attempts}</td>
+                            <td>{formatTime(ev.received_at)}</td>
+                            <td>{formatTime(ev.processed_at)}</td>
+                            <td>{ev.last_error || "—"}</td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
