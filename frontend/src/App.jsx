@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import LoginScreen from "./components/LoginScreen";
 import Dashboard from "./components/Dashboard";
 import SuperAdminDashboard from "./components/SuperAdminDashboard";
+import WhatsAppDashboard from "./components/WhatsAppDashboard";
 import { LanguageProvider } from "./components/LanguageContext";
 
 const getStoredAuthItem = (key) =>
@@ -81,6 +82,8 @@ export default function App() {
         <LoginScreen onLoginSuccess={handleLoginSuccess} />
       ) : user?.role === "SUPER_ADMIN" ? (
         <SuperAdminDashboard user={user} onLogout={handleLogout} />
+      ) : user?.role === "WHATSAPP_ADMIN" ? (
+        <WhatsAppDashboard user={user} onLogout={handleLogout} />
       ) : (
         <Dashboard user={user} onLogout={handleLogout} />
       )}

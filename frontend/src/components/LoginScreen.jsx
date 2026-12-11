@@ -9,6 +9,14 @@ const API_BASE_URL = (
 
 const GOOGLE_AUTH_URL = import.meta.env.VITE_GOOGLE_AUTH_URL;
 
+const WHATSAPP_ADMIN_DEFAULT_MODULES = [
+  'WHATSAPP_INBOX',
+  'WHATSAPP_CONTACTS',
+  'WHATSAPP_TEMPLATES',
+  'WHATSAPP_AUTOMATION',
+  'WHATSAPP_SETTINGS'
+];
+
 const INITIAL_FORM = {
   businessName: '',
   ownerName: '',
@@ -241,6 +249,10 @@ export default function LoginScreen({ onLoginSuccess }) {
       }
 
       resolvedRole = resolvedRole || 'RESTAURANT_USER';
+      if (resolvedRole === 'WHATSAPP_ADMIN' && (!Array.isArray(resolvedModules) || resolvedModules.length === 0)) {
+        resolvedModules = WHATSAPP_ADMIN_DEFAULT_MODULES;
+      }
+
       storage.setItem('user_role', resolvedRole);
       if (Array.isArray(resolvedModules)) {
         storage.setItem('allowed_modules', JSON.stringify(resolvedModules));
@@ -250,7 +262,8 @@ export default function LoginScreen({ onLoginSuccess }) {
         ...data,
         email: loginEmail,
         role: resolvedRole,
-        allowedModules: resolvedModules
+        allowedModules: resolvedModules,
+        redirectTo: resolvedRole === 'WHATSAPP_ADMIN' ? '/whatsapp-dashboard' : undefined
       });
     } catch {
       setMessage('Could not connect to the server. Please try again.');
