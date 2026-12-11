@@ -10,11 +10,12 @@ const API_BASE_URL = (
 const DEFAULT_CATEGORIES = ['Combos', 'Starters', 'Biryanis', 'Sandwiches', 'Burgers', 'Main Course'];
 const AVAILABLE_ICONS = ['🍽️', '🌐', '☕', '🍕', '🥪', '🍦', '🍷', '🍺', '🍲', '🎂', '🥗', '☀️', '🌙', '✨', '⭐', '🍴'];
 
+const EMPTY_ITEM_FORM = { itemName: '', description: '', unitPrice: '', category: 'Main Course', taxGroup: 'Standard Restaurant (5%)' };
+
 export default function MenuModule() {
   const { t, getLocalizedField } = useLanguage();
   const [menuItems, setMenuItems] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ text: '', type: '' });
 
   // Two-tier navigation: null = menu list view, object = inside specific menu view
@@ -60,17 +61,16 @@ export default function MenuModule() {
   const [showAddAddonModal, setShowAddAddonModal] = useState(false);
   const [showPausedModal, setShowPausedModal] = useState(false);
 
-  // Form states matching screenshots
+  // The item currently being edited (null = adding a new item)
+  const [editingItem, setEditingItem] = useState(null);
+
+  // Form states
   const [newMenuForm, setNewMenuForm] = useState({ name: '', description: '', icon: '🍽️', channel: 'In-house' });
-  const [newItemForm, setNewItemForm] = useState({ itemName: '', description: '', unitPrice: '', category: 'Main Course', taxGroup: 'Standard Restaurant (5%)' });
+  const [newItemForm, setNewItemForm] = useState(EMPTY_ITEM_FORM);
   const [newCatForm, setNewCatForm] = useState({ name: '', displayName: '' });
   const [newVarName, setNewVarName] = useState('');
   const [newGroupForm, setNewGroupForm] = useState({ name: '', displayName: '' });
   const [newAddonForm, setNewAddonForm] = useState({ name: '', price: '', tag: '', group: 'Spices', description: '', available: true });
-
-  // Hover states for reactive UI
-  const [hoveredCard, setHoveredCard] = useState(null);
-  const [hoveredBtn, setHoveredBtn] = useState(null);
 
   useEffect(() => {
     if (!userEmail) {
@@ -148,15 +148,40 @@ export default function MenuModule() {
       .catch(err => console.error("Delete error:", err));
   };
 
+  const getDefaultTaxGroup = () => taxGroups[0]?.name || 'Standard Restaurant (5%)';
+
   const handleOpenAddItemModal = () => {
-    const defaultTg = taxGroups[0]?.name || 'Standard Restaurant (5%)';
-    setNewItemForm(prev => ({ ...prev, taxGroup: prev.taxGroup || defaultTg }));
+    setEditingItem(null);
+    setNewItemForm({ ...EMPTY_ITEM_FORM, taxGroup: getDefaultTaxGroup() });
     setShowAddItemModal(true);
+  };
+
+  // Opens the same form, prefilled with the item's current values
+  const handleOpenEditItem = (item) => {
+    setEditingItem(item);
+    setNewItemForm({
+      itemName: item.itemName || '',
+      description: item.description || '',
+      unitPrice: item.unitPrice ?? '',
+      category: item.category || 'Main Course',
+      taxGroup: item.taxGroup || getDefaultTaxGroup()
+    });
+    setShowAddItemModal(true);
+  };
+
+  const handleCloseItemModal = () => {
+    setShowAddItemModal(false);
+    setEditingItem(null);
+    setNewItemForm({ ...EMPTY_ITEM_FORM, taxGroup: getDefaultTaxGroup() });
   };
 
   const handleSaveItem = (e) => {
     e.preventDefault();
-    if (!newItemForm.itemName || !newItemForm.unitPrice) return alert(t('mnEnterItemNamePriceAlert'));
+    if (!newItemForm.itemName || newItemForm.unitPrice === '' || newItemForm.unitPrice === null) {
+      return alert(t('mnEnterItemNamePriceAlert'));
+    }
+
+    const isEdit = Boolean(editingItem);
 
     const payload = {
       itemName: newItemForm.itemName,
@@ -164,13 +189,18 @@ export default function MenuModule() {
       category: newItemForm.category,
       unitPrice: Number(newItemForm.unitPrice),
       taxGroup: newItemForm.taxGroup,
-      catalogName: activeMenu ? activeMenu.name : 'Default In-House Menu',
-      status: 'LIVE',
+      catalogName: isEdit
+        ? (editingItem.catalogName || (activeMenu ? activeMenu.name : 'Default In-House Menu'))
+        : (activeMenu ? activeMenu.name : 'Default In-House Menu'),
+      status: isEdit ? (editingItem.status || 'LIVE') : 'LIVE',
       restaurantEmail: userEmail
     };
 
-    fetch(`${API_BASE_URL}/api/v1/menu`, {
-      method: 'POST',
+    const url = isEdit ? `${API_BASE_URL}/api/v1/menu/${editingItem.id}` : `${API_BASE_URL}/api/v1/menu`;
+    const method = isEdit ? 'PUT' : 'POST';
+
+    fetch(url, {
+      method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     })
@@ -178,16 +208,16 @@ export default function MenuModule() {
         if (res.ok) {
           const savedItem = await res.json().catch(() => ({}));
           const storedTaxMap = JSON.parse(localStorage.getItem(`itemTaxMap_${userEmail}`) || '{}');
-          if (savedItem.id) storedTaxMap[savedItem.id] = newItemForm.taxGroup;
+          const itemId = isEdit ? editingItem.id : savedItem.id;
+          if (itemId) storedTaxMap[itemId] = newItemForm.taxGroup;
           storedTaxMap[newItemForm.itemName] = newItemForm.taxGroup;
           localStorage.setItem(`itemTaxMap_${userEmail}`, JSON.stringify(storedTaxMap));
 
-          setShowAddItemModal(false);
-          setNewItemForm({ itemName: '', description: '', unitPrice: '', category: 'Main Course', taxGroup: taxGroups[0]?.name || 'Standard Restaurant (5%)' });
+          handleCloseItemModal();
           fetchData(userEmail);
-          showMsg(t('mnItemAddedToast'), 'success');
+          showMsg(isEdit ? 'Item updated successfully' : t('mnItemAddedToast'), 'success');
         } else {
-          alert(t('mnSaveItemFailAlert'));
+          alert(isEdit ? 'Could not update the item. Please try again.' : t('mnSaveItemFailAlert'));
         }
       })
       .catch(err => alert('Error: ' + err.message));
@@ -271,242 +301,247 @@ export default function MenuModule() {
 
   const dynamicCategories = Array.from(new Set([...DEFAULT_CATEGORIES, ...categories.map(c => c.name), ...menuItems.map(i => i.category).filter(Boolean)]));
 
+  const selectedTaxGroup = taxGroups.find(tg => tg.name === newItemForm.taxGroup);
+
   // ==========================================
   // VIEW 2: INSIDE A SPECIFIC MENU (5 TABS)
   // ==========================================
   if (activeMenu) {
     return (
-      <div className="mn">
+      <div className="mn-root">
         <style>{css}</style>
 
-        <div className="mn-header">
-          <div className="mn-header-left">
-            <button onClick={() => setActiveMenu(null)} className="mn-back-btn">← {t('mnBackToMenusBtn')}</button>
-            <div>
-              <h2 className="mn-title">
-                {activeMenu.icon} {getLocalizedField(activeMenu, 'name') || activeMenu.name}
-              </h2>
-              <p className="mn-subtitle">
-                {getLocalizedField(activeMenu, 'description') || activeMenu.description || t('mnMenuSubDefault')} · {t('mnChannelWord')}: {activeMenu.channel === 'Online' ? t('mnChannelOnline') : t('mnChannelInHouse')}
-              </p>
-            </div>
-          </div>
-
-          <div className="mn-header-actions">
-            {activeTab === 'items' && (
-              <button onClick={handleOpenAddItemModal} className="mn-primary-btn">+ {t('mnAddItemBtn')}</button>
-            )}
-            {activeTab === 'categories' && (
-              <button onClick={() => setShowAddCategoryModal(true)} className="mn-primary-btn">+ {t('mnAddCategoryBtn')}</button>
-            )}
-            {activeTab === 'variants' && (
-              <button onClick={() => setShowAddVariantModal(true)} className="mn-primary-btn">+ {t('mnAddVariantBtn')}</button>
-            )}
-            {activeTab === 'addons' && (
-              <button onClick={() => setShowAddAddonModal(true)} className="mn-primary-btn">+ {t('mnAddAddonBtn')}</button>
-            )}
-            {activeTab === 'addon-groups' && (
-              <button onClick={() => setShowAddGroupModal(true)} className="mn-primary-btn">+ {t('mnAddGroupBtn')}</button>
-            )}
-          </div>
-        </div>
-
-        {message.text && (
-          <div className={`mn-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
-            {message.text}
-          </div>
-        )}
-
-        {/* 5 Sub Navigation Tabs */}
-        <div className="mn-tabs">
-          {[
-            { id: 'items', label: t('mnTabItems') },
-            { id: 'categories', label: t('mnTabCategories') },
-            { id: 'variants', label: t('mnTabVariants') },
-            { id: 'addon-groups', label: t('mnTabAddonGroups') },
-            { id: 'addons', label: t('mnTabAddons') }
-          ].map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`mn-tab ${activeTab === tab.id ? 'is-active' : ''}`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* TAB 1: ITEMS */}
-        {activeTab === 'items' && (
-          <div className="mn-panel">
-            <div className="mn-summary">
-              <span>{activeCatalogName.toUpperCase()} · <strong>{totalAvailable} {t('mnAvailableUpper')}</strong> · <strong className="mn-red">{totalPaused} {t('mnPausedUpper')}</strong></span>
-            </div>
-
-            {loading ? (
-              <div className="mn-center">
-                <span className="mn-spinner" aria-hidden="true" />
-                {t('mnLoadingItems')}
+        <div className="mn">
+          <div className="mn-header">
+            <div className="mn-header-left">
+              <button onClick={() => setActiveMenu(null)} className="mn-back-btn">← {t('mnBackToMenusBtn')}</button>
+              <div>
+                <h2 className="mn-title">
+                  {activeMenu.icon} {getLocalizedField(activeMenu, 'name') || activeMenu.name}
+                </h2>
+                <p className="mn-subtitle">
+                  {getLocalizedField(activeMenu, 'description') || activeMenu.description || t('mnMenuSubDefault')} · {t('mnChannelWord')}: {activeMenu.channel === 'Online' ? t('mnChannelOnline') : t('mnChannelInHouse')}
+                </p>
               </div>
-            ) : catalogFilteredItems.length === 0 ? (
-              <div className="mn-empty">{t('mnNoItemsInMenu')}</div>
-            ) : (
-              dynamicCategories.map(cat => {
-                const catItems = catalogFilteredItems.filter(i => i.category === cat);
-                if (catItems.length === 0) return null;
+            </div>
 
-                return (
-                  <div key={cat} className="mn-cat-block">
-                    <div className="mn-cat-header">{cat}</div>
-                    <div className="mn-cat-card">
-                      {catItems.map((item) => {
-                        const isLive = item.status === 'LIVE';
-                        const itemTitle = getLocalizedField(item, 'itemName') || item.itemName;
-                        const itemDesc = getLocalizedField(item, 'description') || item.description;
+            <div className="mn-header-actions">
+              {activeTab === 'items' && (
+                <button onClick={handleOpenAddItemModal} className="mn-primary-btn">+ {t('mnAddItemBtn')}</button>
+              )}
+              {activeTab === 'categories' && (
+                <button onClick={() => setShowAddCategoryModal(true)} className="mn-primary-btn">+ {t('mnAddCategoryBtn')}</button>
+              )}
+              {activeTab === 'variants' && (
+                <button onClick={() => setShowAddVariantModal(true)} className="mn-primary-btn">+ {t('mnAddVariantBtn')}</button>
+              )}
+              {activeTab === 'addons' && (
+                <button onClick={() => setShowAddAddonModal(true)} className="mn-primary-btn">+ {t('mnAddAddonBtn')}</button>
+              )}
+              {activeTab === 'addon-groups' && (
+                <button onClick={() => setShowAddGroupModal(true)} className="mn-primary-btn">+ {t('mnAddGroupBtn')}</button>
+              )}
+            </div>
+          </div>
 
-                        return (
-                          <div key={item.id} className="mn-item-row">
-                            <div className="mn-item-left">
-                              <span className={`mn-dot ${isLive ? 'is-live' : 'is-paused'}`}></span>
-                              <div>
-                                <span className="mn-item-name">{itemTitle}</span>
-                                {itemDesc && <div className="mn-item-desc">{itemDesc}</div>}
+          {message.text && (
+            <div className={`mn-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
+              {message.text}
+            </div>
+          )}
+
+          {/* 5 Sub Navigation Tabs */}
+          <div className="mn-tabs">
+            {[
+              { id: 'items', label: t('mnTabItems') },
+              { id: 'categories', label: t('mnTabCategories') },
+              { id: 'variants', label: t('mnTabVariants') },
+              { id: 'addon-groups', label: t('mnTabAddonGroups') },
+              { id: 'addons', label: t('mnTabAddons') }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`mn-tab ${activeTab === tab.id ? 'is-active' : ''}`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* TAB 1: ITEMS */}
+          {activeTab === 'items' && (
+            <div className="mn-panel">
+              <div className="mn-summary">
+                <span>{activeCatalogName.toUpperCase()} · <strong>{totalAvailable} {t('mnAvailableUpper')}</strong> · <strong className="mn-red">{totalPaused} {t('mnPausedUpper')}</strong></span>
+              </div>
+
+              {loading ? (
+                <div className="mn-center">
+                  <span className="mn-spinner" aria-hidden="true" />
+                  {t('mnLoadingItems')}
+                </div>
+              ) : catalogFilteredItems.length === 0 ? (
+                <div className="mn-empty">{t('mnNoItemsInMenu')}</div>
+              ) : (
+                dynamicCategories.map(cat => {
+                  const catItems = catalogFilteredItems.filter(i => i.category === cat);
+                  if (catItems.length === 0) return null;
+
+                  return (
+                    <div key={cat} className="mn-cat-block">
+                      <div className="mn-cat-header">{cat}</div>
+                      <div className="mn-cat-card">
+                        {catItems.map((item) => {
+                          const isLive = item.status === 'LIVE';
+                          const itemTitle = getLocalizedField(item, 'itemName') || item.itemName;
+                          const itemDesc = getLocalizedField(item, 'description') || item.description;
+
+                          return (
+                            <div key={item.id} className="mn-item-row">
+                              <div className="mn-item-left">
+                                <span className={`mn-dot ${isLive ? 'is-live' : 'is-paused'}`}></span>
+                                <div>
+                                  <span className="mn-item-name">{itemTitle}</span>
+                                  {itemDesc && <div className="mn-item-desc">{itemDesc}</div>}
+                                </div>
+                              </div>
+                              <div className="mn-item-right">
+                                <span className="mn-tax-chip">🏷️ {item.taxGroup}</span>
+                                <span className="mn-price">₹{Number(item.unitPrice || 0).toFixed(2)}</span>
+                                <button onClick={() => handleToggleStatus(item.id, item.status)} className={`mn-toggle ${isLive ? 'is-live' : 'is-paused'}`}>
+                                  {isLive ? `🟢 ${t('mnStatusLive')}` : `🔴 ${t('mnStatusPaused')}`}
+                                </button>
+                                <button onClick={() => handleOpenEditItem(item)} title="Edit item" aria-label="Edit item" className="mn-edit-btn">✏️</button>
+                                <button onClick={() => handleDeleteItem(item.id, itemTitle)} title={t('tbDeleteBtn')} aria-label="Delete item" className="mn-delete-btn">🗑️</button>
                               </div>
                             </div>
-                            <div className="mn-item-right">
-                              <span className="mn-tax-chip">🏷️ {item.taxGroup}</span>
-                              <span className="mn-price">₹{Number(item.unitPrice || 0).toFixed(2)}</span>
-                              <button onClick={() => handleToggleStatus(item.id, item.status)} className={`mn-toggle ${isLive ? 'is-live' : 'is-paused'}`}>
-                                {isLive ? `🟢 ${t('mnStatusLive')}` : `🔴 ${t('mnStatusPaused')}`}
-                              </button>
-                              <button onClick={() => handleDeleteItem(item.id, itemTitle)} title={t('tbDeleteBtn')} className="mn-delete-btn">🗑️</button>
-                            </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: CATEGORIES */}
+          {activeTab === 'categories' && (
+            <div className="mn-panel mn-card-box">
+              <div className="mn-box-head">
+                <div>
+                  <h3 className="mn-box-title">{t('mnTabCategories')}</h3>
+                  <p className="mn-box-desc">{t('mnCategoriesDesc')}</p>
+                </div>
+                <button onClick={() => setShowAddCategoryModal(true)} className="mn-primary-btn">+ {t('mnAddCategoryBtn')}</button>
+              </div>
+              <div className="mn-simple-grid">
+                {categories.map(c => (
+                  <div key={c.id} className="mn-simple-card">
+                    <div className="mn-simple-name">{getLocalizedField(c, 'name') || c.name}</div>
+                    <div className="mn-simple-sub">{t('mnDisplayNamePrefix')}: {getLocalizedField(c, 'displayName') || c.displayName}</div>
                   </div>
-                );
-              })
-            )}
-          </div>
-        )}
-
-        {/* TAB 2: CATEGORIES */}
-        {activeTab === 'categories' && (
-          <div className="mn-panel mn-card-box">
-            <div className="mn-box-head">
-              <div>
-                <h3 className="mn-box-title">{t('mnTabCategories')}</h3>
-                <p className="mn-box-desc">{t('mnCategoriesDesc')}</p>
+                ))}
               </div>
-              <button onClick={() => setShowAddCategoryModal(true)} className="mn-primary-btn">+ {t('mnAddCategoryBtn')}</button>
             </div>
-            <div className="mn-simple-grid">
-              {categories.map(c => (
-                <div key={c.id} className="mn-simple-card">
-                  <div className="mn-simple-name">{getLocalizedField(c, 'name') || c.name}</div>
-                  <div className="mn-simple-sub">{t('mnDisplayNamePrefix')}: {getLocalizedField(c, 'displayName') || c.displayName}</div>
+          )}
+
+          {/* TAB 3: VARIANTS */}
+          {activeTab === 'variants' && (
+            <div className="mn-panel mn-card-box">
+              <div className="mn-box-head">
+                <div>
+                  <h3 className="mn-box-title">{t('mnTabVariants')}</h3>
+                  <p className="mn-box-desc">{t('mnVariantsDesc')}</p>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: VARIANTS */}
-        {activeTab === 'variants' && (
-          <div className="mn-panel mn-card-box">
-            <div className="mn-box-head">
-              <div>
-                <h3 className="mn-box-title">{t('mnTabVariants')}</h3>
-                <p className="mn-box-desc">{t('mnVariantsDesc')}</p>
+                <button onClick={() => setShowAddVariantModal(true)} className="mn-primary-btn">+ {t('mnAddVariantBtn')}</button>
               </div>
-              <button onClick={() => setShowAddVariantModal(true)} className="mn-primary-btn">+ {t('mnAddVariantBtn')}</button>
-            </div>
-            <div className="mn-simple-col">
-              {variants.map(v => (
-                <div key={v.id} className="mn-simple-row">
-                  <span className="mn-simple-name">{getLocalizedField(v, 'name') || v.name}</span>
-                  <span className="mn-active-chip">{t('mnActiveStatus')}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 4: ADDON GROUPS */}
-        {activeTab === 'addon-groups' && (
-          <div className="mn-panel mn-card-box">
-            <div className="mn-box-head">
-              <div>
-                <h3 className="mn-box-title">{t('mnAddonGroupsHeading')}</h3>
-                <p className="mn-box-desc">{t('mnAddonGroupsDesc')}</p>
-              </div>
-              <button onClick={() => setShowAddGroupModal(true)} className="mn-primary-btn">+ {t('mnAddGroupBtn')}</button>
-            </div>
-            <div className="mn-simple-col">
-              {addonGroups.map(ag => (
-                <div key={ag.id} className="mn-simple-row">
-                  <div>
-                    <div className="mn-simple-name">{getLocalizedField(ag, 'name') || ag.name}</div>
-                    <div className="mn-simple-sub">{t('mnDisplayShort')}: {getLocalizedField(ag, 'displayName') || ag.displayName}</div>
+              <div className="mn-simple-col">
+                {variants.map(v => (
+                  <div key={v.id} className="mn-simple-row">
+                    <span className="mn-simple-name">{getLocalizedField(v, 'name') || v.name}</span>
+                    <span className="mn-active-chip">{t('mnActiveStatus')}</span>
                   </div>
-                  <span className="mn-count-chip">1 {t('mnOneAddonWord')}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 5: ADDONS */}
-        {activeTab === 'addons' && (
-          <div className="mn-panel mn-card-box">
-            <div className="mn-box-head">
-              <div>
-                <h3 className="mn-box-title">{t('mnTabAddons')}</h3>
-                <p className="mn-box-desc">{t('mnAddonsDesc')}</p>
+                ))}
               </div>
-              <button onClick={() => setShowAddAddonModal(true)} className="mn-primary-btn">+ {t('mnAddAddonBtn')}</button>
             </div>
-            <div className="mn-table-wrap">
-              <table className="mn-table">
-                <thead>
-                  <tr>
-                    <th>{t('mnNameCol')}</th>
-                    <th>{t('mnGroupCol')}</th>
-                    <th>{t('mnPriceCol')}</th>
-                    <th>{t('mnAvailableCol')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {addons.map(ad => (
-                    <tr key={ad.id}>
-                      <td><strong className="mn-strong">{getLocalizedField(ad, 'name') || ad.name}</strong></td>
-                      <td>{ad.group}</td>
-                      <td><strong className="mn-green">₹{ad.price.toFixed(2)}</strong></td>
-                      <td>
-                        <input type="checkbox" checked={ad.available} readOnly className="mn-checkbox" />
-                      </td>
+          )}
+
+          {/* TAB 4: ADDON GROUPS */}
+          {activeTab === 'addon-groups' && (
+            <div className="mn-panel mn-card-box">
+              <div className="mn-box-head">
+                <div>
+                  <h3 className="mn-box-title">{t('mnAddonGroupsHeading')}</h3>
+                  <p className="mn-box-desc">{t('mnAddonGroupsDesc')}</p>
+                </div>
+                <button onClick={() => setShowAddGroupModal(true)} className="mn-primary-btn">+ {t('mnAddGroupBtn')}</button>
+              </div>
+              <div className="mn-simple-col">
+                {addonGroups.map(ag => (
+                  <div key={ag.id} className="mn-simple-row">
+                    <div>
+                      <div className="mn-simple-name">{getLocalizedField(ag, 'name') || ag.name}</div>
+                      <div className="mn-simple-sub">{t('mnDisplayShort')}: {getLocalizedField(ag, 'displayName') || ag.displayName}</div>
+                    </div>
+                    <span className="mn-count-chip">1 {t('mnOneAddonWord')}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: ADDONS */}
+          {activeTab === 'addons' && (
+            <div className="mn-panel mn-card-box">
+              <div className="mn-box-head">
+                <div>
+                  <h3 className="mn-box-title">{t('mnTabAddons')}</h3>
+                  <p className="mn-box-desc">{t('mnAddonsDesc')}</p>
+                </div>
+                <button onClick={() => setShowAddAddonModal(true)} className="mn-primary-btn">+ {t('mnAddAddonBtn')}</button>
+              </div>
+              <div className="mn-table-wrap">
+                <table className="mn-table">
+                  <thead>
+                    <tr>
+                      <th>{t('mnNameCol')}</th>
+                      <th>{t('mnGroupCol')}</th>
+                      <th>{t('mnPriceCol')}</th>
+                      <th>{t('mnAvailableCol')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {addons.map(ad => (
+                      <tr key={ad.id}>
+                        <td><strong className="mn-strong">{getLocalizedField(ad, 'name') || ad.name}</strong></td>
+                        <td>{ad.group}</td>
+                        <td><strong className="mn-green">₹{ad.price.toFixed(2)}</strong></td>
+                        <td>
+                          <input type="checkbox" checked={ad.available} readOnly className="mn-checkbox" />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
-        {/* ================= MODALS ================= */}
+        {/* ================= MODALS (blur covers only the main content area) ================= */}
 
-        {/* Modal: Add Item */}
+        {/* Modal: Add / Edit Item */}
         {showAddItemModal && (
-          <div className="mn-overlay" onClick={() => setShowAddItemModal(false)}>
+          <div className="mn-overlay" onClick={handleCloseItemModal}>
             <form onSubmit={handleSaveItem} className="mn-modal" onClick={e => e.stopPropagation()}>
               <div className="mn-modal-head">
                 <div>
-                  <h3 className="mn-modal-title">{t('mnAddItemModalTitle')}</h3>
-                  <p className="mn-modal-sub">{t('mnAddItemModalSub')}</p>
+                  <h3 className="mn-modal-title">{editingItem ? 'Edit Item' : t('mnAddItemModalTitle')}</h3>
+                  <p className="mn-modal-sub">{editingItem ? 'Update the details of this menu item.' : t('mnAddItemModalSub')}</p>
                 </div>
-                <button type="button" onClick={() => setShowAddItemModal(false)} className="mn-close-x">✕</button>
+                <button type="button" onClick={handleCloseItemModal} className="mn-close-x">✕</button>
               </div>
 
               <label className="mn-label">{t('mnItemNameRequired')}</label>
@@ -535,12 +570,12 @@ export default function MenuModule() {
                 ))}
               </select>
               <div className="mn-hint">
-                CGST {taxGroups.find(t => t.name === newItemForm.taxGroup)?.cgst || 2.5}% + SGST {taxGroups.find(t => t.name === newItemForm.taxGroup)?.sgst || 2.5}%
+                CGST {selectedTaxGroup?.cgst || 2.5}% + SGST {selectedTaxGroup?.sgst || 2.5}%
               </div>
 
               <div className="mn-btn-row">
-                <button type="submit" className="mn-save-btn">{t('mnSaveBtn')}</button>
-                <button type="button" onClick={() => setShowAddItemModal(false)} className="mn-cancel-btn">{t('cancelBtn')}</button>
+                <button type="submit" className="mn-save-btn">{editingItem ? 'Update' : t('mnSaveBtn')}</button>
+                <button type="button" onClick={handleCloseItemModal} className="mn-cancel-btn">{t('cancelBtn')}</button>
               </div>
             </form>
           </div>
@@ -634,7 +669,6 @@ export default function MenuModule() {
             </form>
           </div>
         )}
-
       </div>
     );
   }
@@ -643,69 +677,62 @@ export default function MenuModule() {
   // VIEW 1: MAIN MENU LIST (Two Options + Catalog Cards)
   // ==========================================
   return (
-    <div className="mn">
+    <div className="mn-root">
       <style>{css}</style>
 
-      <div className="mn-header">
-        <div>
-          <h2 className="mn-title mn-title-lg">{t('mnMenusHeading')}</h2>
-          <p className="mn-subtitle">{t('mnMenusSubtitle')}</p>
-        </div>
+      <div className="mn">
+        <div className="mn-header">
+          <div>
+            <h2 className="mn-title mn-title-lg">{t('mnMenusHeading')}</h2>
+            <p className="mn-subtitle">{t('mnMenusSubtitle')}</p>
+          </div>
 
-        <div className="mn-header-actions">
-          <button
-            onClick={() => setShowPausedModal(true)}
-            onMouseEnter={() => setHoveredBtn('paused')}
-            onMouseLeave={() => setHoveredBtn(null)}
-            className={`mn-paused-btn ${totalPaused > 0 ? 'has-paused' : ''}`}
-          >
-            🔴 {t('managePausedItems')} <span className="mn-paused-pill">{totalPaused}</span>
-          </button>
-
-          <button
-            onClick={() => setShowNewMenuModal(true)}
-            onMouseEnter={() => setHoveredBtn('newMenu')}
-            onMouseLeave={() => setHoveredBtn(null)}
-            className="mn-primary-btn"
-          >
-            + {t('mnAddMenuBtn')}
-          </button>
-        </div>
-      </div>
-
-      {message.text && (
-        <div className={`mn-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
-          {message.text}
-        </div>
-      )}
-
-      {/* Menu Catalog Cards (Reactive Hover Effects) */}
-      <div className="mn-catalogs">
-        {menus.map(menu => {
-          const menuTitle = getLocalizedField(menu, 'name') || menu.name;
-          const menuDesc = getLocalizedField(menu, 'description') || menu.description;
-
-          return (
-            <div
-              key={menu.id}
-              onClick={() => setActiveMenu(menu)}
-              onMouseEnter={() => setHoveredCard(menu.id)}
-              onMouseLeave={() => setHoveredCard(null)}
-              className={`mn-catalog ${menu.channel === 'Online' ? 'is-online' : 'is-inhouse'}`}
+          <div className="mn-header-actions">
+            <button
+              onClick={() => setShowPausedModal(true)}
+              className={`mn-paused-btn ${totalPaused > 0 ? 'has-paused' : ''}`}
             >
-              <div className="mn-catalog-top">
-                <span className={menu.channel === 'Online' ? 'mn-badge-online' : 'mn-badge-inhouse'}>
-                  {menu.channel === 'Online' ? `🟢 ${t('mnOnlineChannelBadge')}` : `🍴 ${t('mnInHouseMenuBadge')}`}
-                </span>
-                <span className="mn-manage-link">{t('mnClickToManage')} →</span>
+              🔴 {t('managePausedItems')} <span className="mn-paused-pill">{totalPaused}</span>
+            </button>
+
+            <button onClick={() => setShowNewMenuModal(true)} className="mn-primary-btn">
+              + {t('mnAddMenuBtn')}
+            </button>
+          </div>
+        </div>
+
+        {message.text && (
+          <div className={`mn-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
+            {message.text}
+          </div>
+        )}
+
+        {/* Menu Catalog Cards */}
+        <div className="mn-catalogs">
+          {menus.map(menu => {
+            const menuTitle = getLocalizedField(menu, 'name') || menu.name;
+            const menuDesc = getLocalizedField(menu, 'description') || menu.description;
+
+            return (
+              <div
+                key={menu.id}
+                onClick={() => setActiveMenu(menu)}
+                className={`mn-catalog ${menu.channel === 'Online' ? 'is-online' : 'is-inhouse'}`}
+              >
+                <div className="mn-catalog-top">
+                  <span className={menu.channel === 'Online' ? 'mn-badge-online' : 'mn-badge-inhouse'}>
+                    {menu.channel === 'Online' ? `🟢 ${t('mnOnlineChannelBadge')}` : `🍴 ${t('mnInHouseMenuBadge')}`}
+                  </span>
+                  <span className="mn-manage-link">{t('mnClickToManage')} →</span>
+                </div>
+                <h3 className="mn-catalog-name">
+                  <span className="mn-catalog-icon">{menu.icon}</span> {menuTitle}
+                </h3>
+                <p className="mn-catalog-desc">{menuDesc}</p>
               </div>
-              <h3 className="mn-catalog-name">
-                <span className="mn-catalog-icon">{menu.icon}</span> {menuTitle}
-              </h3>
-              <p className="mn-catalog-desc">{menuDesc}</p>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
       {/* Modal: Add Menu */}
@@ -812,7 +839,7 @@ export default function MenuModule() {
 const css = `
 @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap');
 
-.mn {
+.mn-root, .mn {
   --ink: #0f172a;
   --ink-soft: #334155;
   --ink-faint: #64748b;
@@ -824,26 +851,42 @@ const css = `
   --red: #ef4444;
   --red-dark: #dc2626;
 
-  padding: clamp(16px, 3vw, 36px);
-  padding-bottom: 90px;
-  min-height: 100vh;
-  box-sizing: border-box;
-  overflow-y: auto;
-  text-align: left;
   font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: 16px;
+  font-size: 15px;
   color: var(--ink);
+  text-align: left;
+}
+.mn-root *, .mn-root *::before, .mn-root *::after { box-sizing: border-box; }
+
+/* Root fills only the main content area; the overlay is scoped to it */
+.mn-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mn {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: clamp(12px, 2vw, 22px);
+  padding-bottom: 60px;
   background:
     radial-gradient(900px 420px at 100% -10%, rgba(5, 150, 105, 0.09), transparent 60%),
     radial-gradient(700px 380px at -10% 0%, rgba(239, 68, 68, 0.06), transparent 60%),
     var(--canvas);
 }
-.mn *, .mn *::before, .mn *::after { box-sizing: border-box; }
 .mn-red { color: var(--red-dark); }
 .mn-green { color: var(--green); }
 .mn-strong { color: var(--ink); }
-.mn-mb { margin-bottom: 18px !important; }
-.mn-mt { margin-top: 18px; }
+.mn-mb { margin-bottom: 14px !important; }
+.mn-mt { margin-top: 14px; }
 
 /* ---------- Header ---------- */
 .mn-header {
@@ -851,15 +894,15 @@ const css = `
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 28px;
+  gap: 12px;
+  margin-bottom: 16px;
   animation: mn-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.mn-header-left { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-.mn-header-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.mn-title { margin: 0; font-size: clamp(22px, 2.8vw, 28px); font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
-.mn-title-lg { font-size: clamp(28px, 3.6vw, 36px); letter-spacing: -0.03em; }
-.mn-subtitle { margin: 6px 0 0 0; font-size: 15px; color: var(--ink-faint); font-weight: 600; }
+.mn-header-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.mn-header-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.mn-title { margin: 0; font-size: clamp(19px, 2.3vw, 24px); font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
+.mn-title-lg { font-size: clamp(24px, 3vw, 30px); letter-spacing: -0.03em; }
+.mn-subtitle { margin: 4px 0 0 0; font-size: 13px; color: var(--ink-faint); font-weight: 600; }
 
 /* ---------- Buttons ---------- */
 .mn-primary-btn {
@@ -869,12 +912,12 @@ const css = `
   background: linear-gradient(135deg, #10b981, #047857);
   color: #fff;
   border: none;
-  padding: 14px 24px;
-  border-radius: 14px;
+  padding: 10px 18px;
+  border-radius: 12px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
-  box-shadow: 0 8px 20px rgba(5, 150, 105, 0.28);
+  box-shadow: 0 6px 16px rgba(5, 150, 105, 0.28);
   transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
 }
 .mn-primary-btn::after {
@@ -888,7 +931,7 @@ const css = `
   transform: skewX(-20deg);
   transition: left 0.6s ease;
 }
-.mn-primary-btn:hover { transform: translateY(-3px); filter: brightness(1.05); box-shadow: 0 14px 28px rgba(5, 150, 105, 0.4); }
+.mn-primary-btn:hover { transform: translateY(-2px); filter: brightness(1.05); box-shadow: 0 12px 24px rgba(5, 150, 105, 0.4); }
 .mn-primary-btn:hover::after { left: 130%; }
 .mn-primary-btn:active { transform: translateY(0) scale(0.97); }
 
@@ -896,10 +939,10 @@ const css = `
   font-family: inherit;
   background: #fff;
   border: 2px solid #d5dde8;
-  padding: 11px 18px;
+  padding: 8px 14px;
   border-radius: 12px;
   font-weight: 800;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
   color: var(--ink-soft);
   transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
@@ -911,21 +954,21 @@ const css = `
   font-family: inherit;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: #fff;
   border: 2px solid #d5dde8;
   color: var(--ink-soft);
-  padding: 13px 20px;
-  border-radius: 14px;
+  padding: 9px 16px;
+  border-radius: 12px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
   transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 .mn-paused-btn.has-paused { border-color: var(--red-dark); color: var(--red-dark); }
-.mn-paused-btn:hover { background: #fef2f2; transform: translateY(-3px); box-shadow: 0 12px 24px rgba(239, 68, 68, 0.2); }
+.mn-paused-btn:hover { background: #fef2f2; transform: translateY(-2px); box-shadow: 0 12px 24px rgba(239, 68, 68, 0.2); }
 .mn-paused-btn:active { transform: translateY(0) scale(0.97); }
-.mn-paused-pill { background: var(--red-dark); color: #fff; padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 800; }
+.mn-paused-pill { background: var(--red-dark); color: #fff; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; }
 .mn-paused-btn.has-paused .mn-paused-pill { animation: mn-pulse 2s infinite; }
 
 .mn-save-btn {
@@ -934,10 +977,10 @@ const css = `
   background: linear-gradient(135deg, #10b981, #047857);
   color: #fff;
   border: none;
-  padding: 15px;
-  border-radius: 14px;
+  padding: 12px;
+  border-radius: 12px;
   font-weight: 800;
-  font-size: 16px;
+  font-size: 15px;
   cursor: pointer;
   box-shadow: 0 8px 18px rgba(5, 150, 105, 0.28);
   transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
@@ -950,10 +993,10 @@ const css = `
   background: linear-gradient(135deg, #f87171, #dc2626);
   color: #fff;
   border: none;
-  padding: 14px 26px;
-  border-radius: 14px;
+  padding: 12px 22px;
+  border-radius: 12px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
   box-shadow: 0 8px 18px rgba(239, 68, 68, 0.3);
   transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
@@ -967,10 +1010,10 @@ const css = `
   background: #f1f5f9;
   color: var(--ink-soft);
   border: 2px solid #cbd5e1;
-  padding: 14px;
-  border-radius: 14px;
+  padding: 11px;
+  border-radius: 12px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
   transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
@@ -979,10 +1022,10 @@ const css = `
 
 /* ---------- Alerts ---------- */
 .mn-alert {
-  padding: 14px 18px;
-  border-radius: 14px;
-  margin-bottom: 22px;
-  font-size: 15px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+  font-size: 14px;
   font-weight: 800;
   border: 2px solid;
   animation: mn-slide 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -990,23 +1033,23 @@ const css = `
 .mn-alert.is-success { background: #f0fdf4; color: #166534; border-color: #4ade80; }
 .mn-alert.is-error { background: #fef2f2; color: #991b1b; border-color: #f87171; }
 
-/* ---------- Catalog cards ---------- */
+/* ---------- Catalog cards (compact) ---------- */
 .mn-catalogs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 24px;
-  margin-bottom: 24px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
 }
 .mn-catalog {
   --accent: var(--green);
   position: relative;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 22px;
-  padding: 26px 26px 24px;
+  border-radius: 18px;
+  padding: 18px 20px 16px;
   overflow: hidden;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 28px -14px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 22px -14px rgba(15, 23, 42, 0.16);
   transition: transform 0.28s ease, box-shadow 0.28s ease, border-color 0.28s ease;
   animation: mn-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -1018,50 +1061,50 @@ const css = `
   content: '';
   position: absolute;
   inset: 0 0 auto 0;
-  height: 6px;
+  height: 5px;
   background: var(--accent);
   transition: height 0.28s ease;
 }
 .mn-catalog::after {
   content: '';
   position: absolute;
-  right: -40px;
-  bottom: -40px;
-  width: 140px;
-  height: 140px;
+  right: -34px;
+  bottom: -34px;
+  width: 110px;
+  height: 110px;
   border-radius: 50%;
   background: var(--accent);
   opacity: 0.07;
   transition: transform 0.4s ease, opacity 0.3s ease;
 }
 .mn-catalog:hover {
-  transform: translateY(-7px);
+  transform: translateY(-5px);
   border-color: var(--accent);
-  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.05), 0 26px 46px -16px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.05), 0 22px 40px -16px rgba(15, 23, 42, 0.28);
 }
-.mn-catalog:hover::before { height: 9px; }
-.mn-catalog:hover::after { transform: scale(2.4); opacity: 0.1; }
+.mn-catalog:hover::before { height: 7px; }
+.mn-catalog:hover::after { transform: scale(2.2); opacity: 0.1; }
 
-.mn-catalog-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.mn-catalog-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
 .mn-badge-online,
-.mn-badge-inhouse { padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; }
+.mn-badge-inhouse { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; }
 .mn-badge-online { background: #ecfdf5; color: var(--green-dark); border: 1.5px solid #6ee7b7; }
 .mn-badge-inhouse { background: #eff6ff; color: #1d4ed8; border: 1.5px solid #93c5fd; }
-.mn-manage-link { font-size: 13px; color: var(--accent); font-weight: 800; transition: transform 0.25s ease; display: inline-block; }
+.mn-manage-link { font-size: 12px; color: var(--accent); font-weight: 800; transition: transform 0.25s ease; display: inline-block; }
 .mn-catalog:hover .mn-manage-link { transform: translateX(6px); }
 
-.mn-catalog-name { position: relative; z-index: 1; margin: 0 0 8px 0; font-size: 22px; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
+.mn-catalog-name { position: relative; z-index: 1; margin: 0 0 4px 0; font-size: 18px; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
 .mn-catalog-icon { display: inline-block; transition: transform 0.3s ease; }
-.mn-catalog:hover .mn-catalog-icon { transform: scale(1.25) rotate(-8deg); }
-.mn-catalog-desc { position: relative; z-index: 1; margin: 0; font-size: 15px; color: var(--ink-faint); font-weight: 600; line-height: 1.5; }
+.mn-catalog:hover .mn-catalog-icon { transform: scale(1.2) rotate(-8deg); }
+.mn-catalog-desc { position: relative; z-index: 1; margin: 0; font-size: 13px; color: var(--ink-faint); font-weight: 600; line-height: 1.4; }
 
 /* ---------- Tabs ---------- */
 .mn-tabs {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   border-bottom: 2px solid var(--line);
-  padding-bottom: 14px;
-  margin-bottom: 24px;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
   overflow-x: auto;
   animation: mn-rise 0.5s 0.06s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -1069,10 +1112,10 @@ const css = `
   font-family: inherit;
   background: none;
   border: none;
-  padding: 11px 20px;
-  border-radius: 12px;
+  padding: 8px 15px;
+  border-radius: 10px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   color: var(--ink-faint);
   cursor: pointer;
   white-space: nowrap;
@@ -1084,48 +1127,48 @@ const css = `
 
 .mn-panel { animation: mn-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
-/* ---------- Items tab ---------- */
+/* ---------- Items tab (compact) ---------- */
 .mn-summary {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 16px 22px;
-  font-size: 15px;
+  border-radius: 12px;
+  padding: 10px 16px;
+  font-size: 13px;
   font-weight: 800;
   color: var(--ink-soft);
-  margin-bottom: 24px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 22px -14px rgba(15, 23, 42, 0.12);
+  margin-bottom: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 16px -14px rgba(15, 23, 42, 0.12);
 }
 
-.mn-cat-block { margin-bottom: 26px; }
+.mn-cat-block { margin-bottom: 16px; }
 .mn-cat-header {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   color: var(--green-dark);
   background: #ecfdf5;
-  padding: 8px 16px;
-  border-radius: 10px;
+  padding: 5px 12px;
+  border-radius: 8px;
   display: inline-block;
   border: 1.5px solid #10b981;
-  margin-bottom: 14px;
+  margin-bottom: 8px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 .mn-cat-card {
   background: var(--surface);
-  border-radius: 20px;
+  border-radius: 14px;
   border: 1px solid var(--line);
   overflow: hidden;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 26px -14px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 20px -14px rgba(15, 23, 42, 0.12);
 }
 
 .mn-item-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   flex-wrap: wrap;
-  padding: 18px 24px;
+  padding: 9px 16px;
   background: var(--surface);
   border-bottom: 1px solid #eef2f7;
   transition: background 0.2s ease, padding-left 0.2s ease, box-shadow 0.2s ease;
@@ -1136,25 +1179,25 @@ const css = `
 .mn-item-row:nth-child(3) { animation-delay: 0.08s; }
 .mn-item-row:nth-child(4) { animation-delay: 0.12s; }
 .mn-item-row:nth-child(n+5) { animation-delay: 0.16s; }
-.mn-item-row:hover { background: #f0fdf9; padding-left: 30px; box-shadow: inset 5px 0 0 var(--green); }
+.mn-item-row:hover { background: #f0fdf9; padding-left: 22px; box-shadow: inset 4px 0 0 var(--green); }
 
-.mn-item-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.mn-item-right { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.mn-item-name { font-size: 17px; font-weight: 800; color: var(--ink); }
-.mn-item-desc { font-size: 13px; color: var(--ink-faint); font-weight: 600; margin-top: 3px; }
-.mn-price { font-size: 18px; font-weight: 800; color: var(--ink); }
-.mn-tax-chip { font-size: 13px; font-weight: 800; color: var(--green); background: #ecfdf5; padding: 5px 11px; border-radius: 8px; }
+.mn-item-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 200px; }
+.mn-item-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mn-item-name { font-size: 15px; font-weight: 800; color: var(--ink); }
+.mn-item-desc { font-size: 12px; color: var(--ink-faint); font-weight: 600; margin-top: 1px; }
+.mn-price { font-size: 15px; font-weight: 800; color: var(--ink); min-width: 70px; text-align: right; }
+.mn-tax-chip { font-size: 11px; font-weight: 800; color: var(--green); background: #ecfdf5; padding: 3px 9px; border-radius: 7px; }
 
-.mn-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+.mn-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
 .mn-dot.is-live { background: #10b981; animation: mn-dot-pulse 2s infinite; }
 .mn-dot.is-paused { background: #ef4444; }
 
 .mn-toggle {
   font-family: inherit;
-  padding: 8px 16px;
+  padding: 5px 12px;
   border-radius: 999px;
   font-weight: 800;
-  font-size: 13px;
+  font-size: 12px;
   cursor: pointer;
   transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, color 0.2s ease;
 }
@@ -1164,115 +1207,117 @@ const css = `
 .mn-toggle.is-paused:hover { background: #ef4444; color: #fff; transform: translateY(-2px); box-shadow: 0 8px 16px rgba(239, 68, 68, 0.32); }
 .mn-toggle:active { transform: translateY(0) scale(0.95); }
 
+.mn-edit-btn,
 .mn-delete-btn {
   font-family: inherit;
   background: transparent;
   border: none;
   cursor: pointer;
-  font-size: 18px;
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
+  font-size: 16px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
   transition: background 0.2s ease, transform 0.2s ease;
 }
+.mn-edit-btn:hover { background: #dbeafe; transform: scale(1.15) rotate(8deg); }
 .mn-delete-btn:hover { background: #fee2e2; transform: scale(1.15) rotate(-8deg); }
-.mn-delete-btn:active { transform: scale(0.92); }
+.mn-edit-btn:active, .mn-delete-btn:active { transform: scale(0.92); }
 
 /* ---------- Other tabs ---------- */
 .mn-card-box {
   background: var(--surface);
-  border-radius: 22px;
+  border-radius: 18px;
   border: 1px solid var(--line);
-  padding: clamp(18px, 2.4vw, 30px);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 30px -16px rgba(15, 23, 42, 0.14);
+  padding: clamp(14px, 2vw, 22px);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 26px -16px rgba(15, 23, 42, 0.14);
 }
-.mn-box-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 22px; }
-.mn-box-title { margin: 0; font-size: 22px; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
-.mn-box-desc { margin: 5px 0 0 0; font-size: 14px; color: var(--ink-faint); font-weight: 600; }
+.mn-box-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.mn-box-title { margin: 0; font-size: 18px; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
+.mn-box-desc { margin: 3px 0 0 0; font-size: 13px; color: var(--ink-faint); font-weight: 600; }
 
-.mn-simple-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
-.mn-simple-col { display: flex; flex-direction: column; gap: 12px; }
+.mn-simple-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.mn-simple-col { display: flex; flex-direction: column; gap: 8px; }
 .mn-simple-card,
 .mn-simple-row {
   background: #f8fafc;
   border: 1.5px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   transition: transform 0.22s ease, border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
   animation: mn-fade 0.4s ease both;
 }
-.mn-simple-card { padding: 20px; }
-.mn-simple-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 22px; }
-.mn-simple-card:hover { border-color: var(--green); background: #f0fdf4; transform: translateY(-4px); box-shadow: 0 14px 28px rgba(5, 150, 105, 0.14); }
-.mn-simple-row:hover { border-color: var(--green); background: #f0fdf4; transform: translateX(5px); box-shadow: 0 10px 22px rgba(5, 150, 105, 0.12); }
-.mn-simple-name { font-weight: 800; color: var(--ink); font-size: 17px; }
-.mn-simple-sub { font-size: 14px; color: var(--ink-faint); font-weight: 600; margin-top: 4px; }
-.mn-active-chip { font-size: 13px; color: var(--green-dark); font-weight: 800; background: #d1fae5; padding: 6px 14px; border-radius: 999px; }
-.mn-count-chip { font-size: 14px; font-weight: 800; color: var(--green); }
+.mn-simple-card { padding: 12px 14px; }
+.mn-simple-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; }
+.mn-simple-card:hover { border-color: var(--green); background: #f0fdf4; transform: translateY(-3px); box-shadow: 0 12px 24px rgba(5, 150, 105, 0.14); }
+.mn-simple-row:hover { border-color: var(--green); background: #f0fdf4; transform: translateX(4px); box-shadow: 0 10px 22px rgba(5, 150, 105, 0.12); }
+.mn-simple-name { font-weight: 800; color: var(--ink); font-size: 15px; }
+.mn-simple-sub { font-size: 12px; color: var(--ink-faint); font-weight: 600; margin-top: 2px; }
+.mn-active-chip { font-size: 12px; color: var(--green-dark); font-weight: 800; background: #d1fae5; padding: 4px 12px; border-radius: 999px; }
+.mn-count-chip { font-size: 13px; font-weight: 800; color: var(--green); }
 
 /* Table */
-.mn-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
-.mn-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 15px; min-width: 480px; }
+.mn-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.mn-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; min-width: 460px; }
 .mn-table thead tr { background: #f1f5f9; }
-.mn-table th { padding: 16px 20px; font-weight: 800; color: #475569; font-size: 14px; border-bottom: 2px solid var(--line); }
-.mn-table td { padding: 17px 20px; font-weight: 700; color: var(--ink-soft); border-bottom: 1px solid #eef2f7; }
+.mn-table th { padding: 10px 16px; font-weight: 800; color: #475569; font-size: 13px; border-bottom: 2px solid var(--line); }
+.mn-table td { padding: 10px 16px; font-weight: 700; color: var(--ink-soft); border-bottom: 1px solid #eef2f7; }
 .mn-table tbody tr { transition: background 0.18s ease, box-shadow 0.18s ease; animation: mn-fade 0.4s ease both; }
 .mn-table tbody tr:hover { background: #f0fdf9; box-shadow: inset 4px 0 0 var(--green); }
 .mn-table tbody tr:last-child td { border-bottom: none; }
 
 /* Loading / empty */
-.mn-center { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; padding: 56px 20px; color: var(--ink-faint); font-weight: 700; }
-.mn-spinner { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--green); animation: mn-spin 0.8s linear infinite; }
+.mn-center { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 40px 20px; color: var(--ink-faint); font-weight: 700; }
+.mn-spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--green); animation: mn-spin 0.8s linear infinite; }
 .mn-empty {
   text-align: center;
-  padding: 60px 24px;
+  padding: 40px 20px;
   background: #fff;
-  border-radius: 20px;
+  border-radius: 16px;
   border: 2px dashed #cbd5e1;
   color: var(--ink-faint);
   font-weight: 700;
-  font-size: 16px;
+  font-size: 15px;
 }
 
-/* ---------- Modals ---------- */
+/* ---------- Modals (blur covers only the main content area) ---------- */
 .mn-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
-  background: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  width: 100%;
+  height: 100%;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 16px;
-  z-index: 2000;
+  padding: 14px;
+  z-index: 50;
   animation: mn-fade 0.25s ease both;
 }
 .mn-modal {
-  width: min(520px, 100%);
+  width: min(500px, 100%);
   background: #fff;
-  padding: clamp(20px, 3vw, 32px);
-  border-radius: 26px;
+  padding: clamp(16px, 2.6vw, 24px);
+  border-radius: 22px;
   text-align: left;
   box-shadow: 0 30px 64px rgba(0, 0, 0, 0.3);
   border: 1px solid var(--line);
-  max-height: 92vh;
+  max-height: 100%;
   overflow-y: auto;
   animation: mn-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.mn-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 22px; }
-.mn-modal-title { margin: 0 0 4px 0; color: var(--ink); font-weight: 800; font-size: 22px; letter-spacing: -0.02em; }
-.mn-modal-sub { margin: 0; font-size: 14px; color: var(--ink-faint); font-weight: 600; line-height: 1.45; }
+.mn-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.mn-modal-title { margin: 0 0 3px 0; color: var(--ink); font-weight: 800; font-size: 19px; letter-spacing: -0.02em; }
+.mn-modal-sub { margin: 0; font-size: 13px; color: var(--ink-faint); font-weight: 600; line-height: 1.4; }
 
 .mn-close-x {
   font-family: inherit;
   background: #f1f5f9;
   border: none;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--ink-faint);
   cursor: pointer;
@@ -1281,15 +1326,15 @@ const css = `
 }
 .mn-close-x:hover { background: #fee2e2; color: var(--red-dark); transform: rotate(90deg); }
 
-.mn-label { font-size: 13px; font-weight: 800; display: block; margin-bottom: 7px; color: var(--ink-soft); }
+.mn-label { font-size: 12px; font-weight: 800; display: block; margin-bottom: 5px; color: var(--ink-soft); }
 .mn-input {
   width: 100%;
   font-family: inherit;
-  padding: 13px 16px;
-  border-radius: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
   border: 2px solid #d5dde8;
-  font-size: 15px;
-  margin-bottom: 16px;
+  font-size: 14px;
+  margin-bottom: 12px;
   background: #f8fafc;
   outline: none;
   font-weight: 700;
@@ -1299,28 +1344,28 @@ const css = `
 .mn-input::placeholder { color: #94a3b8; font-weight: 600; }
 .mn-input:hover { border-color: #b6c3d4; }
 .mn-input:focus { border-color: var(--green); background: #fff; box-shadow: 0 0 0 4px rgba(5, 150, 105, 0.18); }
-.mn-textarea { height: 84px; resize: none; line-height: 1.45; }
+.mn-textarea { height: 64px; resize: none; line-height: 1.45; }
 
-.mn-two-col { display: flex; gap: 14px; }
+.mn-two-col { display: flex; gap: 12px; }
 .mn-col { flex: 1; min-width: 0; }
-.mn-hint { font-size: 13px; color: var(--ink-faint); font-weight: 700; margin-top: -6px; margin-bottom: 18px; }
-.mn-hint-lg { margin-bottom: 20px; }
-.mn-btn-row { display: flex; gap: 12px; }
+.mn-hint { font-size: 12px; color: var(--ink-faint); font-weight: 700; margin-top: -6px; margin-bottom: 14px; }
+.mn-hint-lg { margin-bottom: 14px; }
+.mn-btn-row { display: flex; gap: 10px; }
 .mn-btn-row .mn-save-btn { flex: 1; width: auto; }
 .mn-end { justify-content: flex-end; }
 
-.mn-avail-row { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
-.mn-avail-label { font-size: 15px; font-weight: 800; color: var(--ink); cursor: pointer; }
-.mn-checkbox { width: 20px; height: 20px; accent-color: var(--green); cursor: pointer; }
+.mn-avail-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.mn-avail-label { font-size: 14px; font-weight: 800; color: var(--ink); cursor: pointer; }
+.mn-checkbox { width: 18px; height: 18px; accent-color: var(--green); cursor: pointer; }
 
 /* Icon picker */
-.mn-icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; margin-bottom: 18px; }
+.mn-icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; margin-bottom: 14px; }
 .mn-icon-btn {
   font-family: inherit;
-  padding: 10px 0;
-  font-size: 21px;
+  padding: 7px 0;
+  font-size: 19px;
   border: 2px solid #d5dde8;
-  border-radius: 12px;
+  border-radius: 10px;
   cursor: pointer;
   background: #fff;
   transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
@@ -1329,31 +1374,31 @@ const css = `
 .mn-icon-btn.is-selected { border-color: var(--red); background: #fef2f2; box-shadow: 0 6px 14px rgba(239, 68, 68, 0.25); transform: scale(1.08); }
 
 /* Paused modal */
-.mn-paused-empty { text-align: center; padding: 36px 20px; color: var(--ink-faint); font-size: 15px; font-weight: 700; background: #f8fafc; border-radius: 16px; border: 2px dashed #cbd5e1; margin-bottom: 18px; line-height: 1.5; }
-.mn-paused-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; padding-right: 4px; }
+.mn-paused-empty { text-align: center; padding: 28px 16px; color: var(--ink-faint); font-size: 14px; font-weight: 700; background: #f8fafc; border-radius: 14px; border: 2px dashed #cbd5e1; margin-bottom: 14px; line-height: 1.5; }
+.mn-paused-list { max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; padding-right: 4px; }
 .mn-paused-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
   background: #f8fafc;
-  padding: 14px 18px;
-  border-radius: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
   border: 1.5px solid var(--line);
   transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
 .mn-paused-row:hover { border-color: #fca5a5; background: #fff7f7; transform: translateX(4px); box-shadow: 0 8px 18px rgba(239, 68, 68, 0.1); }
-.mn-paused-name { font-size: 16px; font-weight: 800; color: var(--ink); }
-.mn-paused-meta { font-size: 13px; color: var(--ink-faint); font-weight: 600; margin-top: 3px; }
+.mn-paused-name { font-size: 15px; font-weight: 800; color: var(--ink); }
+.mn-paused-meta { font-size: 12px; color: var(--ink-faint); font-weight: 600; margin-top: 2px; }
 .mn-make-live {
   font-family: inherit;
   background: #ecfdf5;
   color: var(--green-dark);
   border: 2px solid #10b981;
-  padding: 8px 16px;
+  padding: 6px 14px;
   border-radius: 999px;
   font-weight: 800;
-  font-size: 13px;
+  font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
@@ -1362,7 +1407,7 @@ const css = `
 
 /* ---------- Animations ---------- */
 @keyframes mn-rise {
-  from { opacity: 0; transform: translateY(22px); }
+  from { opacity: 0; transform: translateY(18px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 @keyframes mn-slide {
@@ -1387,7 +1432,7 @@ const css = `
 }
 
 /* ---------- Keyboard focus ---------- */
-.mn button:focus-visible {
+.mn-root button:focus-visible {
   outline: 3px solid rgba(37, 99, 235, 0.5);
   outline-offset: 2px;
 }
@@ -1397,8 +1442,8 @@ const css = `
   .mn-header-actions { width: 100%; }
   .mn-header-actions .mn-primary-btn,
   .mn-header-actions .mn-paused-btn { flex: 1; justify-content: center; }
-  .mn-item-row { padding: 16px; }
-  .mn-item-row:hover { padding-left: 20px; }
+  .mn-item-row { padding: 10px 12px; }
+  .mn-item-row:hover { padding-left: 16px; }
   .mn-item-right { width: 100%; justify-content: space-between; }
   .mn-icon-grid { grid-template-columns: repeat(4, 1fr); }
   .mn-two-col { flex-direction: column; gap: 0; }
@@ -1408,7 +1453,7 @@ const css = `
 
 /* ---------- Reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .mn *, .mn *::before, .mn *::after {
+  .mn-root *, .mn-root *::before, .mn-root *::after {
     animation: none !important;
     transition: none !important;
   }
