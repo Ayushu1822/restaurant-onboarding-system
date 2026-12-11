@@ -1033,23 +1033,23 @@ const css = `
 .mn-alert.is-success { background: #f0fdf4; color: #166534; border-color: #4ade80; }
 .mn-alert.is-error { background: #fef2f2; color: #991b1b; border-color: #f87171; }
 
-/* ---------- Catalog cards (compact) ---------- */
+/* ---------- Catalog cards (original size, outer page) ---------- */
 .mn-catalogs {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  gap: 16px;
-  margin-bottom: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 24px;
+  margin-bottom: 24px;
 }
 .mn-catalog {
   --accent: var(--green);
   position: relative;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 18px;
-  padding: 18px 20px 16px;
+  border-radius: 22px;
+  padding: 26px 26px 24px;
   overflow: hidden;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 22px -14px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 28px -14px rgba(15, 23, 42, 0.16);
   transition: transform 0.28s ease, box-shadow 0.28s ease, border-color 0.28s ease;
   animation: mn-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -1061,42 +1061,42 @@ const css = `
   content: '';
   position: absolute;
   inset: 0 0 auto 0;
-  height: 5px;
+  height: 6px;
   background: var(--accent);
   transition: height 0.28s ease;
 }
 .mn-catalog::after {
   content: '';
   position: absolute;
-  right: -34px;
-  bottom: -34px;
-  width: 110px;
-  height: 110px;
+  right: -40px;
+  bottom: -40px;
+  width: 140px;
+  height: 140px;
   border-radius: 50%;
   background: var(--accent);
   opacity: 0.07;
   transition: transform 0.4s ease, opacity 0.3s ease;
 }
 .mn-catalog:hover {
-  transform: translateY(-5px);
+  transform: translateY(-7px);
   border-color: var(--accent);
-  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.05), 0 22px 40px -16px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.05), 0 26px 46px -16px rgba(15, 23, 42, 0.28);
 }
-.mn-catalog:hover::before { height: 7px; }
-.mn-catalog:hover::after { transform: scale(2.2); opacity: 0.1; }
+.mn-catalog:hover::before { height: 9px; }
+.mn-catalog:hover::after { transform: scale(2.4); opacity: 0.1; }
 
-.mn-catalog-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.mn-catalog-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
 .mn-badge-online,
-.mn-badge-inhouse { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+.mn-badge-inhouse { padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; }
 .mn-badge-online { background: #ecfdf5; color: var(--green-dark); border: 1.5px solid #6ee7b7; }
 .mn-badge-inhouse { background: #eff6ff; color: #1d4ed8; border: 1.5px solid #93c5fd; }
-.mn-manage-link { font-size: 12px; color: var(--accent); font-weight: 800; transition: transform 0.25s ease; display: inline-block; }
+.mn-manage-link { font-size: 13px; color: var(--accent); font-weight: 800; transition: transform 0.25s ease; display: inline-block; }
 .mn-catalog:hover .mn-manage-link { transform: translateX(6px); }
 
-.mn-catalog-name { position: relative; z-index: 1; margin: 0 0 4px 0; font-size: 18px; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
+.mn-catalog-name { position: relative; z-index: 1; margin: 0 0 8px 0; font-size: 22px; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
 .mn-catalog-icon { display: inline-block; transition: transform 0.3s ease; }
-.mn-catalog:hover .mn-catalog-icon { transform: scale(1.2) rotate(-8deg); }
-.mn-catalog-desc { position: relative; z-index: 1; margin: 0; font-size: 13px; color: var(--ink-faint); font-weight: 600; line-height: 1.4; }
+.mn-catalog:hover .mn-catalog-icon { transform: scale(1.25) rotate(-8deg); }
+.mn-catalog-desc { position: relative; z-index: 1; margin: 0; font-size: 15px; color: var(--ink-faint); font-weight: 600; line-height: 1.5; }
 
 /* ---------- Tabs ---------- */
 .mn-tabs {
