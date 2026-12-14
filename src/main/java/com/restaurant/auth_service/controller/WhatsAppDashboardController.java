@@ -118,26 +118,13 @@ public class WhatsAppDashboardController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Rule name and replyText are required");
         }
 
-        int priority = 100;
-        Object rawPriority = body.get("priority");
-        if (rawPriority != null && !String.valueOf(rawPriority).isBlank()) {
-            try {
-                priority = Integer.parseInt(String.valueOf(rawPriority).trim());
-            } catch (NumberFormatException ex) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Priority must be an integer");
-            }
-        }
-
+        int priority = parsePriorityOrDefault(body.get("priority"), 100);
         String triggerType = String.valueOf(body.getOrDefault("triggerType", "CONTAINS")).trim().toUpperCase();
-        String triggerValue = String.valueOf(body.getOrDefault("triggerValue", "")).trim();
+        String triggerValue = "DEFAULT".equals(triggerType)
+                ? ""
+                : String.valueOf(body.getOrDefault("triggerValue", "")).trim();
         String handoffAction = String.valueOf(body.getOrDefault("handoffAction", "NONE")).trim().toUpperCase();
-
-        String escaped = replyText
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r");
-        String replyJson = "{\"text\":\"" + escaped + "\"}";
+        String replyJson = toTextReplyJson(replyText);
 
         UUID id = jdbc.queryForObject("""
             INSERT INTO wa_chatbot_rules (
@@ -148,6 +135,51 @@ public class WhatsAppDashboardController {
             """, UUID.class, name, priority, triggerType, triggerValue, replyJson, handoffAction);
 
         return Map.of("id", id);
+    }
+
+    @PutMapping("/rules/{id}")
+    public Map<String, Object> updateRule(@PathVariable UUID id, @RequestBody Map<String, Object> body) {
+        String name = String.valueOf(body.getOrDefault("name", "")).trim();
+        String replyText = String.valueOf(body.getOrDefault("replyText", "")).trim();
+        if (name.isEmpty() || replyText.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Rule name and replyText are required");
+        }
+
+        int priority = parsePriorityOrDefault(body.get("priority"), 100);
+        String triggerType = String.valueOf(body.getOrDefault("triggerType", "CONTAINS")).trim().toUpperCase();
+        String triggerValue = "DEFAULT".equals(triggerType)
+                ? ""
+                : String.valueOf(body.getOrDefault("triggerValue", "")).trim();
+        String handoffAction = String.valueOf(body.getOrDefault("handoffAction", "NONE")).trim().toUpperCase();
+        boolean enabled = body.get("enabled") == null || Boolean.parseBoolean(String.valueOf(body.get("enabled")));
+        String replyJson = toTextReplyJson(replyText);
+
+        int updated = jdbc.update("""
+            UPDATE wa_chatbot_rules
+            SET name = ?,
+                priority = ?,
+                trigger_type = ?,
+                trigger_value = ?,
+                reply_type = 'TEXT',
+                reply_payload_json = ?::jsonb,
+                handoff_action = ?,
+                enabled = ?
+            WHERE id = ?
+            """, name, priority, triggerType, triggerValue, replyJson, handoffAction, enabled, id);
+
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Rule not found");
+        }
+        return Map.of("id", id, "updated", true);
+    }
+
+    @DeleteMapping("/rules/{id}")
+    public Map<String, Object> deleteRule(@PathVariable UUID id) {
+        int deleted = jdbc.update("DELETE FROM wa_chatbot_rules WHERE id = ?", id);
+        if (deleted == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Rule not found");
+        }
+        return Map.of("id", id, "deleted", true);
     }
 
     @GetMapping("/settings/status")
@@ -162,5 +194,25 @@ public class WhatsAppDashboardController {
             LIMIT 10
             """);
         return Map.of("settings", settings, "recentEvents", recentEvents);
+    }
+
+    private int parsePriorityOrDefault(Object rawPriority, int defaultValue) {
+        if (rawPriority == null || String.valueOf(rawPriority).isBlank()) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(String.valueOf(rawPriority).trim());
+        } catch (NumberFormatException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Priority must be an integer");
+        }
+    }
+
+    private String toTextReplyJson(String replyText) {
+        String escaped = replyText
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+        return "{\"text\":\"" + escaped + "\"}";
     }
 }
