@@ -126,9 +126,11 @@ export default function WhatsAppDashboard({ user, onLogout }) {
     sessionStorage.getItem("user_email") ||
     "novio4794@gmail.com";
 
-  const fetchConversations = useCallback(async (query = "") => {
-    setLoading(true);
-    setError("");
+  const fetchConversations = useCallback(async (query = "", { silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
     try {
       const url = query.trim()
         ? `${WA_API}/conversations?q=${encodeURIComponent(query.trim())}`
@@ -146,13 +148,17 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         return list.find((c) => c.id === prev.id) || list[0];
       });
     } catch (err) {
-      setError(err.message || "Unable to load conversations.");
+      if (!silent) {
+        setError(err.message || "Unable to load conversations.");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
-  const fetchMessages = useCallback(async (conversationId) => {
+  const fetchMessages = useCallback(async (conversationId, { silent = false } = {}) => {
     if (!conversationId) {
       setMessages([]);
       return;
@@ -167,7 +173,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
       const data = await res.json();
       setMessages(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.message || "Unable to load messages.");
+      if (!silent) {
+        setError(err.message || "Unable to load messages.");
+      }
     }
   }, []);
 
@@ -263,6 +271,19 @@ export default function WhatsAppDashboard({ user, onLogout }) {
     }
   }, [activeTab, selectedConv, fetchMessages]);
 
+  // Auto-sync conversations & active thread every 3.5s while on Inbox tab
+  useEffect(() => {
+    if (activeTab !== "inbox") return;
+    const intervalId = setInterval(() => {
+      if (document.hidden) return;
+      fetchConversations(searchQuery, { silent: true });
+      if (selectedConv?.id) {
+        fetchMessages(selectedConv.id, { silent: true });
+      }
+    }, 3500);
+    return () => clearInterval(intervalId);
+  }, [activeTab, selectedConv?.id, searchQuery, fetchConversations, fetchMessages]);
+
   const handleSelectTab = (tabId) => {
     setNotice("");
     setError("");
@@ -292,9 +313,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         throw new Error(`Send message failed (HTTP ${res.status})`);
       }
       setDraftText("");
-      setNotice("Outbound message queued.");
-      await fetchMessages(selectedConv.id);
-      await fetchConversations(searchQuery);
+      setNotice("Message sent to WhatsApp.");
+      await fetchMessages(selectedConv.id, { silent: true });
+      await fetchConversations(searchQuery, { silent: true });
     } catch (err) {
       setError(err.message || "Failed to send message.");
     }
@@ -321,7 +342,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         prev ? { ...prev, bot_mode: nextMode } : prev
       );
       setNotice(`Bot mode updated to ${nextMode}.`);
-      await fetchConversations(searchQuery);
+      await fetchConversations(searchQuery, { silent: true });
     } catch (err) {
       setError(err.message || "Failed to update bot mode.");
     }
@@ -607,23 +628,28 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           height: 100%;
           overflow-y: auto;
           overflow-x: hidden;
-          padding: 16px 20px 32px;
+          padding: 14px 18px 20px;
           display: flex;
           flex-direction: column;
           align-items: stretch;
           text-align: left;
-          gap: 14px;
+          gap: 12px;
+        }
+
+        .waContentArea.isInboxMode {
+          overflow: hidden;
         }
 
         .waHeroFull {
           width: 100%;
+          flex-shrink: 0;
           display: flex;
           flex-wrap: wrap;
           align-items: center;
           justify-content: space-between;
           gap: 14px;
-          padding: 16px 22px;
-          border-radius: 18px;
+          padding: 12px 18px;
+          border-radius: 16px;
           background: linear-gradient(125deg, #10593c 0%, #083d28 100%);
           color: #ffffff;
           text-align: left;
@@ -635,7 +661,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waHeroFull h1 {
           margin: 0;
-          font-size: 20px;
+          font-size: 18px;
           font-weight: 800;
           color: #ffffff;
           text-transform: uppercase;
@@ -648,16 +674,16 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         }
 
         .waStatBox {
-          min-width: 96px;
-          padding: 8px 14px;
-          border-radius: 12px;
+          min-width: 90px;
+          padding: 6px 12px;
+          border-radius: 10px;
           background: rgba(255, 255, 255, 0.14);
           text-align: center;
         }
 
         .waStatBox b {
           display: block;
-          font-size: 17px;
+          font-size: 16px;
           line-height: 1.1;
         }
 
@@ -668,11 +694,12 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waBanner {
           width: 100%;
+          flex-shrink: 0;
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 12px;
-          padding: 10px 14px;
+          padding: 8px 14px;
           border-radius: 12px;
           font-size: 12.5px;
           font-weight: 700;
@@ -692,13 +719,15 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         }
 
         .waInboxFull {
+          flex: 1;
+          min-height: 0;
           width: 100%;
+          height: 100%;
           display: grid;
-          grid-template-columns: 300px 1fr;
-          height: 440px;
+          grid-template-columns: 320px 1fr;
           background: #ffffff;
           border: 1.5px solid #dcebe3;
-          border-radius: 18px;
+          border-radius: 16px;
           overflow: hidden;
           text-align: left;
         }
@@ -766,6 +795,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         }
 
         .waChatHeader {
+          flex-shrink: 0;
           background: #ffffff;
           padding: 10px 16px;
           border-bottom: 1px solid #dcebe3;
@@ -778,7 +808,8 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
         .waMessagesBox {
           flex: 1;
-          padding: 12px 16px;
+          min-height: 0;
+          padding: 14px 16px;
           overflow-y: auto;
           display: flex;
           flex-direction: column;
@@ -806,6 +837,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
         }
 
         .waComposer {
+          flex-shrink: 0;
           background: #ffffff;
           padding: 10px 14px;
           border-top: 1px solid #dcebe3;
@@ -926,17 +958,20 @@ export default function WhatsAppDashboard({ user, onLogout }) {
             display: none;
           }
           .waContentArea {
-            padding: 12px 12px 82px;
-            gap: 10px;
+            padding: 10px 10px 72px;
+            gap: 8px;
+          }
+          .waContentArea.isInboxMode {
+            overflow-y: auto;
           }
           .waHeroFull {
-            padding: 12px 14px;
+            padding: 10px 12px;
             border-radius: 14px;
             flex-direction: column;
             align-items: flex-start;
           }
           .waHeroFull h1 {
-            font-size: 17px;
+            font-size: 16px;
           }
           .waStatsRow {
             width: 100%;
@@ -949,25 +984,27 @@ export default function WhatsAppDashboard({ user, onLogout }) {
             padding: 6px 8px;
           }
           .waStatBox b {
-            font-size: 15px;
+            font-size: 14px;
           }
           .waInboxFull {
+            flex: none;
             grid-template-columns: 1fr;
-            height: auto;
+            height: calc(100vh - 210px);
+            min-height: 360px;
             border-radius: 14px;
           }
           .waConvSidebar {
             border-right: 0;
             border-bottom: 1.5px solid #dcebe3;
-            max-height: 160px;
+            max-height: 130px;
           }
           .waChatHeader {
             flex-wrap: wrap;
             padding: 8px 12px;
           }
           .waMessagesBox {
-            min-height: 170px;
-            max-height: 230px;
+            min-height: 0;
+            max-height: none;
             padding: 10px 12px;
           }
           .waBubble {
@@ -1074,7 +1111,9 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           </nav>
         </aside>
 
-        <main className="waContentArea">
+        <main
+          className={`waContentArea${activeTab === "inbox" ? " isInboxMode" : ""}`}
+        >
           <section className="waHeroFull">
             <div className="waHeroText">
               <h1>{currentTabMeta.label}</h1>
@@ -1160,40 +1199,13 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                           }`}
                           onClick={() => setSelectedConv(conv)}
                         >
-                          <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              gap: "6px",
-                            }}
-                          >
-                            <strong style={{ fontSize: "12.5px" }}>
-                              {conv.display_name || conv.phone_e164 || conv.wa_id}
-                            </strong>
-                            <span
-                              style={{
-                                fontSize: "10.5px",
-                                fontWeight: 700,
-                                color: "#10593c",
-                              }}
-                            >
-                              {conv.bot_mode || "ACTIVE"}
-                            </span>
+                          <div style={{ fontWeight: 700, fontSize: "13px" }}>
+                            {conv.display_name || conv.phone_e164 || conv.wa_id}
                           </div>
                           <div
                             style={{
                               fontSize: "11.5px",
                               color: "#64748b",
-                              marginTop: "2px",
-                            }}
-                          >
-                            {conv.phone_e164 || conv.wa_id}
-                          </div>
-                          <div
-                            style={{
-                              fontSize: "11.5px",
-                              color: "#475569",
-                              marginTop: "3px",
                               whiteSpace: "nowrap",
                               overflow: "hidden",
                               textOverflow: "ellipsis",
@@ -1213,72 +1225,54 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                   <>
                     <div className="waChatHeader">
                       <div>
-                        <strong style={{ fontSize: "13px" }}>
-                          {selectedConv.display_name || selectedConv.wa_id}
-                        </strong>
-                        <div style={{ fontSize: "11px", color: "#64748b" }}>
-                          {selectedConv.phone_e164} •{" "}
-                          {selectedConv.state || "OPEN"}
+                        <div style={{ fontWeight: 800, fontSize: "13.5px" }}>
+                          {selectedConv.display_name || selectedConv.phone_e164}
+                        </div>
+                        <div style={{ fontSize: "11.5px", color: "#64748b" }}>
+                          {selectedConv.phone_e164 || selectedConv.wa_id} · Bot:{" "}
+                          <strong>{selectedConv.bot_mode}</strong>
                         </div>
                       </div>
-                      <div style={{ display: "flex", gap: "6px" }}>
-                        <button
-                          type="button"
-                          className="waBtnSecondary"
-                          onClick={handleToggleBotMode}
-                        >
-                          Bot: {selectedConv.bot_mode || "ACTIVE"}
-                        </button>
-                        <button
-                          type="button"
-                          className="waBtnSecondary"
-                          onClick={() => fetchMessages(selectedConv.id)}
-                        >
-                          Refresh
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        className="waBtnSecondary"
+                        onClick={handleToggleBotMode}
+                      >
+                        {selectedConv.bot_mode === "ACTIVE"
+                          ? "Pause Bot"
+                          : "Resume Bot"}
+                      </button>
                     </div>
 
                     <div className="waMessagesBox">
-                      {messages.length === 0 ? (
-                        <p style={{ fontSize: "12px", color: "#475569" }}>
-                          No messages in this conversation yet.
-                        </p>
-                      ) : (
-                        messages.map((msg) => {
-                          const isInbound = msg.direction === "INBOUND";
-                          return (
+                      {messages.map((m) => {
+                        const isOut = m.direction === "OUTBOUND";
+                        return (
+                          <div
+                            key={m.id}
+                            className={`waBubble ${isOut ? "outbound" : "inbound"}`}
+                          >
+                            <div>{m.text_body}</div>
                             <div
-                              key={msg.id}
-                              className={`waBubble ${
-                                isInbound ? "inbound" : "outbound"
-                              }`}
+                              style={{
+                                fontSize: "10.5px",
+                                color: "#64748b",
+                                marginTop: "4px",
+                              }}
                             >
-                              <div>
-                                {msg.text_body ||
-                                  `[${msg.message_type || "message"}]`}
-                              </div>
-                              <div
-                                style={{
-                                  fontSize: "10.5px",
-                                  color: "#64748b",
-                                  marginTop: "2px",
-                                }}
-                              >
-                                {msg.direction} • {msg.status || "RECEIVED"} •{" "}
-                                {formatTime(msg.created_at)}
-                              </div>
+                              {formatTime(m.created_at)}
+                              {isOut && m.status ? ` · ${m.status}` : ""}
                             </div>
-                          );
-                        })
-                      )}
+                          </div>
+                        );
+                      })}
                     </div>
 
                     <form className="waComposer" onSubmit={handleSendMessage}>
                       <input
                         type="text"
                         className="waInput"
-                        placeholder="Type a reply..."
+                        placeholder="Type a WhatsApp reply..."
                         value={draftText}
                         onChange={(e) => setDraftText(e.target.value)}
                       />
@@ -1290,12 +1284,15 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                 ) : (
                   <div
                     style={{
-                      padding: "16px",
-                      fontSize: "12.5px",
-                      color: "#475569",
+                      flex: 1,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "#64748b",
+                      fontSize: "13px",
                     }}
                   >
-                    Select a conversation on the left.
+                    Select a conversation to start chatting.
                   </div>
                 )}
               </section>
@@ -1305,13 +1302,13 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           {!loading && activeTab === "contacts" && (
             <div className="waCardFull">
               <div className="waCardHead">
-                <h2 className="waCardTitle">Contacts ({contacts.length})</h2>
+                <h2 className="waCardTitle">Contacts</h2>
                 <button
                   type="button"
                   className="waBtnSecondary"
                   onClick={fetchContacts}
                 >
-                  Reload
+                  Refresh
                 </button>
               </div>
               <div className="waTableWrap">
@@ -1320,29 +1317,19 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                     <tr>
                       <th>Name</th>
                       <th>Phone</th>
-                      <th>WA ID</th>
-                      <th>Opt-In</th>
+                      <th>Opt-in</th>
                       <th>Created</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {contacts.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} style={{ color: "#64748b" }}>
-                          No contacts found.
-                        </td>
+                    {contacts.map((c) => (
+                      <tr key={c.id}>
+                        <td>{c.display_name || "—"}</td>
+                        <td>{c.phone_e164 || c.wa_id}</td>
+                        <td>{c.opt_in_status || "—"}</td>
+                        <td>{formatTime(c.created_at)}</td>
                       </tr>
-                    ) : (
-                      contacts.map((c) => (
-                        <tr key={c.id}>
-                          <td>{c.display_name || "—"}</td>
-                          <td>{c.phone_e164 || "—"}</td>
-                          <td>{c.wa_id}</td>
-                          <td>{c.opt_in_status || "OPTED_IN"}</td>
-                          <td>{formatTime(c.created_at)}</td>
-                        </tr>
-                      ))
-                    )}
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -1352,13 +1339,13 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           {!loading && activeTab === "templates" && (
             <div className="waCardFull">
               <div className="waCardHead">
-                <h2 className="waCardTitle">Templates ({templates.length})</h2>
+                <h2 className="waCardTitle">Message Templates</h2>
                 <button
                   type="button"
                   className="waBtnSecondary"
                   onClick={fetchTemplates}
                 >
-                  Reload
+                  Refresh
                 </button>
               </div>
               <div className="waTableWrap">
@@ -1369,29 +1356,19 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                       <th>Language</th>
                       <th>Category</th>
                       <th>Status</th>
-                      <th>Synced</th>
+                      <th>Last Synced</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {templates.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} style={{ color: "#64748b" }}>
-                          No templates found.
-                        </td>
+                    {templates.map((t) => (
+                      <tr key={t.id}>
+                        <td>{t.name}</td>
+                        <td>{t.language}</td>
+                        <td>{t.category}</td>
+                        <td>{t.status}</td>
+                        <td>{formatTime(t.last_synced_at)}</td>
                       </tr>
-                    ) : (
-                      templates.map((t) => (
-                        <tr key={t.id}>
-                          <td>
-                            <strong>{t.name}</strong>
-                          </td>
-                          <td>{t.language}</td>
-                          <td>{t.category}</td>
-                          <td>{t.status}</td>
-                          <td>{formatTime(t.last_synced_at)}</td>
-                        </tr>
-                      ))
-                    )}
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -1399,141 +1376,83 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           )}
 
           {!loading && activeTab === "rules" && (
-            <>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               <div className="waCardFull">
-                <div className="waCardHead">
-                  <h2 className="waCardTitle">Automation Rules</h2>
-                </div>
-                <form onSubmit={handleCreateRule}>
-                  <div className="waFormGrid">
-                    <input
-                      type="text"
-                      className="waInput"
-                      placeholder="Rule name"
-                      value={newRule.name}
-                      onChange={(e) =>
-                        setNewRule({ ...newRule, name: e.target.value })
-                      }
-                      required
-                    />
-                    <input
-                      type="number"
-                      className="waInput"
-                      placeholder="Priority"
-                      value={newRule.priority}
-                      onChange={(e) =>
-                        setNewRule({ ...newRule, priority: e.target.value })
-                      }
-                    />
-                    <select
-                      className="waInput"
-                      value={newRule.triggerType}
-                      onChange={(e) =>
-                        setNewRule({ ...newRule, triggerType: e.target.value })
-                      }
-                    >
-                      <option value="CONTAINS">CONTAINS</option>
-                      <option value="EXACT">EXACT</option>
-                      <option value="DEFAULT">DEFAULT</option>
-                    </select>
-                    <input
-                      type="text"
-                      className="waInput"
-                      placeholder="Keyword"
-                      value={newRule.triggerValue}
-                      onChange={(e) =>
-                        setNewRule({ ...newRule, triggerValue: e.target.value })
-                      }
-                    />
-                    <select
-                      className="waInput"
-                      value={newRule.handoffAction}
-                      onChange={(e) =>
-                        setNewRule({
-                          ...newRule,
-                          handoffAction: e.target.value,
-                        })
-                      }
-                    >
-                      <option value="NONE">NONE</option>
-                      <option value="PAUSE_BOT">PAUSE_BOT</option>
-                    </select>
-                  </div>
-                  <div
-                    style={{ display: "flex", gap: "8px", marginTop: "8px" }}
+                <h2 className="waCardTitle">Create Automation Rule</h2>
+                <form className="waFormGrid" onSubmit={handleCreateRule}>
+                  <input
+                    type="text"
+                    className="waInput"
+                    placeholder="Rule name"
+                    value={newRule.name}
+                    onChange={(e) =>
+                      setNewRule((p) => ({ ...p, name: e.target.value }))
+                    }
+                  />
+                  <input
+                    type="number"
+                    className="waInput"
+                    placeholder="Priority"
+                    value={newRule.priority}
+                    onChange={(e) =>
+                      setNewRule((p) => ({ ...p, priority: e.target.value }))
+                    }
+                  />
+                  <select
+                    className="waInput"
+                    value={newRule.triggerType}
+                    onChange={(e) =>
+                      setNewRule((p) => ({ ...p, triggerType: e.target.value }))
+                    }
                   >
-                    <input
-                      type="text"
-                      className="waInput"
-                      placeholder="Reply text..."
-                      value={newRule.replyText}
-                      onChange={(e) =>
-                        setNewRule({ ...newRule, replyText: e.target.value })
-                      }
-                      required
-                    />
-                    <button type="submit" className="waBtnPrimary">
-                      Save Rule
-                    </button>
-                  </div>
+                    <option value="CONTAINS">CONTAINS</option>
+                    <option value="EXACT">EXACT</option>
+                    <option value="DEFAULT">DEFAULT</option>
+                  </select>
+                  <input
+                    type="text"
+                    className="waInput"
+                    placeholder="Trigger keyword"
+                    value={newRule.triggerValue}
+                    onChange={(e) =>
+                      setNewRule((p) => ({ ...p, triggerValue: e.target.value }))
+                    }
+                  />
+                  <input
+                    type="text"
+                    className="waInput"
+                    placeholder="Auto-reply text"
+                    value={newRule.replyText}
+                    onChange={(e) =>
+                      setNewRule((p) => ({ ...p, replyText: e.target.value }))
+                    }
+                  />
+                  <select
+                    className="waInput"
+                    value={newRule.handoffAction}
+                    onChange={(e) =>
+                      setNewRule((p) => ({
+                        ...p,
+                        handoffAction: e.target.value,
+                      }))
+                    }
+                  >
+                    <option value="NONE">NONE</option>
+                    <option value="PAUSE_BOT">PAUSE_BOT</option>
+                  </select>
+                  <button type="submit" className="waBtnPrimary">
+                    Save Rule
+                  </button>
                 </form>
               </div>
 
               <div className="waCardFull">
                 <div className="waCardHead">
-                  <h2 className="waCardTitle">Rules ({rules.length})</h2>
-                </div>
-                <div className="waTableWrap">
-                  <table className="waTable">
-                    <thead>
-                      <tr>
-                        <th>Priority</th>
-                        <th>Name</th>
-                        <th>Trigger</th>
-                        <th>Reply</th>
-                        <th>Handoff</th>
-                        <th>Enabled</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rules.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} style={{ color: "#64748b" }}>
-                            No rules found.
-                          </td>
-                        </tr>
-                      ) : (
-                        rules.map((r) => (
-                          <tr key={r.id}>
-                            <td>{r.priority}</td>
-                            <td>
-                              <strong>{r.name}</strong>
-                            </td>
-                            <td>
-                              {r.trigger_type}: {r.trigger_value || "*"}
-                            </td>
-                            <td>{r.reply_payload}</td>
-                            <td>{r.handoff_action || "NONE"}</td>
-                            <td>{String(r.enabled)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </>
-          )}
-
-          {!loading && activeTab === "settings" && (
-            <>
-              <div className="waCardFull">
-                <div className="waCardHead">
-                  <h2 className="waCardTitle">Webhook & Settings</h2>
+                  <h2 className="waCardTitle">Active Rules</h2>
                   <button
                     type="button"
                     className="waBtnSecondary"
-                    onClick={fetchSettingsStatus}
+                    onClick={fetchRules}
                   >
                     Refresh
                   </button>
@@ -1542,39 +1461,44 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                   <table className="waTable">
                     <thead>
                       <tr>
-                        <th>Key</th>
-                        <th>Value</th>
-                        <th>Updated</th>
+                        <th>Priority</th>
+                        <th>Name</th>
+                        <th>Trigger</th>
+                        <th>Handoff</th>
+                        <th>Enabled</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {settingsData.settings.length === 0 ? (
-                        <tr>
-                          <td colSpan={3} style={{ color: "#64748b" }}>
-                            No settings found.
+                      {rules.map((r) => (
+                        <tr key={r.id}>
+                          <td>{r.priority}</td>
+                          <td>{r.name}</td>
+                          <td>
+                            {r.trigger_type}: {r.trigger_value || "—"}
                           </td>
+                          <td>{r.handoff_action}</td>
+                          <td>{r.enabled ? "Yes" : "No"}</td>
                         </tr>
-                      ) : (
-                        settingsData.settings.map((s, idx) => (
-                          <tr key={s.setting_key || idx}>
-                            <td>
-                              <strong>{s.setting_key}</strong>
-                            </td>
-                            <td>{s.nonsecret_value}</td>
-                            <td>{formatTime(s.updated_at)}</td>
-                          </tr>
-                        ))
-                      )}
+                      ))}
                     </tbody>
                   </table>
                 </div>
               </div>
+            </div>
+          )}
 
+          {!loading && activeTab === "settings" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               <div className="waCardFull">
                 <div className="waCardHead">
-                  <h2 className="waCardTitle">
-                    Recent Webhook Events ({settingsData.recentEvents.length})
-                  </h2>
+                  <h2 className="waCardTitle">Recent Webhook Events</h2>
+                  <button
+                    type="button"
+                    className="waBtnSecondary"
+                    onClick={fetchSettingsStatus}
+                  >
+                    Refresh
+                  </button>
                 </div>
                 <div className="waTableWrap">
                   <table className="waTable">
@@ -1588,30 +1512,20 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {settingsData.recentEvents.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} style={{ color: "#64748b" }}>
-                            No webhook events found.
-                          </td>
+                      {settingsData.recentEvents.map((ev) => (
+                        <tr key={ev.id}>
+                          <td>{ev.processing_status}</td>
+                          <td>{ev.attempts}</td>
+                          <td>{formatTime(ev.received_at)}</td>
+                          <td>{formatTime(ev.processed_at)}</td>
+                          <td>{ev.last_error || "—"}</td>
                         </tr>
-                      ) : (
-                        settingsData.recentEvents.map((ev, idx) => (
-                          <tr key={ev.id || idx}>
-                            <td>
-                              <strong>{ev.processing_status}</strong>
-                            </td>
-                            <td>{ev.attempts}</td>
-                            <td>{formatTime(ev.received_at)}</td>
-                            <td>{formatTime(ev.processed_at)}</td>
-                            <td>{ev.last_error || "—"}</td>
-                          </tr>
-                        ))
-                      )}
+                      ))}
                     </tbody>
                   </table>
                 </div>
               </div>
-            </>
+            </div>
           )}
         </main>
       </div>
