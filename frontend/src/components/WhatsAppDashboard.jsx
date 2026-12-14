@@ -64,7 +64,7 @@ function NavIcon({ type }) {
     settings: (
       <>
         <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l-.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l-.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
       </>
     ),
   };
@@ -92,15 +92,44 @@ function formatTime(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }
 
-function getAutoPriority(triggerType, existingRules) {
+function extractReplyText(rule) {
+  if (!rule) return "";
+  if (typeof rule.reply_text === "string" && rule.reply_text.trim()) {
+    return rule.reply_text;
+  }
+  const raw = rule.reply_payload ?? rule.reply_payload_json;
+  if (!raw) return "";
+  if (typeof raw === "object") {
+    return String(raw.text || "");
+  }
+  try {
+    const parsed = JSON.parse(String(raw));
+    return typeof parsed?.text === "string" ? parsed.text : String(raw);
+  } catch {
+    return String(raw);
+  }
+}
+
+function getAutoPriority(triggerType, existingRules, editingId = null) {
   if (triggerType === "DEFAULT") return 999;
   const defaultRule = existingRules.find(
-    (r) => String(r.trigger_type || "").toUpperCase() === "DEFAULT"
+    (r) =>
+      r.id !== editingId &&
+      String(r.trigger_type || "").toUpperCase() === "DEFAULT"
   );
   const ceiling = defaultRule ? Number(defaultRule.priority) || 100 : 100;
   if (triggerType === "EXACT") return Math.max(1, Math.min(5, ceiling - 2));
   return Math.max(1, Math.min(10, ceiling - 1));
 }
+
+const EMPTY_RULE_FORM = {
+  name: "",
+  triggerType: "CONTAINS",
+  triggerValue: "",
+  replyText: "",
+  handoffAction: "NONE",
+  enabled: true,
+};
 
 export default function WhatsAppDashboard({ user, onLogout }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -121,13 +150,8 @@ export default function WhatsAppDashboard({ user, onLogout }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const [newRule, setNewRule] = useState({
-    name: "",
-    triggerType: "CONTAINS",
-    triggerValue: "",
-    replyText: "",
-    handoffAction: "NONE",
-  });
+  const [editingRuleId, setEditingRuleId] = useState(null);
+  const [ruleForm, setRuleForm] = useState(EMPTY_RULE_FORM);
 
   const adminEmail =
     user?.email ||
@@ -357,39 +381,93 @@ export default function WhatsAppDashboard({ user, onLogout }) {
     }
   };
 
-  const handleCreateRule = async (e) => {
+  const startEditingRule = (rule) => {
+    setError("");
+    setNotice("");
+    setEditingRuleId(rule.id);
+    setRuleForm({
+      name: rule.name || "",
+      triggerType: String(rule.trigger_type || "CONTAINS").toUpperCase(),
+      triggerValue: rule.trigger_value || "",
+      replyText: extractReplyText(rule),
+      handoffAction: String(rule.handoff_action || "NONE").toUpperCase(),
+      enabled: rule.enabled !== false,
+    });
+  };
+
+  const cancelEditingRule = () => {
+    setEditingRuleId(null);
+    setRuleForm(EMPTY_RULE_FORM);
+  };
+
+  const handleSaveRule = async (e) => {
     e.preventDefault();
-    if (!newRule.name.trim() || !newRule.replyText.trim()) return;
+    if (!ruleForm.name.trim() || !ruleForm.replyText.trim()) return;
+    setError("");
+    setNotice("");
+    const isEditing = Boolean(editingRuleId);
+    const existingRule = isEditing
+      ? rules.find((r) => r.id === editingRuleId)
+      : null;
+    const priorityToUse =
+      existingRule && existingRule.priority != null
+        ? Number(existingRule.priority)
+        : getAutoPriority(ruleForm.triggerType, rules, editingRuleId);
+
+    const payload = {
+      name: ruleForm.name.trim(),
+      priority: priorityToUse,
+      triggerType: ruleForm.triggerType,
+      triggerValue:
+        ruleForm.triggerType === "DEFAULT" ? "" : ruleForm.triggerValue.trim(),
+      replyText: ruleForm.replyText.trim(),
+      handoffAction: ruleForm.handoffAction,
+      enabled: ruleForm.enabled,
+    };
+
+    try {
+      const url = isEditing
+        ? `${WA_API}/rules/${editingRuleId}`
+        : `${WA_API}/rules`;
+      const method = isEditing ? "PUT" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        throw new Error(
+          `${isEditing ? "Update" : "Create"} rule failed (HTTP ${res.status})`
+        );
+      }
+      setEditingRuleId(null);
+      setRuleForm(EMPTY_RULE_FORM);
+      setNotice(
+        isEditing ? "Automation rule updated." : "Automation rule created."
+      );
+      await fetchRules();
+    } catch (err) {
+      setError(err.message || "Failed to save automation rule.");
+    }
+  };
+
+  const handleDeleteRule = async (ruleId) => {
     setError("");
     setNotice("");
     try {
-      const autoPriority = getAutoPriority(newRule.triggerType, rules);
-      const res = await fetch(`${WA_API}/rules`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: newRule.name.trim(),
-          priority: autoPriority,
-          triggerType: newRule.triggerType,
-          triggerValue: newRule.triggerValue.trim(),
-          replyText: newRule.replyText.trim(),
-          handoffAction: newRule.handoffAction,
-        }),
+      const res = await fetch(`${WA_API}/rules/${ruleId}`, {
+        method: "DELETE",
       });
       if (!res.ok) {
-        throw new Error(`Create rule failed (HTTP ${res.status})`);
+        throw new Error(`Delete rule failed (HTTP ${res.status})`);
       }
-      setNewRule({
-        name: "",
-        triggerType: "CONTAINS",
-        triggerValue: "",
-        replyText: "",
-        handoffAction: "NONE",
-      });
-      setNotice("Automation rule created.");
+      if (editingRuleId === ruleId) {
+        cancelEditingRule();
+      }
+      setNotice("Automation rule deleted.");
       await fetchRules();
     } catch (err) {
-      setError(err.message || "Failed to create automation rule.");
+      setError(err.message || "Failed to delete automation rule.");
     }
   };
 
@@ -908,6 +986,20 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           white-space: nowrap;
         }
 
+        .waBtnDanger {
+          height: 33px;
+          padding: 0 11px;
+          border: 1.5px solid #fecaca;
+          border-radius: 9px;
+          background: #fff5f5;
+          color: #dc2626;
+          font-family: inherit;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          white-space: nowrap;
+        }
+
         .waFormGrid {
           display: grid;
           grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
@@ -939,6 +1031,7 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           text-align: left;
           padding: 8px 12px;
           border-bottom: 1px solid #eef3f0;
+          vertical-align: top;
         }
 
         .waMobileBottomNav {
@@ -1387,22 +1480,40 @@ export default function WhatsAppDashboard({ user, onLogout }) {
           {!loading && activeTab === "rules" && (
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               <div className="waCardFull">
-                <h2 className="waCardTitle">Create Automation Rule</h2>
-                <form className="waFormGrid" onSubmit={handleCreateRule}>
+                <div className="waCardHead">
+                  <h2 className="waCardTitle">
+                    {editingRuleId ? "Edit Automation Rule" : "Create Automation Rule"}
+                  </h2>
+                  {editingRuleId && (
+                    <button
+                      type="button"
+                      className="waBtnSecondary"
+                      onClick={cancelEditingRule}
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
+                <form className="waFormGrid" onSubmit={handleSaveRule}>
                   <input
                     type="text"
                     className="waInput"
                     placeholder="Rule name"
-                    value={newRule.name}
+                    value={ruleForm.name}
                     onChange={(e) =>
-                      setNewRule((p) => ({ ...p, name: e.target.value }))
+                      setRuleForm((p) => ({ ...p, name: e.target.value }))
                     }
                   />
                   <select
                     className="waInput"
-                    value={newRule.triggerType}
+                    value={ruleForm.triggerType}
                     onChange={(e) =>
-                      setNewRule((p) => ({ ...p, triggerType: e.target.value }))
+                      setRuleForm((p) => ({
+                        ...p,
+                        triggerType: e.target.value,
+                        triggerValue:
+                          e.target.value === "DEFAULT" ? "" : p.triggerValue,
+                      }))
                     }
                   >
                     <option value="CONTAINS">CONTAINS</option>
@@ -1413,30 +1524,30 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                     type="text"
                     className="waInput"
                     placeholder={
-                      newRule.triggerType === "DEFAULT"
+                      ruleForm.triggerType === "DEFAULT"
                         ? "No keyword needed (fallback)"
-                        : "Trigger keyword"
+                        : "Trigger keyword (e.g. menu)"
                     }
-                    disabled={newRule.triggerType === "DEFAULT"}
-                    value={newRule.triggerValue}
+                    disabled={ruleForm.triggerType === "DEFAULT"}
+                    value={ruleForm.triggerValue}
                     onChange={(e) =>
-                      setNewRule((p) => ({ ...p, triggerValue: e.target.value }))
+                      setRuleForm((p) => ({ ...p, triggerValue: e.target.value }))
                     }
                   />
                   <input
                     type="text"
                     className="waInput"
-                    placeholder="Auto-reply text"
-                    value={newRule.replyText}
+                    placeholder="Auto-reply message"
+                    value={ruleForm.replyText}
                     onChange={(e) =>
-                      setNewRule((p) => ({ ...p, replyText: e.target.value }))
+                      setRuleForm((p) => ({ ...p, replyText: e.target.value }))
                     }
                   />
                   <select
                     className="waInput"
-                    value={newRule.handoffAction}
+                    value={ruleForm.handoffAction}
                     onChange={(e) =>
-                      setNewRule((p) => ({
+                      setRuleForm((p) => ({
                         ...p,
                         handoffAction: e.target.value,
                       }))
@@ -1445,15 +1556,28 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                     <option value="NONE">NONE</option>
                     <option value="PAUSE_BOT">PAUSE_BOT</option>
                   </select>
+                  <select
+                    className="waInput"
+                    value={ruleForm.enabled ? "true" : "false"}
+                    onChange={(e) =>
+                      setRuleForm((p) => ({
+                        ...p,
+                        enabled: e.target.value === "true",
+                      }))
+                    }
+                  >
+                    <option value="true">Enabled</option>
+                    <option value="false">Disabled</option>
+                  </select>
                   <button type="submit" className="waBtnPrimary">
-                    Save Rule
+                    {editingRuleId ? "Update Rule" : "Save Rule"}
                   </button>
                 </form>
               </div>
 
               <div className="waCardFull">
                 <div className="waCardHead">
-                  <h2 className="waCardTitle">Active Rules</h2>
+                  <h2 className="waCardTitle">Saved Rules in Database</h2>
                   <button
                     type="button"
                     className="waBtnSecondary"
@@ -1467,20 +1591,43 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                     <thead>
                       <tr>
                         <th>Name</th>
-                        <th>Trigger</th>
+                        <th>Keyword / Trigger</th>
+                        <th>Reply Message</th>
                         <th>Handoff</th>
-                        <th>Enabled</th>
+                        <th>Status</th>
+                        <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {rules.map((r) => (
                         <tr key={r.id}>
-                          <td>{r.name}</td>
                           <td>
-                            {r.trigger_type}: {r.trigger_value || "—"}
+                            <strong>{r.name}</strong>
                           </td>
+                          <td>
+                            {r.trigger_type}: {r.trigger_value || "(any fallback)"}
+                          </td>
+                          <td>{extractReplyText(r) || "—"}</td>
                           <td>{r.handoff_action}</td>
-                          <td>{r.enabled ? "Yes" : "No"}</td>
+                          <td>{r.enabled ? "Active" : "Disabled"}</td>
+                          <td>
+                            <div style={{ display: "flex", gap: "6px" }}>
+                              <button
+                                type="button"
+                                className="waBtnSecondary"
+                                onClick={() => startEditingRule(r)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="waBtnDanger"
+                                onClick={() => handleDeleteRule(r.id)}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
