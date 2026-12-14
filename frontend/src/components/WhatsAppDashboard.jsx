@@ -64,7 +64,7 @@ function NavIcon({ type }) {
     settings: (
       <>
         <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06-.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l-.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
       </>
     ),
   };
@@ -92,6 +92,16 @@ function formatTime(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }
 
+function getAutoPriority(triggerType, existingRules) {
+  if (triggerType === "DEFAULT") return 999;
+  const defaultRule = existingRules.find(
+    (r) => String(r.trigger_type || "").toUpperCase() === "DEFAULT"
+  );
+  const ceiling = defaultRule ? Number(defaultRule.priority) || 100 : 100;
+  if (triggerType === "EXACT") return Math.max(1, Math.min(5, ceiling - 2));
+  return Math.max(1, Math.min(10, ceiling - 1));
+}
+
 export default function WhatsAppDashboard({ user, onLogout }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("inbox");
@@ -113,7 +123,6 @@ export default function WhatsAppDashboard({ user, onLogout }) {
 
   const [newRule, setNewRule] = useState({
     name: "",
-    priority: 10,
     triggerType: "CONTAINS",
     triggerValue: "",
     replyText: "",
@@ -354,12 +363,13 @@ export default function WhatsAppDashboard({ user, onLogout }) {
     setError("");
     setNotice("");
     try {
+      const autoPriority = getAutoPriority(newRule.triggerType, rules);
       const res = await fetch(`${WA_API}/rules`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: newRule.name.trim(),
-          priority: Number(newRule.priority) || 100,
+          priority: autoPriority,
           triggerType: newRule.triggerType,
           triggerValue: newRule.triggerValue.trim(),
           replyText: newRule.replyText.trim(),
@@ -371,7 +381,6 @@ export default function WhatsAppDashboard({ user, onLogout }) {
       }
       setNewRule({
         name: "",
-        priority: 10,
         triggerType: "CONTAINS",
         triggerValue: "",
         replyText: "",
@@ -1389,15 +1398,6 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                       setNewRule((p) => ({ ...p, name: e.target.value }))
                     }
                   />
-                  <input
-                    type="number"
-                    className="waInput"
-                    placeholder="Priority"
-                    value={newRule.priority}
-                    onChange={(e) =>
-                      setNewRule((p) => ({ ...p, priority: e.target.value }))
-                    }
-                  />
                   <select
                     className="waInput"
                     value={newRule.triggerType}
@@ -1412,7 +1412,12 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                   <input
                     type="text"
                     className="waInput"
-                    placeholder="Trigger keyword"
+                    placeholder={
+                      newRule.triggerType === "DEFAULT"
+                        ? "No keyword needed (fallback)"
+                        : "Trigger keyword"
+                    }
+                    disabled={newRule.triggerType === "DEFAULT"}
                     value={newRule.triggerValue}
                     onChange={(e) =>
                       setNewRule((p) => ({ ...p, triggerValue: e.target.value }))
@@ -1461,7 +1466,6 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                   <table className="waTable">
                     <thead>
                       <tr>
-                        <th>Priority</th>
                         <th>Name</th>
                         <th>Trigger</th>
                         <th>Handoff</th>
@@ -1471,7 +1475,6 @@ export default function WhatsAppDashboard({ user, onLogout }) {
                     <tbody>
                       {rules.map((r) => (
                         <tr key={r.id}>
-                          <td>{r.priority}</td>
                           <td>{r.name}</td>
                           <td>
                             {r.trigger_type}: {r.trigger_value || "—"}
