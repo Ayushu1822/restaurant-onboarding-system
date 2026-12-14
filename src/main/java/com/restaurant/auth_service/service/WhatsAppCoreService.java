@@ -1,23 +1,46 @@
 package com.restaurant.auth_service.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
 @Service
 public class WhatsAppCoreService {
 
+    private static final Logger log = LoggerFactory.getLogger(WhatsAppCoreService.class);
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
+
+    @Value("${whatsapp.meta.phone-number-id:}")
+    private String phoneNumberId;
+
+    @Value("${whatsapp.meta.access-token:}")
+    private String accessToken;
+
+    @Value("${whatsapp.meta.graph-version:v21.0}")
+    private String graphVersion;
 
     public WhatsAppCoreService(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -108,7 +131,7 @@ public class WhatsAppCoreService {
                 UPDATE wa_webhook_events
                 SET processing_status = 'FAILED', last_error = ?
                 WHERE event_key = ?
-                """, ex.getMessage(), eventKey);
+                """, safeMessage(ex.getMessage()), eventKey);
         }
     }
 
@@ -185,7 +208,116 @@ public class WhatsAppCoreService {
             WHERE id = ?
             """, conversationId);
 
+        dispatchToMeta(msgId, conversationId, type, textBody, templateName);
         return msgId;
+    }
+
+    private void dispatchToMeta(UUID msgId, UUID conversationId, String type, String textBody, String templateName) {
+        if (phoneNumberId == null || phoneNumberId.isBlank() || accessToken == null || accessToken.isBlank()) {
+            markOutboundFailed(msgId, "META_CONFIG_MISSING", "Missing META_PHONE_NUMBER_ID or META_ACCESS_TOKEN");
+            return;
+        }
+
+        try {
+            String recipientWaId = jdbc.queryForObject("""
+                SELECT ct.wa_id
+                FROM wa_conversations c
+                JOIN wa_contacts ct ON ct.id = c.contact_id
+                WHERE c.id = ?
+                """, String.class, conversationId);
+
+            if (recipientWaId == null || recipientWaId.isBlank()) {
+                markOutboundFailed(msgId, "MISSING_RECIPIENT", "Recipient wa_id not found for conversation");
+                return;
+            }
+
+            String normalizedTo = recipientWaId.replaceAll("^\\+", "").trim();
+            String normalizedType = (type == null || type.isBlank()) ? "text" : type.trim().toLowerCase();
+
+            Map<String, Object> bodyMap = new LinkedHashMap<>();
+            bodyMap.put("messaging_product", "whatsapp");
+            bodyMap.put("recipient_type", "individual");
+            bodyMap.put("to", normalizedTo);
+
+            if ("template".equals(normalizedType) && templateName != null && !templateName.isBlank()) {
+                bodyMap.put("type", "template");
+                Map<String, Object> templateObj = new LinkedHashMap<>();
+                templateObj.put("name", templateName.trim());
+                templateObj.put("language", Map.of("code", "en_US"));
+                bodyMap.put("template", templateObj);
+            } else {
+                bodyMap.put("type", "text");
+                bodyMap.put("text", Map.of(
+                        "preview_url", false,
+                        "body", textBody == null ? "" : textBody
+                ));
+            }
+
+            String jsonBody = mapper.writeValueAsString(bodyMap);
+            String version = (graphVersion == null || graphVersion.isBlank()) ? "v21.0" : graphVersion.trim();
+            String url = "https://graph.facebook.com/" + version + "/" + phoneNumberId.trim() + "/messages";
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .header("Authorization", "Bearer " + accessToken.trim())
+                    .header("Content-Type", "application/json")
+                    .timeout(Duration.ofSeconds(15))
+                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            JsonNode respJson = safeParseJson(response.body());
+
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                String wamid = respJson.path("messages").path(0).path("id").asText(null);
+                jdbc.update("""
+                    UPDATE wa_messages
+                    SET status = 'SENT',
+                        provider_message_id = COALESCE(?, provider_message_id),
+                        payload_json = ?::jsonb,
+                        sent_at = NOW(),
+                        error_code = NULL,
+                        safe_error_message = NULL
+                    WHERE id = ?
+                    """, wamid, response.body(), msgId);
+            } else {
+                String errCode = respJson.path("error").path("code").asText("HTTP_" + response.statusCode());
+                String errMsg = respJson.path("error").path("message").asText(response.body());
+                markOutboundFailed(msgId, errCode, errMsg);
+            }
+        } catch (Exception ex) {
+            log.error("Failed to dispatch WhatsApp message {} to Meta", msgId, ex);
+            markOutboundFailed(msgId, "DISPATCH_ERROR", ex.getMessage());
+        }
+    }
+
+    private void markOutboundFailed(UUID msgId, String errorCode, String errorMessage) {
+        jdbc.update("""
+            UPDATE wa_messages
+            SET status = 'FAILED',
+                error_code = ?,
+                safe_error_message = ?
+            WHERE id = ?
+            """, safeCode(errorCode), safeMessage(errorMessage), msgId);
+    }
+
+    private JsonNode safeParseJson(String raw) {
+        try {
+            return (raw == null || raw.isBlank()) ? mapper.createObjectNode() : mapper.readTree(raw);
+        } catch (Exception e) {
+            return mapper.createObjectNode();
+        }
+    }
+
+    private String safeCode(String code) {
+        if (code == null || code.isBlank()) return "UNKNOWN";
+        return code.length() > 64 ? code.substring(0, 64) : code;
+    }
+
+    private String safeMessage(String msg) {
+        if (msg == null || msg.isBlank()) return "Unknown error";
+        String cleaned = msg.replaceAll("[\r\n]+", " ").trim();
+        return cleaned.length() > 500 ? cleaned.substring(0, 500) : cleaned;
     }
 
     private String sha256Hex(String input) {
