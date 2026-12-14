@@ -176,8 +176,16 @@ public class WhatsAppCoreService {
 
         String normalized = incomingText == null ? "" : incomingText.trim().toLowerCase();
         for (var rule : rules) {
-            String type = String.valueOf(rule.get("trigger_type"));
-            String val = rule.get("trigger_value") == null ? "" : String.valueOf(rule.get("trigger_value")).trim().toLowerCase();
+            String type = rule.get("trigger_type") == null
+                    ? ""
+                    : String.valueOf(rule.get("trigger_type")).trim().toUpperCase();
+            String val = rule.get("trigger_value") == null
+                    ? ""
+                    : String.valueOf(rule.get("trigger_value")).trim().toLowerCase();
+            String handoff = rule.get("handoff_action") == null
+                    ? "NONE"
+                    : String.valueOf(rule.get("handoff_action")).trim().toUpperCase();
+
             boolean matched = ("EXACT".equals(type) && normalized.equals(val))
                     || ("CONTAINS".equals(type) && !val.isEmpty() && normalized.contains(val))
                     || "DEFAULT".equals(type);
@@ -186,13 +194,68 @@ public class WhatsAppCoreService {
                     JsonNode payload = mapper.readTree(String.valueOf(rule.get("reply_json")));
                     String replyText = payload.path("text").asText("Thanks for contacting Orders24!");
                     queueOutboundMessage(conversationId, "text", replyText, null, "AUTO_BOT");
-                    if ("PAUSE_BOT".equals(String.valueOf(rule.get("handoff_action")))) {
+                    if ("PAUSE_BOT".equals(handoff)) {
                         jdbc.update("UPDATE wa_conversations SET bot_mode = 'PAUSED' WHERE id = ?", conversationId);
                     }
                 } catch (Exception ignored) {}
                 break;
             }
         }
+    }
+
+    @Transactional
+    public UUID notifyOrderStatusChange(
+            String customerPhone,
+            String customerName,
+            String orderNumber,
+            String newStatus,
+            String restaurantName
+    ) {
+        if (customerPhone == null || customerPhone.isBlank()) {
+            log.warn("Skipping WhatsApp order status notification for order {}: missing customer phone", orderNumber);
+            return null;
+        }
+
+        String digits = customerPhone.replaceAll("\\D", "");
+        if (digits.length() == 10) {
+            digits = "91" + digits;
+        }
+        if (digits.isBlank()) {
+            log.warn("Skipping WhatsApp order status notification for order {}: invalid phone {}", orderNumber, customerPhone);
+            return null;
+        }
+
+        String safeName = (customerName == null || customerName.isBlank()) ? "Customer" : customerName.trim();
+        String safeShop = (restaurantName == null || restaurantName.isBlank()) ? "Orders24" : restaurantName.trim();
+        String safeOrder = (orderNumber == null || orderNumber.isBlank()) ? "your order" : orderNumber.trim();
+        String normalizedStatus = (newStatus == null || newStatus.isBlank()) ? "UPDATED" : newStatus.trim().toUpperCase();
+
+        UUID contactId = upsertContact(digits, safeName);
+        UUID conversationId = upsertConversation(contactId, false);
+        String messageText = buildOrderStatusMessage(safeName, safeShop, safeOrder, normalizedStatus);
+
+        return queueOutboundMessage(conversationId, "text", messageText, null, "ORDER_STATUS_BOT");
+    }
+
+    private String buildOrderStatusMessage(String name, String shop, String orderNo, String status) {
+        return switch (status) {
+            case "NEW", "PLACED", "CONFIRMED" ->
+                "Hi " + name + ", we received your order (" + orderNo + ") at " + shop + ". We'll keep you updated!";
+            case "ACCEPTED" ->
+                "Hi " + name + ", your order (" + orderNo + ") has been accepted by " + shop + ".";
+            case "PREPARING", "COOKING", "IN_PROGRESS" ->
+                "Good news " + name + "! Your order (" + orderNo + ") at " + shop + " is now being prepared.";
+            case "READY", "PACKED" ->
+                "Hi " + name + ", your order (" + orderNo + ") at " + shop + " is ready!";
+            case "OUT_FOR_DELIVERY", "DISPATCHED" ->
+                "Hi " + name + ", your order (" + orderNo + ") from " + shop + " is out for delivery.";
+            case "PICKED UP", "DELIVERED", "COMPLETED" ->
+                "Your order (" + orderNo + ") from " + shop + " is complete. Thank you for ordering with " + shop + "!";
+            case "CANCELLED" ->
+                "Hi " + name + ", your order (" + orderNo + ") at " + shop + " was cancelled. Reply here if you need help.";
+            default ->
+                "Hi " + name + ", your order (" + orderNo + ") at " + shop + " status is now: " + status + ".";
+        };
     }
 
     public UUID queueOutboundMessage(UUID conversationId, String type, String textBody, String templateName, String actor) {

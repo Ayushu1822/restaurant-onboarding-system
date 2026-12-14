@@ -5,6 +5,7 @@ import com.restaurant.auth_service.model.OrderItem;
 import com.restaurant.auth_service.model.RestaurantProfile;
 import com.restaurant.auth_service.repository.OrderRepository;
 import com.restaurant.auth_service.repository.RestaurantProfileRepository;
+import com.restaurant.auth_service.service.WhatsAppCoreService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -15,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -45,18 +47,21 @@ public class OrderController {
     @Autowired
     private RestaurantProfileRepository profileRepository;
 
+    @Autowired
+    private WhatsAppCoreService whatsAppCoreService;
+
     // ✅ FETCH ALL ORDERS (Active + Completed) STRICTLY FILTERED BY RESTAURANT EMAIL
     @GetMapping
     public List<Order> getOrdersByEmail(@RequestParam(required = false) String email) {
         List<Order> allOrders = orderRepository.findAll();
-        
+
         List<Order> filteredOrders = allOrders.stream().filter(o -> {
             if (email != null && !email.trim().isEmpty()) {
                 if (o.getRestaurantEmail() == null || !o.getRestaurantEmail().equalsIgnoreCase(email)) {
                     return false;
                 }
             } else {
-                return false; 
+                return false;
             }
             return true;
         }).collect(Collectors.toList());
@@ -86,6 +91,8 @@ public class OrderController {
 
         Order savedOrder = orderRepository.save(newOrder);
         System.out.println("✅ NEW ORDER CREATED for restaurant: " + savedOrder.getRestaurantEmail());
+
+        sendOrderWhatsAppUpdate(savedOrder, savedOrder.getStatus());
         return savedOrder;
     }
 
@@ -134,7 +141,7 @@ public class OrderController {
                         newSubtotal = newSubtotal.add(price.multiply(qty));
                     }
                 }
-                
+
                 existingOrder.setSubtotal(newSubtotal);
                 existingOrder.setTotalAmount(newSubtotal);
 
@@ -155,7 +162,7 @@ public class OrderController {
 
     @RequestMapping(value = {"/{id}/status", "/{id}"}, method = {RequestMethod.PUT, RequestMethod.PATCH})
     public ResponseEntity<Order> updateOrderStatus(
-            @PathVariable String id, 
+            @PathVariable String id,
             @RequestParam(required = false) String status,
             @RequestBody(required = false) Map<String, Object> body) {
         try {
@@ -167,12 +174,19 @@ public class OrderController {
             Optional<Order> orderOpt = findOrderById(id);
             if (orderOpt.isPresent()) {
                 Order order = orderOpt.get();
-                
+                String previousStatus = order.getStatus();
+                boolean statusChanged = false;
+
                 if (targetStatus != null && !targetStatus.trim().isEmpty()) {
-                    order.setStatus(targetStatus);
+                    String cleanedStatus = targetStatus.trim();
+                    statusChanged = !Objects.equals(
+                            previousStatus == null ? "" : previousStatus.trim().toLowerCase(),
+                            cleanedStatus.toLowerCase()
+                    );
+                    order.setStatus(cleanedStatus);
                     order.setAutoApproveAt(null); // ✅ staff acted, so cancel any pending auto-approval
                 }
-                
+
                 if (body != null) {
                     if (body.containsKey("customerName")) {
                         order.setCustomerName((String) body.get("customerName"));
@@ -185,6 +199,9 @@ public class OrderController {
                 }
 
                 Order saved = orderRepository.save(order);
+                if (statusChanged) {
+                    sendOrderWhatsAppUpdate(saved, saved.getStatus());
+                }
                 return ResponseEntity.ok(saved);
             }
             return ResponseEntity.notFound().build();
@@ -211,6 +228,39 @@ public class OrderController {
                 return oid.equalsIgnoreCase(id) || dispId.equalsIgnoreCase(id);
             })
             .findFirst();
+    }
+
+    private void sendOrderWhatsAppUpdate(Order order, String newStatus) {
+        if (order == null || !isOnlineOrder(order)) {
+            return;
+        }
+        try {
+            String restaurantName = resolveRestaurantName(order.getRestaurantEmail());
+            String orderRef = (order.getDisplayId() != null && !order.getDisplayId().isBlank())
+                    ? order.getDisplayId()
+                    : (order.getOrderId() != null ? order.getOrderId().toString() : "Order");
+
+            whatsAppCoreService.notifyOrderStatusChange(
+                    order.getCustomerPhone(),
+                    order.getCustomerName(),
+                    orderRef,
+                    newStatus,
+                    restaurantName
+            );
+        } catch (Exception ex) {
+            System.err.println("⚠️ WhatsApp order status notification failed for order " + order.getOrderId() + ": " + ex.getMessage());
+        }
+    }
+
+    private String resolveRestaurantName(String email) {
+        if (email == null || email.isBlank()) {
+            return "Orders24";
+        }
+        return profileRepository.findByEmail(email)
+                .map(p -> (p.getBusinessName() != null && !p.getBusinessName().isBlank())
+                        ? p.getBusinessName()
+                        : "Orders24")
+                .orElse("Orders24");
     }
 
     // =====================================================================
@@ -278,6 +328,7 @@ public class OrderController {
             int updated = orderRepository.approveIfStillNew(o.getOrderId(), STATUS_APPROVED);
             if (updated > 0) {
                 System.out.println("⏱️ AUTO-APPROVED ORDER: " + o.getOrderId());
+                sendOrderWhatsAppUpdate(o, STATUS_APPROVED);
             }
         }
     }
