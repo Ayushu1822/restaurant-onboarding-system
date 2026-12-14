@@ -18,10 +18,8 @@ import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -278,9 +276,12 @@ public class WhatsAppCoreService {
             return queueOutboundMessage(conversationId, "text", humanMessage, null, "ORDER_STATUS_BOT");
         }
 
-        // Outside 24-hour customer window: send approved Utility template with body parameters
         String statusLabel = formatStatusLabel(normalizedStatus);
-        List<String> templateParams = List.of(safeName, safeOrder, safeShop, statusLabel);
+        String[] templateParams = new String[]{
+                safeShop,
+                safeOrder + " - " + statusLabel
+        };
+
         return queueOutboundTemplate(
                 conversationId,
                 orderStatusTemplateName,
@@ -295,7 +296,7 @@ public class WhatsAppCoreService {
             UUID conversationId,
             String templateName,
             String languageCode,
-            List<String> bodyParams,
+            String[] bodyParams,
             String previewText,
             String actor
     ) {
@@ -319,37 +320,61 @@ public class WhatsAppCoreService {
     }
 
     private String formatStatusLabel(String status) {
-        return switch (status) {
-            case "NEW", "PLACED", "CONFIRMED" -> "Confirmed";
-            case "ACCEPTED" -> "Accepted";
-            case "PREPARING", "COOKING", "IN_PROGRESS" -> "Being Prepared";
-            case "READY", "PACKED" -> "Ready";
-            case "OUT_FOR_DELIVERY", "DISPATCHED" -> "Out for Delivery";
-            case "PICKED UP", "DELIVERED", "COMPLETED" -> "Completed";
-            case "CANCELLED" -> "Cancelled";
-            default -> status;
-        };
+        switch (status) {
+            case "NEW":
+            case "PLACED":
+            case "CONFIRMED":
+                return "Confirmed";
+            case "ACCEPTED":
+                return "Accepted";
+            case "PREPARING":
+            case "COOKING":
+            case "IN_PROGRESS":
+                return "Being Prepared";
+            case "READY":
+            case "PACKED":
+                return "Ready";
+            case "OUT_FOR_DELIVERY":
+            case "DISPATCHED":
+                return "Out for Delivery";
+            case "PICKED UP":
+            case "DELIVERED":
+            case "COMPLETED":
+                return "Completed";
+            case "CANCELLED":
+                return "Cancelled";
+            default:
+                return status;
+        }
     }
 
     private String buildOrderStatusMessage(String name, String shop, String orderNo, String status) {
-        return switch (status) {
-            case "NEW", "PLACED", "CONFIRMED" ->
-                "Hi " + name + ", we received your order (" + orderNo + ") at " + shop + ". We'll keep you updated!";
-            case "ACCEPTED" ->
-                "Hi " + name + ", your order (" + orderNo + ") has been accepted by " + shop + ".";
-            case "PREPARING", "COOKING", "IN_PROGRESS" ->
-                "Good news " + name + "! Your order (" + orderNo + ") at " + shop + " is now being prepared.";
-            case "READY", "PACKED" ->
-                "Hi " + name + ", your order (" + orderNo + ") at " + shop + " is ready!";
-            case "OUT_FOR_DELIVERY", "DISPATCHED" ->
-                "Hi " + name + ", your order (" + orderNo + ") from " + shop + " is out for delivery.";
-            case "PICKED UP", "DELIVERED", "COMPLETED" ->
-                "Your order (" + orderNo + ") from " + shop + " is complete. Thank you for ordering with " + shop + "!";
-            case "CANCELLED" ->
-                "Hi " + name + ", your order (" + orderNo + ") at " + shop + " was cancelled. Reply here if you need help.";
-            default ->
-                "Hi " + name + ", your order (" + orderNo + ") at " + shop + " status is now: " + status + ".";
-        };
+        switch (status) {
+            case "NEW":
+            case "PLACED":
+            case "CONFIRMED":
+                return "Hi " + name + ", we received your order (" + orderNo + ") at " + shop + ". We'll keep you updated!";
+            case "ACCEPTED":
+                return "Hi " + name + ", your order (" + orderNo + ") has been accepted by " + shop + ".";
+            case "PREPARING":
+            case "COOKING":
+            case "IN_PROGRESS":
+                return "Good news " + name + "! Your order (" + orderNo + ") at " + shop + " is now being prepared.";
+            case "READY":
+            case "PACKED":
+                return "Hi " + name + ", your order (" + orderNo + ") at " + shop + " is ready!";
+            case "OUT_FOR_DELIVERY":
+            case "DISPATCHED":
+                return "Hi " + name + ", your order (" + orderNo + ") from " + shop + " is out for delivery.";
+            case "PICKED UP":
+            case "DELIVERED":
+            case "COMPLETED":
+                return "Your order (" + orderNo + ") from " + shop + " is complete. Thank you for ordering with " + shop + "!";
+            case "CANCELLED":
+                return "Hi " + name + ", your order (" + orderNo + ") at " + shop + " was cancelled. Reply here if you need help.";
+            default:
+                return "Hi " + name + ", your order (" + orderNo + ") at " + shop + " status is now: " + status + ".";
+        }
     }
 
     public UUID queueOutboundMessage(UUID conversationId, String type, String textBody, String templateName, String actor) {
@@ -371,7 +396,7 @@ public class WhatsAppCoreService {
                     conversationId,
                     templateName,
                     orderStatusTemplateLang,
-                    List.of()
+                    new String[0]
             );
         } else {
             dispatchToMeta(msgId, conversationId, type, textBody, templateName);
@@ -384,7 +409,7 @@ public class WhatsAppCoreService {
             UUID conversationId,
             String templateName,
             String languageCode,
-            List<String> bodyParams
+            String[] bodyParams
     ) {
         if (phoneNumberId == null || phoneNumberId.isBlank() || accessToken == null || accessToken.isBlank()) {
             markOutboundFailed(msgId, "META_CONFIG_MISSING", "Missing META_PHONE_NUMBER_ID or META_ACCESS_TOKEN");
@@ -398,22 +423,27 @@ public class WhatsAppCoreService {
                 return;
             }
 
+            Map<String, Object> langObj = new LinkedHashMap<>();
+            langObj.put("code", (languageCode == null || languageCode.isBlank()) ? "en_US" : languageCode.trim());
+
             Map<String, Object> templateObj = new LinkedHashMap<>();
             templateObj.put("name", templateName.trim());
-            templateObj.put("language", Map.of("code", (languageCode == null || languageCode.isBlank()) ? "en_US" : languageCode.trim()));
+            templateObj.put("language", langObj);
 
-            if (bodyParams != null && !bodyParams.isEmpty()) {
-                List> paramsList = new ArrayList<>();
-                for (String p : bodyParams) {
-                    paramsList.add(Map.of(
-                            "type", "text",
-                            "text", p == null ? "" : p
-                    ));
+            if (bodyParams != null && bodyParams.length > 0) {
+                Object[] paramsArray = new Object[bodyParams.length];
+                for (int i = 0; i < bodyParams.length; i++) {
+                    Map<String, Object> param = new LinkedHashMap<>();
+                    param.put("type", "text");
+                    param.put("text", bodyParams[i] == null ? "" : bodyParams[i]);
+                    paramsArray[i] = param;
                 }
-                templateObj.put("components", List.of(Map.of(
-                        "type", "body",
-                        "parameters", paramsList
-                )));
+
+                Map<String, Object> bodyComponent = new LinkedHashMap<>();
+                bodyComponent.put("type", "body");
+                bodyComponent.put("parameters", paramsArray);
+
+                templateObj.put("components", new Object[]{bodyComponent});
             }
 
             Map<String, Object> bodyMap = new LinkedHashMap<>();
@@ -452,17 +482,22 @@ public class WhatsAppCoreService {
             bodyMap.put("to", normalizedTo);
 
             if ("template".equals(normalizedType) && templateName != null && !templateName.isBlank()) {
+                Map<String, Object> langObj = new LinkedHashMap<>();
+                langObj.put("code", (orderStatusTemplateLang == null || orderStatusTemplateLang.isBlank()) ? "en_US" : orderStatusTemplateLang.trim());
+
                 Map<String, Object> templateObj = new LinkedHashMap<>();
                 templateObj.put("name", templateName.trim());
-                templateObj.put("language", Map.of("code", (orderStatusTemplateLang == null || orderStatusTemplateLang.isBlank()) ? "en_US" : orderStatusTemplateLang.trim()));
+                templateObj.put("language", langObj);
+
                 bodyMap.put("type", "template");
                 bodyMap.put("template", templateObj);
             } else {
+                Map<String, Object> textObj = new LinkedHashMap<>();
+                textObj.put("preview_url", false);
+                textObj.put("body", textBody == null ? "" : textBody);
+
                 bodyMap.put("type", "text");
-                bodyMap.put("text", Map.of(
-                        "preview_url", false,
-                        "body", textBody == null ? "" : textBody
-                ));
+                bodyMap.put("text", textObj);
             }
 
             sendGraphPayload(msgId, bodyMap);
