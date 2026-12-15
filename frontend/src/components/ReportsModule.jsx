@@ -7,6 +7,53 @@ const API_BASE_URL = (
   'http://localhost:8080'
 ).replace(/\/$/, '');
 
+// Guaranteed 1-to-1 channel mapping so no order is ever missed or double-counted
+function getOrderBucket(o) {
+  const channel = String(o?.channel || '').trim().toUpperCase();
+  const disp = String(o?.displayId || o?.display_id || '').trim().toUpperCase();
+
+  if (
+    channel === 'WEB' ||
+    channel === 'ONLINE' ||
+    channel === 'WHATSAPP' ||
+    channel === 'ZOMATO' ||
+    channel === 'SWIGGY' ||
+    disp.startsWith('WEB')
+  ) {
+    return 'WEB';
+  }
+
+  if (
+    disp.includes('TABLE') ||
+    o?.isTableOrder === true ||
+    Boolean(o?.tableId || o?.tableName)
+  ) {
+    return 'TABLE';
+  }
+
+  return 'COUNTER';
+}
+
+// Guaranteed 1-to-1 status lifecycle mapping
+function getOrderLifecycle(o) {
+  const st = String(o?.status || 'New').trim().toLowerCase();
+  if (st === 'rejected' || st === 'cancelled' || st === 'canceled') {
+    return 'REJECTED';
+  }
+  if (
+    st === 'completed' ||
+    st === 'delivered' ||
+    st === 'picked up' ||
+    st === 'settled' ||
+    st === 'paid' ||
+    st === 'done' ||
+    st === 'served'
+  ) {
+    return 'COMPLETED';
+  }
+  return 'ACTIVE';
+}
+
 export default function ReportsModule({ orders: parentOrders }) {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
   const [orders, setOrders] = useState(parentOrders || []);
@@ -38,7 +85,6 @@ export default function ReportsModule({ orders: parentOrders }) {
   });
 
   // Filter States
-  const [dateRange, setDateRange] = useState('today');
   const [orderChannelFilter, setOrderChannelFilter] = useState('ALL');
   const [selectedCaptainFilter, setSelectedCaptainFilter] = useState('ALL');
 
@@ -47,6 +93,7 @@ export default function ReportsModule({ orders: parentOrders }) {
 
   const [analyticsDateRange, setAnalyticsDateRange] = useState('today');
   const [analyticsCategoryFilter, setAnalyticsCategoryFilter] = useState('ALL');
+  const [analyticsStatusFilter, setAnalyticsStatusFilter] = useState('ALL'); // 'ALL' | 'COMPLETED' | 'ACTIVE'
 
   const [captainDateRange, setCaptainDateRange] = useState('today');
 
@@ -74,7 +121,7 @@ export default function ReportsModule({ orders: parentOrders }) {
           setReceiptConfig(prev => ({ ...prev, ...parsedCfg }));
         }
       })
-      .catch(err => console.log("Profile fetch error:", err));
+      .catch(err => console.log('Profile fetch error:', err));
 
     fetch(`${API_BASE_URL}/api/v1/orders?email=${loggedInEmail}`)
       .then(res => res.json())
@@ -83,7 +130,7 @@ export default function ReportsModule({ orders: parentOrders }) {
         setLoading(false);
       })
       .catch(err => {
-        console.error("Error fetching reports orders:", err);
+        console.error('Error fetching reports orders:', err);
         setLoading(false);
       });
 
@@ -94,7 +141,7 @@ export default function ReportsModule({ orders: parentOrders }) {
           setClosedComplaints(data.filter(c => c.status && c.status.toLowerCase() === 'closed'));
         }
       })
-      .catch(err => console.error("Error fetching complaints for reports:", err));
+      .catch(err => console.error('Error fetching complaints for reports:', err));
   };
 
   const getSafeTimestamp = (order, index) => {
@@ -148,27 +195,15 @@ export default function ReportsModule({ orders: parentOrders }) {
     return true;
   };
 
-  const filteredOrders = orders.filter((o) => {
-    const st = (o.status || 'New').toLowerCase();
-    const isSettledOrDone = st === 'completed' || st === 'delivered' || st === 'settled' || st === 'paid' || st === 'picked up';
-    if (isSettledOrDone) return false;
+  // SECTION 1: Active Orders (excludes Completed & Rejected)
+  const activeBreakdownOrders = orders.filter((o) => {
+    if (getOrderLifecycle(o) !== 'ACTIVE') return false;
 
-    let matchesChannel = true;
-    const channel = (o.channel || 'COUNTER').toUpperCase();
-    const disp = (o.displayId || '').toUpperCase();
-    if (orderChannelFilter === 'TABLE') {
-      matchesChannel = disp.includes('TABLE') || (o.orderType || '').toLowerCase().includes('dine');
-    } else if (orderChannelFilter === 'COUNTER') {
-      matchesChannel = channel === 'COUNTER' && !disp.includes('TABLE');
-    } else if (orderChannelFilter === 'ONLINE') {
-      matchesChannel = channel === 'ZOMATO' || channel === 'SWIGGY' || channel === 'WHATSAPP';
-    }
+    const bucket = getOrderBucket(o);
+    const matchesChannel = orderChannelFilter === 'ALL' || bucket === orderChannelFilter;
 
-    let matchesCaptain = true;
     const orderCaptain = extractCaptain(o.customerName);
-    if (selectedCaptainFilter !== 'ALL') {
-      matchesCaptain = orderCaptain === selectedCaptainFilter;
-    }
+    const matchesCaptain = selectedCaptainFilter === 'ALL' || orderCaptain === selectedCaptainFilter;
 
     let matchesSearch = true;
     if (searchQuery.trim() !== '') {
@@ -181,65 +216,59 @@ export default function ReportsModule({ orders: parentOrders }) {
     return matchesChannel && matchesCaptain && matchesSearch;
   });
 
-  const activeBreakdownOrders = filteredOrders;
-
+  // SECTION 2: Past Completed Orders
   const completedHistoryOrders = orders.filter((o, idx) => {
-    const st = (o.status || 'New').toLowerCase();
-    const isFinished = st === 'completed' || st === 'delivered' || st === 'picked up' || st === 'settled' || st === 'paid';
-    if (!isFinished) return false;
+    if (getOrderLifecycle(o) !== 'COMPLETED') return false;
 
     const orderDate = getSafeTimestamp(o, idx);
-    let matchesDate = checkDateMatch(orderDate, historyDateRange);
+    const matchesDate = checkDateMatch(orderDate, historyDateRange);
 
-    let matchesChannel = true;
-    const channel = (o.channel || 'COUNTER').toUpperCase();
-    const disp = (o.displayId || '').toUpperCase();
-    if (historyChannelFilter === 'TABLE') {
-      matchesChannel = disp.includes('TABLE') || (o.orderType || '').toLowerCase().includes('dine');
-    } else if (historyChannelFilter === 'COUNTER') {
-      matchesChannel = channel === 'COUNTER' && !disp.includes('TABLE');
-    } else if (historyChannelFilter === 'ONLINE') {
-      matchesChannel = channel === 'ZOMATO' || channel === 'SWIGGY' || channel === 'WHATSAPP';
-    }
+    const bucket = getOrderBucket(o);
+    const matchesChannel = historyChannelFilter === 'ALL' || bucket === historyChannelFilter;
 
     return matchesDate && matchesChannel;
   });
 
+  // SECTION 5: Revenue Distribution & Analytics (excludes Rejected)
   const analyticsOrders = orders.filter((o, idx) => {
-    const orderDate = getSafeTimestamp(o, idx);
-    let matchesDate = checkDateMatch(orderDate, analyticsDateRange);
+    const lifecycle = getOrderLifecycle(o);
+    if (lifecycle === 'REJECTED') return false;
+    if (analyticsStatusFilter === 'COMPLETED' && lifecycle !== 'COMPLETED') return false;
+    if (analyticsStatusFilter === 'ACTIVE' && lifecycle !== 'ACTIVE') return false;
 
-    let matchesCat = true;
-    if (analyticsCategoryFilter !== 'ALL') {
-      const channel = (o.channel || 'COUNTER').toUpperCase();
-      const disp = (o.displayId || '').toUpperCase();
-      if (analyticsCategoryFilter === 'TABLE') matchesCat = disp.includes('TABLE') || (o.orderType || '').toLowerCase().includes('dine');
-      if (analyticsCategoryFilter === 'COUNTER') matchesCat = channel === 'COUNTER' && !disp.includes('TABLE');
-      if (analyticsCategoryFilter === 'ONLINE') matchesCat = channel === 'ZOMATO' || channel === 'SWIGGY' || channel === 'WHATSAPP';
-    }
-    return matchesDate && matchesCat;
+    const orderDate = getSafeTimestamp(o, idx);
+    if (!checkDateMatch(orderDate, analyticsDateRange)) return false;
+
+    const bucket = getOrderBucket(o);
+    if (analyticsCategoryFilter !== 'ALL' && bucket !== analyticsCategoryFilter) return false;
+
+    return true;
   });
 
   const totalRevenue = analyticsOrders.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
   const totalOrdersCount = analyticsOrders.length;
 
-  let tableRev = 0, counterRev = 0, onlineRev = 0;
+  let tableRev = 0, counterRev = 0, webRev = 0;
+  let tableCount = 0, counterCount = 0, webCount = 0;
+
   analyticsOrders.forEach(o => {
     const rev = Number(o.totalAmount) || 0;
-    const channel = (o.channel || 'COUNTER').toUpperCase();
-    const disp = (o.displayId || '').toUpperCase();
-    if (disp.includes('TABLE') || (o.orderType || '').toLowerCase().includes('dine')) {
+    const bucket = getOrderBucket(o);
+    if (bucket === 'TABLE') {
       tableRev += rev;
-    } else if (channel === 'ZOMATO' || channel === 'SWIGGY' || channel === 'WHATSAPP') {
-      onlineRev += rev;
+      tableCount += 1;
+    } else if (bucket === 'WEB') {
+      webRev += rev;
+      webCount += 1;
     } else {
       counterRev += rev;
+      counterCount += 1;
     }
   });
 
   const tablePct = totalRevenue > 0 ? (tableRev / totalRevenue) * 100 : 0;
   const counterPct = totalRevenue > 0 ? (counterRev / totalRevenue) * 100 : 0;
-  const onlinePct = totalRevenue > 0 ? (onlineRev / totalRevenue) * 100 : 0;
+  const webPct = totalRevenue > 0 ? (webRev / totalRevenue) * 100 : 0;
 
   const p1 = tablePct;
   const p2 = tablePct + counterPct;
@@ -249,6 +278,7 @@ export default function ReportsModule({ orders: parentOrders }) {
 
   const captainMap = {};
   orders.forEach((o, idx) => {
+    if (getOrderLifecycle(o) === 'REJECTED') return;
     const capName = extractCaptain(o.customerName);
     if (capName) {
       const orderDate = getSafeTimestamp(o, idx);
@@ -275,7 +305,7 @@ export default function ReportsModule({ orders: parentOrders }) {
     return capName;
   };
 
-  // 🖨️ Thermal Receipt Printer Utility
+  // Thermal Receipt Printer Utility
   const printSingleReceipt = (o, index) => {
     let dateStr = o.timestamp;
     if (!dateStr) {
@@ -322,22 +352,22 @@ export default function ReportsModule({ orders: parentOrders }) {
           ${toggles.phone && receiptConfig.phone ? `<div class="center" style="font-size: 10px; color: #333;">${t('receiptPhoneShort')}: ${receiptConfig.phone}</div>` : ''}
           ${toggles.gstin && receiptConfig.gstin ? `<div class="center" style="font-size: 10px; color: #333;">GSTIN: ${receiptConfig.gstin}</div>` : ''}
           ${receiptConfig.fssai ? `<div class="center" style="font-size: 10px; color: #333; margin-bottom: 6px;">${receiptConfig.fssai}</div>` : ''}
-          <div className="line"></div>
+          <div class="line"></div>
           ${toggles.invoiceNo ? `<div><strong>${t('receiptOrderId')}:</strong> ${o.displayId || o.orderId || 'N/A'}</div>` : ''}
           ${toggles.dateAndTime ? `<div><strong>${t('receiptDate')}:</strong> ${dateStr}</div>` : ''}
           <div><strong>${t('receiptCustomer')}:</strong> ${o.customerName || t('kdsWalkIn')}</div>
           <div><strong>${t('tbCaptainLabel')}:</strong> ${formatCaptainDisplay(extractCaptain(o.customerName))}</div>
           <div><strong>${t('rpChannelCol')}:</strong> ${translateDbValue(o.channel || 'COUNTER')}</div>
           <div><strong>${t('rpStatusCol')}:</strong> ${translateDbValue(o.status || 'Completed')}</div>
-          <div className="line"></div>
-          <div className="bold" style="margin-bottom: 6px;">${t('receiptItemsHeading')}:</div>
+          <div class="line"></div>
+          <div class="bold" style="margin-bottom: 6px;">${t('receiptItemsHeading')}:</div>
           ${itemsHtml}
-          <div className="line"></div>
-          <div className="flex"><span>${t('subtotal')}:</span><span>₹${(o.subtotal || o.totalAmount || 0).toFixed(2)}</span></div>
-          ${toggles.totalTax ? `<div className="flex"><span>${t('posTaxLabel')}:</span><span>₹${(o.totalTax || 0).toFixed(2)}</span></div>` : ''}
-          <div className="flex bold" style="font-size: 13px; margin-top: 6px;"><span>${t('total')}:</span><span>₹${o.totalAmount || 0}</span></div>
-          <div className="line"></div>
-          <div className="center" style="font-size: 10px; white-space: pre-line; margin-top: 6px;">${receiptConfig.footerNote}</div>
+          <div class="line"></div>
+          <div class="flex"><span>${t('subtotal')}:</span><span>₹${(o.subtotal || o.totalAmount || 0).toFixed(2)}</span></div>
+          ${toggles.totalTax ? `<div class="flex"><span>${t('posTaxLabel')}:</span><span>₹${(o.totalTax || 0).toFixed(2)}</span></div>` : ''}
+          <div class="flex bold" style="font-size: 13px; margin-top: 6px;"><span>${t('total')}:</span><span>₹${o.totalAmount || 0}</span></div>
+          <div class="line"></div>
+          <div class="center" style="font-size: 10px; white-space: pre-line; margin-top: 6px;">${receiptConfig.footerNote}</div>
           <script>
             window.onload = function() {
               window.print();
@@ -350,7 +380,7 @@ export default function ReportsModule({ orders: parentOrders }) {
     printWindow.document.close();
   };
 
-  // 📊 Professional Styled Excel (.xls) Export Utility
+  // Excel (.xls) Export Utility
   const exportToExcelXLS = (dataList, filename) => {
     if (!dataList || dataList.length === 0) {
       alert(t('rpNoExportDataAlert'));
@@ -359,7 +389,7 @@ export default function ReportsModule({ orders: parentOrders }) {
 
     const rowsHtml = dataList.map(o => `
       <tr>
-        <td style="border: 1px solid #cbd5e1; padding: 8px; mso-number-format:'\@';">${o.displayId || o.orderId || ''}</td>
+        <td style="border: 1px solid #cbd5e1; padding: 8px; mso-number-format:'\\@';">${o.displayId || o.orderId || ''}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px;">${o.customerName || t('kdsWalkIn')}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px;">${translateDbValue(o.channel || 'COUNTER')}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px;">${translateDbValue(o.status || '')}</td>
@@ -582,16 +612,23 @@ export default function ReportsModule({ orders: parentOrders }) {
   const printRevenueReport = () => {
     let printWin = window.open('', '_blank', 'width=800,height=600');
     if (!printWin) return;
+    const statusLabel =
+      analyticsStatusFilter === 'COMPLETED'
+        ? 'Completed Orders'
+        : analyticsStatusFilter === 'ACTIVE'
+          ? 'Active Orders'
+          : 'All Orders';
+
     printWin.document.write(`
       <html>
         <head><title>${t('rpRevenueAnalyticsPrintTitle')}</title></head>
         <body style="font-family: 'Inter', sans-serif; padding: 30px; color: #1e293b;">
-          <h2>${t('rpRevenueAnalyticsPrintTitle')}</h2>
+          <h2>${t('rpRevenueAnalyticsPrintTitle')} (${statusLabel})</h2>
           <p><strong>${t('rpTotalRevenueMetric')}:</strong> ₹${totalRevenue.toFixed(2)}</p>
           <p><strong>${t('rpTotalOrdersMetric')}:</strong> ${totalOrdersCount}</p>
-          <p><strong>${t('rpDineInTableRevLabel')}:</strong> ₹${tableRev.toFixed(2)} (${tablePct.toFixed(1)}%)</p>
-          <p><strong>${t('rpCounterRevLabel')}:</strong> ₹${counterRev.toFixed(2)} (${counterPct.toFixed(1)}%)</p>
-          <p><strong>${t('rpOnlineRevLabel')}:</strong> ₹${onlineRev.toFixed(2)} (${onlinePct.toFixed(1)}%)</p>
+          <p><strong>${t('rpDineInTableRevLabel')}:</strong> ₹${tableRev.toFixed(2)} (${tableCount} orders · ${tablePct.toFixed(1)}%)</p>
+          <p><strong>${t('rpCounterRevLabel')}:</strong> ₹${counterRev.toFixed(2)} (${counterCount} orders · ${counterPct.toFixed(1)}%)</p>
+          <p><strong>Web Orders Revenue:</strong> ₹${webRev.toFixed(2)} (${webCount} orders · ${webPct.toFixed(1)}%)</p>
         </body>
       </html>
     `);
@@ -648,7 +685,7 @@ export default function ReportsModule({ orders: parentOrders }) {
               <option value="ALL">{t('rpAllChannelsOpt')}</option>
               <option value="TABLE">{t('rpTableOrdersOpt')}</option>
               <option value="COUNTER">{t('rpCounterPosOpt')}</option>
-              <option value="ONLINE">{t('rpOnlineAggregatorsOpt')}</option>
+              <option value="WEB">Web Orders</option>
             </select>
             <select value={selectedCaptainFilter} onChange={e => setSelectedCaptainFilter(e.target.value)} className="rp-select">
               {allCaptains.map((cap, cIdx) => (
@@ -706,6 +743,12 @@ export default function ReportsModule({ orders: parentOrders }) {
               <p className="rp-section-desc">{t('rpPastOrdersDesc')}</p>
             </div>
             <div className="rp-tools">
+              <select value={historyChannelFilter} onChange={e => setHistoryChannelFilter(e.target.value)} className="rp-select">
+                <option value="ALL">{t('rpAllChannelsOpt')}</option>
+                <option value="TABLE">{t('rpTableOrdersOpt')}</option>
+                <option value="COUNTER">{t('rpCounterPosOpt')}</option>
+                <option value="WEB">Web Orders</option>
+              </select>
               <select value={historyDateRange} onChange={e => setHistoryDateRange(e.target.value)} className="rp-select">
                 <option value="all">{t('rpAllTimeDefaultOpt')}</option>
                 <option value="today">{t('rpRangeToday')}</option>
@@ -832,11 +875,16 @@ export default function ReportsModule({ orders: parentOrders }) {
               <p className="rp-section-desc">{t('rpRevenueAnalyticsDesc')}</p>
             </div>
             <div className="rp-tools">
+              <select value={analyticsStatusFilter} onChange={e => setAnalyticsStatusFilter(e.target.value)} className="rp-select">
+                <option value="ALL">All Orders</option>
+                <option value="COMPLETED">Completed Orders</option>
+                <option value="ACTIVE">Active Orders</option>
+              </select>
               <select value={analyticsCategoryFilter} onChange={e => setAnalyticsCategoryFilter(e.target.value)} className="rp-select">
                 <option value="ALL">{t('rpAllCategoriesOpt')}</option>
                 <option value="TABLE">{t('rpTableOrdersOpt')}</option>
                 <option value="COUNTER">{t('rpCounterPosOpt')}</option>
-                <option value="ONLINE">{t('rpOnlineOpt')}</option>
+                <option value="WEB">Web Orders</option>
               </select>
               <select value={analyticsDateRange} onChange={e => setAnalyticsDateRange(e.target.value)} className="rp-select">
                 <option value="today">{t('rpRangeToday')}</option>
@@ -880,9 +928,9 @@ export default function ReportsModule({ orders: parentOrders }) {
                   </div>
                 </div>
                 <div className="rp-legend">
-                  <span className="rp-legend-item is-dine">■ {t('rpLegendDineIn')} ({tablePct.toFixed(1)}%)</span>
-                  <span className="rp-legend-item is-counter">■ {t('rpLegendCounter')} ({counterPct.toFixed(1)}%)</span>
-                  <span className="rp-legend-item is-online">■ {t('rpLegendOnline')} ({onlinePct.toFixed(1)}%)</span>
+                  <span className="rp-legend-item is-dine">■ {t('rpLegendDineIn')} ({tableCount} · {tablePct.toFixed(1)}%)</span>
+                  <span className="rp-legend-item is-counter">■ {t('rpLegendCounter')} ({counterCount} · {counterPct.toFixed(1)}%)</span>
+                  <span className="rp-legend-item is-online">■ Web Orders ({webCount} · {webPct.toFixed(1)}%)</span>
                 </div>
               </>
             )}
