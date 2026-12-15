@@ -28,6 +28,19 @@ function getAuthHeaders() {
   };
 }
 
+function hasKitchenModuleAccess() {
+  const raw =
+    localStorage.getItem('allowed_modules') ||
+    sessionStorage.getItem('allowed_modules');
+  if (!raw) return true;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.includes('Kitchen') : true;
+  } catch {
+    return true;
+  }
+}
+
 function getTableStorageKeys(email, tableId) {
   const scope = (email || 'default').toLowerCase();
   return {
@@ -179,6 +192,8 @@ function mergeCumulativeAddedItems(existingHistory, newDeltaItems) {
 
 export default function TablesModule() {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
+  const hasKitchen = hasKitchenModuleAccess();
+
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState({ text: '', type: '' });
   const [restaurantId, setRestaurantId] = useState('');
@@ -375,6 +390,7 @@ export default function TablesModule() {
   }, []);
 
   const fetchKitchenStatuses = useCallback(async (email, currentAreasState) => {
+    if (!hasKitchen) return;
     const targetEmail = email || getLoggedInEmail();
     if (!targetEmail || fetchingKitchenRef.current) return;
     fetchingKitchenRef.current = true;
@@ -468,7 +484,7 @@ export default function TablesModule() {
     } finally {
       fetchingKitchenRef.current = false;
     }
-  }, []);
+  }, [hasKitchen]);
 
   const fetchProfile = useCallback(async (email, showLoader = true) => {
     if (showLoader) setLoading(true);
@@ -503,14 +519,14 @@ export default function TablesModule() {
         const hasOccupied = parsedAreas.areas.some(a =>
           (a.tables || []).some(tbl => (tbl.status || 'Available') !== 'Available')
         );
-        if (hasOccupied) {
+        if (hasOccupied && hasKitchen) {
           fetchKitchenStatuses(email, parsedAreas);
         }
       } else {
         const hasOccupied = (areasRef.current?.areas || []).some(a =>
           (a.tables || []).some(tbl => (tbl.status || 'Available') !== 'Available')
         );
-        if (hasOccupied) {
+        if (hasOccupied && hasKitchen) {
           fetchKitchenStatuses(email, areasRef.current);
         }
       }
@@ -520,7 +536,7 @@ export default function TablesModule() {
     } finally {
       if (showLoader) setLoading(false);
     }
-  }, [fetchKitchenStatuses, showMsg, t]);
+  }, [fetchKitchenStatuses, hasKitchen, showMsg, t]);
 
   const fetchCaptains = useCallback((email) => {
     fetch(`${API_BASE_URL}/api/v1/staff?email=${encodeURIComponent(email)}`, {
@@ -630,6 +646,7 @@ export default function TablesModule() {
     };
 
     const pollInterval = window.setInterval(() => {
+      if (!hasKitchen) return;
       const hasOccupied = (areasRef.current?.areas || []).some(a =>
         (a.tables || []).some(tbl => (tbl.status || 'Available') !== 'Available')
       );
@@ -648,7 +665,7 @@ export default function TablesModule() {
       window.removeEventListener('kitchenOrderUpdated', handleKitchenStatusEvent);
       window.removeEventListener('storage', handleStorageUpdate);
     };
-  }, [fetchKitchenStatuses, loadAllData, resolveTableIdFromEvent, t]);
+  }, [fetchKitchenStatuses, hasKitchen, loadAllData, resolveTableIdFromEvent, t]);
 
   const computeAfterKotDiff = (currentCart, sentItems) => {
     if (!Array.isArray(sentItems) || sentItems.length === 0) {
@@ -857,6 +874,8 @@ export default function TablesModule() {
       isNewItem: Boolean(i.isNewItem)
     }));
 
+    const targetStatus = hasKitchen ? 'New' : 'Completed';
+
     const orderPayload = {
       displayId: `Table ${activeOrderTable.name}`,
       tableId: activeOrderTable.id,
@@ -866,8 +885,8 @@ export default function TablesModule() {
       customerName: `Table ${activeOrderTable.name} (${activeOrderTable.captain || 'Unassigned'})`,
       channel: 'COUNTER',
       orderType: 'Dine-In',
-      status: 'New',
-      kitchenStatus: 'New',
+      status: targetStatus,
+      kitchenStatus: targetStatus,
       hasAddedItems: updatedCumulativeHistory.length > 0,
       subtotal: subtotal,
       totalAmount: totalAmount,
@@ -909,22 +928,24 @@ export default function TablesModule() {
         localStorage.setItem(`table_after_kot_history_${activeOrderTable.id}`, JSON.stringify(updatedCumulativeHistory));
         localStorage.setItem(`table_after_kot_${activeOrderTable.id}`, JSON.stringify(updatedCumulativeHistory));
 
-        setKitchenOrderStatuses(prev => ({
-          ...prev,
-          [activeOrderTable.id]: 'New'
-        }));
+        if (hasKitchen) {
+          setKitchenOrderStatuses(prev => ({
+            ...prev,
+            [activeOrderTable.id]: targetStatus
+          }));
 
-        window.dispatchEvent(
-          new CustomEvent('kitchenOrderUpdated', {
-            detail: {
-              tableId: activeOrderTable.id,
-              tableName: activeOrderTable.name,
-              orderId,
-              status: 'New',
-              newlyAddedItems: updatedCumulativeHistory
-            }
-          })
-        );
+          window.dispatchEvent(
+            new CustomEvent('kitchenOrderUpdated', {
+              detail: {
+                tableId: activeOrderTable.id,
+                tableName: activeOrderTable.name,
+                orderId,
+                status: targetStatus,
+                newlyAddedItems: updatedCumulativeHistory
+              }
+            })
+          );
+        }
 
         const receiptData = {
           orderId: orderId,
@@ -1093,7 +1114,7 @@ export default function TablesModule() {
     const subtotal = cartItems.reduce((acc, item) => acc + (item.price * item.qty), 0);
     const totalTaxAmount = cartItems.reduce((acc, item) => acc + ((item.price * item.qty * item.taxRate) / 100), 0);
     const totalAmount = Math.round(subtotal + totalTaxAmount);
-    const liveKitchenStatus = kitchenOrderStatuses[activeOrderTable.id];
+    const liveKitchenStatus = hasKitchen ? kitchenOrderStatuses[activeOrderTable.id] : '';
     const hasInitialKotSent = sentSnapshotItems.length > 0;
     const pendingNewDelta = hasInitialKotSent ? computeAfterKotDiff(cartItems, sentSnapshotItems) : [];
 
@@ -1142,7 +1163,6 @@ export default function TablesModule() {
               <div className="tb-bill-list">
                 {cartItems.map((item, idx) => {
                   const itemTotal = item.price * item.qty;
-                  const itemTax = (itemTotal * item.taxRate) / 100;
                   return (
                     <div key={item.id ?? idx} className="tb-bill-row">
                       <div className="tb-bill-row-main">
@@ -1151,7 +1171,7 @@ export default function TablesModule() {
                           {isAddedItem(item) && <span className="tb-after-tag">Added</span>}
                         </div>
                         <div className="tb-bill-row-sub">
-                          ₹{item.price} x {item.qty} · {t('posTaxLabel')}: +₹{itemTax.toFixed(2)}
+                          ₹{item.price} x {item.qty}
                         </div>
                       </div>
                       <div className="tb-bill-row-amt">₹{itemTotal}</div>
@@ -1237,7 +1257,7 @@ export default function TablesModule() {
         <div className="tb-pos-header">
           <div className="tb-pos-header-left">
             <button onClick={handleBackToTables} className="tb-back-btn">← Back to Tables</button>
-            <h3 className="tb-pos-title">{t('tbTablePrefix')} {activeOrderTable.name} ({activeOrderTable.areaName}) {t('tbPosTerminalTitle')}</h3>
+            <h3 className="tb-pos-title">{t('tbTablePrefix')} {activeOrderTable.name} ({activeOrderTable.areaName}) · Billing</h3>
             <span className="tb-pos-captain">🧑‍✈️ {activeOrderTable.captain || t('tbUnassignedLabel')}</span>
             {liveKitchenStatus && (
               <span className={`tb-kitchen-badge is-${liveKitchenStatus.toLowerCase()}`}>
@@ -1311,7 +1331,6 @@ export default function TablesModule() {
                       </div>
                       <div className="tb-food-row">
                         <div className="tb-food-price">₹{food.price}</div>
-                        <span className="tb-food-tax">🏷️ {food.taxGroup}</span>
                       </div>
                     </div>
                   );
@@ -1329,7 +1348,6 @@ export default function TablesModule() {
               ) : (
                 cartItems.map((item, idx) => {
                   const itemTotal = item.price * item.qty;
-                  const itemTax = (itemTotal * item.taxRate) / 100;
 
                   return (
                     <div key={item.id ?? idx} className="tb-cart-item">
@@ -1370,7 +1388,6 @@ export default function TablesModule() {
                         <span>
                           ₹{item.price} x {item.qty} = ₹{itemTotal}
                         </span>
-                        <span className="tb-cart-tax">{t('posTaxLabel')}: +₹{itemTax.toFixed(2)}</span>
                       </div>
                     </div>
                   );
@@ -1379,54 +1396,58 @@ export default function TablesModule() {
             </div>
 
             <div className="tb-cart-foot">
-            <div className="tb-block">
-              <label className="tb-label">{t('tbKitchenInstructionUpper')}</label>
-              <input
-                type="text"
-                placeholder={t('tbKitchenNotePlaceholder')}
-                value={orderNote}
-                onChange={e => setOrderNote(e.target.value)}
-                className="tb-input"
-              />
-            </div>
-
-            {cartItems.length > 0 && (
-              <div className="tb-totals">
-                <div className="tb-totals-row">
-                  <span>{t('subtotal')}:</span>
-                  <span>₹{subtotal.toFixed(2)}</span>
-                </div>
-                <div className="tb-totals-row is-faint">
-                  <span>{t('tbTotalTaxIncluded')}:</span>
-                  <span>₹{totalTaxAmount.toFixed(2)}</span>
-                </div>
-                <div className="tb-totals-grand">
-                  <span>{t('posTotalAmount')}:</span>
-                  <span className="tb-green">₹{totalAmount}</span>
-                </div>
+              <div className="tb-block">
+                <label className="tb-label">{t('tbKitchenInstructionUpper')}</label>
+                <input
+                  type="text"
+                  placeholder={t('tbKitchenNotePlaceholder')}
+                  value={orderNote}
+                  onChange={e => setOrderNote(e.target.value)}
+                  className="tb-input"
+                />
               </div>
-            )}
 
-            <div className="tb-pay-col">
-              <button
-                onClick={() => {
-                  setCashAmount('');
-                  setOnlineAmount(totalAmount.toString());
-                  setShowBillingPage(true);
-                }}
-                disabled={cartItems.length === 0}
-                className="tb-split-btn"
-              >
-                💳 {t('tbSplitCashOnlineBtn')}
-              </button>
-              <button
-                onClick={() => handleSendKOT('Cash/Online')}
-                disabled={cartItems.length === 0}
-                className="tb-kot-btn"
-              >
-                🖨️ {pendingNewDelta.length > 0 ? `Send Added Items to KOT (+${pendingNewDelta.reduce((s, i) => s + i.qty, 0)})` : t('tbSendKotReceiptBtn')}
-              </button>
-            </div>
+              {cartItems.length > 0 && (
+                <div className="tb-totals">
+                  <div className="tb-totals-row">
+                    <span>{t('subtotal')}:</span>
+                    <span>₹{subtotal.toFixed(2)}</span>
+                  </div>
+                  <div className="tb-totals-row is-faint">
+                    <span>{t('tbTotalTaxIncluded')}:</span>
+                    <span>₹{totalTaxAmount.toFixed(2)}</span>
+                  </div>
+                  <div className="tb-totals-grand">
+                    <span>{t('posTotalAmount')}:</span>
+                    <span className="tb-green">₹{totalAmount}</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="tb-pay-col">
+                <button
+                  onClick={() => {
+                    setCashAmount('');
+                    setOnlineAmount(totalAmount.toString());
+                    setShowBillingPage(true);
+                  }}
+                  disabled={cartItems.length === 0}
+                  className="tb-split-btn"
+                >
+                  💳 {t('tbSplitCashOnlineBtn')}
+                </button>
+                <button
+                  onClick={() => handleSendKOT('Cash/Online')}
+                  disabled={cartItems.length === 0}
+                  className="tb-kot-btn"
+                >
+                  🖨️ {!hasKitchen
+                    ? 'Complete & Print Receipt'
+                    : pendingNewDelta.length > 0
+                      ? `Send Added Items to KOT (+${pendingNewDelta.reduce((s, i) => s + i.qty, 0)})`
+                      : t('tbSendKotReceiptBtn')}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1509,75 +1530,74 @@ export default function TablesModule() {
     <div className="tb-root">
       <style>{css}</style>
       <div className="tb">
-      <div className="tb-header">
-        <div>
-          <h2 className="tb-title">{t('tbFloorTitle')}</h2>
-          <p className="tb-subtitle">
-            <strong className="tb-green">{availableCount}/{allTablesList.length} {t('tbTablesOpenCount')}</strong> · {t('tbSyncedLiveSettings')}
-          </p>
+        <div className="tb-header">
+          <div>
+            <h2 className="tb-title">{t('tbFloorTitle')}</h2>
+            <p className="tb-subtitle">
+              <strong className="tb-green">{availableCount}/{allTablesList.length} {t('tbTablesOpenCount')}</strong> · {t('tbSyncedLiveSettings')}
+            </p>
+          </div>
         </div>
-      </div>
 
-      {message.text && (
-        <div className={`tb-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
-          {message.text}
-        </div>
-      )}
+        {message.text && (
+          <div className={`tb-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
+            {message.text}
+          </div>
+        )}
 
-      {loading ? (
-        <div className="tb-center">
-          <span className="tb-spinner" aria-hidden="true" />
-          {t('tbLoadingTables')}
-        </div>
-      ) : areasAndTables.areas.length === 0 ? (
-        <div className="tb-empty">{t('tbNoAreasFound')}</div>
-      ) : (
-        areasAndTables.areas.map(area => {
-          const areaTables = area.tables || [];
-          if (areaTables.length === 0) return null;
+        {loading ? (
+          <div className="tb-center">
+            <span className="tb-spinner" aria-hidden="true" />
+            {t('tbLoadingTables')}
+          </div>
+        ) : areasAndTables.areas.length === 0 ? (
+          <div className="tb-empty">{t('tbNoAreasFound')}</div>
+        ) : (
+          areasAndTables.areas.map(area => {
+            const areaTables = area.tables || [];
+            if (areaTables.length === 0) return null;
 
-          return (
-            <div key={area.id} className="tb-area">
-              <div className="tb-area-head">
-                <span className="tb-area-chip">🪑 {area.name.toUpperCase()} {t('tbSectionWord')}</span>
-              </div>
-              <div className="tb-grid">
-                {areaTables.map(table => {
-                  const status = table.status || 'Available';
-                  const captainName = table.captain || 'Unassigned';
-                  const kitchenStatus = status !== 'Available' ? kitchenOrderStatuses[table.id] : '';
+            return (
+              <div key={area.id} className="tb-area">
+                <div className="tb-area-head">
+                  <span className="tb-area-chip">🪑 {area.name.toUpperCase()} {t('tbSectionWord')}</span>
+                </div>
+                <div className="tb-grid">
+                  {areaTables.map(table => {
+                    const status = table.status || 'Available';
+                    const captainName = table.captain || 'Unassigned';
+                    const kitchenStatus = hasKitchen && status !== 'Available' ? kitchenOrderStatuses[table.id] : '';
 
-                  return (
-                    <div
-                      key={table.id}
-                      onClick={() => setSelectedTable({ ...table, areaId: area.id, areaName: area.name })}
-                      className={`tb-table ${status === 'Available' ? 'is-available' : 'is-occupied'}`}
-                    >
-                      <div>
-                        <div className="tb-table-top">
-                          <span className="tb-table-name">{table.name}</span>
-                          <span className="tb-status">{translateDbValue(status)}</span>
-                        </div>
-                        <div className="tb-capacity">👥 {t('tbCapacityLabel')}: {table.pax} {t('tbPaxShort')}</div>
-                        <div className={`tb-captain-pill ${captainName !== 'Unassigned' ? 'is-assigned' : ''}`}>
-                          🧑‍✈️ {t('tbCaptainLabel')}: {captainName === 'Unassigned' ? t('tbUnassignedLabel') : captainName}
-                        </div>
-                        {kitchenStatus && (
-                          <div className={`tb-kitchen-status-row is-${kitchenStatus.toLowerCase()}`}>
-                            🍳 Kitchen: <strong>{translateDbValue(kitchenStatus) || kitchenStatus}</strong>
+                    return (
+                      <div
+                        key={table.id}
+                        onClick={() => setSelectedTable({ ...table, areaId: area.id, areaName: area.name })}
+                        className={`tb-table ${status === 'Available' ? 'is-available' : 'is-occupied'}`}
+                      >
+                        <div>
+                          <div className="tb-table-top">
+                            <span className="tb-table-name">{table.name}</span>
+                            <span className="tb-status">{translateDbValue(status)}</span>
                           </div>
-                        )}
+                          <div className="tb-capacity">👥 {t('tbCapacityLabel')}: {table.pax} {t('tbPaxShort')}</div>
+                          <div className={`tb-captain-pill ${captainName !== 'Unassigned' ? 'is-assigned' : ''}`}>
+                            🧑‍✈️ {t('tbCaptainLabel')}: {captainName === 'Unassigned' ? t('tbUnassignedLabel') : captainName}
+                          </div>
+                          {kitchenStatus && (
+                            <div className={`tb-kitchen-status-row is-${kitchenStatus.toLowerCase()}`}>
+                              🍳 Kitchen: <strong>{translateDbValue(kitchenStatus) || kitchenStatus}</strong>
+                            </div>
+                          )}
+                        </div>
+                        <div className="tb-table-cta">{t('tbManageTableCta')} ›</div>
                       </div>
-                      <div className="tb-table-cta">{t('tbManageTableCta')} ›</div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          );
-        })
-      )}
-
+            );
+          })
+        )}
       </div>
 
       {selectedTable && (
@@ -1588,7 +1608,7 @@ export default function TablesModule() {
               <button onClick={() => setSelectedTable(null)} className="tb-close-x">✕</button>
             </div>
 
-            {(selectedTable.status || 'Available') !== 'Available' && kitchenOrderStatuses[selectedTable.id] && (
+            {hasKitchen && (selectedTable.status || 'Available') !== 'Available' && kitchenOrderStatuses[selectedTable.id] && (
               <div className="tb-block">
                 <label className="tb-label">KITCHEN ORDER STATUS</label>
                 <div className={`tb-kitchen-status-row is-${kitchenOrderStatuses[selectedTable.id].toLowerCase()}`}>
@@ -1626,7 +1646,7 @@ export default function TablesModule() {
                 onClick={() => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Occupied', selectedTable.captain, true)}
                 className="tb-action-open"
               >
-                🚀 {t('tbOpenPosTerminalBtn')}
+                🧾 Billing
               </button>
             </div>
 
@@ -2188,7 +2208,6 @@ const css = `
 .tb-food-in-cart { color: var(--green); font-size: 13px; }
 .tb-food-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tb-food-price { font-size: 18px; font-weight: 800; color: var(--green); }
-.tb-food-tax { font-size: 11px; font-weight: 800; background: #f1f5f9; color: #475569; padding: 4px 8px; border-radius: 8px; }
 
 .tb-after-tag {
   margin-left: 8px;
@@ -2241,7 +2260,6 @@ const css = `
 .tb-qty-btn:hover { background: var(--green); color: #fff; border-color: var(--green); }
 .tb-qty-num { font-size: 16px; font-weight: 800; width: 26px; text-align: center; }
 .tb-cart-bottom { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--ink-faint); font-weight: 700; }
-.tb-cart-tax { color: var(--green); font-weight: 800; }
 
 .tb-totals { border-top: 2px solid var(--line); padding-top: 16px; margin-bottom: 18px; font-size: 15px; font-weight: 800; color: var(--ink-soft); }
 .tb-totals-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
