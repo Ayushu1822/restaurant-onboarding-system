@@ -69,7 +69,15 @@ const PROFILE_ICONS = {
   chevron: ['m6 9 6 6 6-6']
 };
 
-const STATUS_COLORS = { New: '#0284c7', Accepted: '#d97706', Preparing: '#ea580c', Ready: '#7c3aed', 'Picked Up': '#16a34a', Completed: '#16a34a' };
+const STATUS_COLORS = {
+  New: '#0284c7',
+  Accepted: '#d97706',
+  Preparing: '#ea580c',
+  Ready: '#7c3aed',
+  'Picked Up': '#16a34a',
+  Completed: '#16a34a',
+  Rejected: '#dc2626'
+};
 
 const DETAIL_PILL = {
   New: { background: '#bae6fd', color: '#075985' },
@@ -77,7 +85,8 @@ const DETAIL_PILL = {
   Preparing: { background: '#fdba74', color: '#7c2d12' },
   Ready: { background: '#ddd6fe', color: '#4c1d95' },
   'Picked Up': { background: '#86efac', color: '#14532d' },
-  Completed: { background: '#86efac', color: '#14532d' }
+  Completed: { background: '#86efac', color: '#14532d' },
+  Rejected: { background: '#fecaca', color: '#991b1b' }
 };
 
 const AVATAR_COLORS = ['#10593c', '#e8890c', '#7c3aed', '#0284c7', '#db2777', '#16a34a'];
@@ -612,6 +621,22 @@ export default function Dashboard({ user, onLogout }) {
     }).catch(err => console.log("Status sync warning:", err));
   };
 
+  const rejectOrder = (targetId) => {
+    const nextStatus = 'Rejected';
+    const updatedList = orders.map(o =>
+      (o.orderId === targetId || o.id === targetId) ? { ...o, status: nextStatus } : o
+    );
+    setOrders(updatedList);
+    const found = updatedList.find(o => o.orderId === targetId || o.id === targetId);
+    if (found) setSelectedOrder(found);
+
+    fetch(`${API_BASE_URL}/api/v1/orders/${targetId}/status?status=${encodeURIComponent(nextStatus)}`, {
+      method: 'PUT'
+    })
+      .then(() => showToast(tr('orderRejectedToast', 'Order rejected'), 'error'))
+      .catch(err => console.log("Reject sync warning:", err));
+  };
+
   const getNextActionLabel = (status) => {
     switch (status) {
       case 'New': return t('actionAcceptOrder');
@@ -639,7 +664,7 @@ export default function Dashboard({ user, onLogout }) {
     return map[tab] || tab;
   };
 
-  const orderStatusTabs = ['New', 'Accepted', 'Preparing', 'Ready', 'Picked Up'];
+  const orderStatusTabs = ['New', 'Accepted', 'Preparing', 'Ready', 'Picked Up', 'Rejected'];
   const filteredOrders = orders.filter(order => {
     const matchesStatus = statusFilter === 'All' || order.status.toLowerCase() === statusFilter.toLowerCase();
     const query = orderSearch.trim().toLowerCase();
@@ -1245,6 +1270,11 @@ export default function Dashboard({ user, onLogout }) {
         .dashRoot .cardAction, .dashRoot .orderSummary.isSelected .cardAction { min-width: 0; padding: 6px 12px; font-size: 11px; border-radius: 8px; }
         .dashRoot .cardDone { padding: 4px 10px; font-size: 10px; }
 
+        .dashRoot .cardActionsGroup { display: flex; align-items: center; gap: 6px; }
+        .dashRoot .cardReject { padding: 6px 12px; border: 1.5px solid #fca5a5; border-radius: 8px; background: #fef2f2; color: #dc2626; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+        .dashRoot .cardReject:hover { background: #fee2e2; border-color: #dc2626; }
+        .dashRoot .cardRejected { padding: 4px 10px; border-radius: 999px; background: #fee2e2; color: #dc2626; font-size: 10px; font-weight: 700; }
+
         .dashRoot .detailPanelColumn { gap: 8px; padding: 0 4px 6px 2px; }
         .dashRoot .rightTopRow { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 0 4px; }
         .dashRoot .rightTopRow .headerSearch { max-width: none; height: 34px; padding: 0 12px; border-radius: 10px; }
@@ -1287,8 +1317,11 @@ export default function Dashboard({ user, onLogout }) {
         .dashRoot .orderTotals .totalLine strong:last-child { font-size: 18px !important; }
         .dashRoot .detailActionBar { padding: 8px 0 0 !important; gap: 8px; }
         .dashRoot .prepareButton { min-height: 38px !important; font-size: 12px; border-radius: 10px !important; }
+        .dashRoot .rejectButton { flex: 0 0 auto; min-height: 38px; padding: 0 16px; border: 1.5px solid #fca5a5; border-radius: 10px; background: #fef2f2; color: #dc2626; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+        .dashRoot .rejectButton:hover { background: #fee2e2; border-color: #dc2626; }
         .dashRoot .printBtn { min-height: 38px; min-width: 0; padding: 0 16px; font-size: 12px; border-radius: 10px; }
         .dashRoot .completedMessage { padding: 8px; font-size: 12px; }
+        .dashRoot .rejectedMessage { flex: 1 1 auto; display: grid; place-items: center; padding: 8px; color: #dc2626; text-align: center; font-size: 12px; font-weight: 700; background: #fef2f2; border: 1.5px solid #fca5a5; border-radius: 14px; }
 
         @media print {
           body * { visibility: hidden !important; }
@@ -1456,7 +1489,7 @@ export default function Dashboard({ user, onLogout }) {
                       const isSelected = selectedOrder?.orderId === order.orderId;
                       const ago = timeAgo(order.timestamp, nowTick);
                       const late = ago.mins !== null && ago.mins >= 15 && ['New', 'Accepted'].includes(order.status);
-                      const cardDone = ['Picked Up', 'Completed'].includes(order.status);
+                      const cardDone = ['Picked Up', 'Completed', 'Rejected'].includes(order.status);
                       return (
                         <div
                           key={order.orderId || order.id}
@@ -1495,13 +1528,26 @@ export default function Dashboard({ user, onLogout }) {
                           <div className="orderSummaryFooter">
                             <div className="ocTotal"><small>{t('total')}</small><strong>₹{Math.round(order.total).toLocaleString('en-IN')}</strong></div>
                             {!cardDone ? (
-                              <button
-                                type="button"
-                                className="cardAction"
-                                onClick={(e) => { e.stopPropagation(); updateOrderStatus(order.orderId, order.status); }}
-                              >
-                                {getNextActionLabel(order.status)}
-                              </button>
+                              <div className="cardActionsGroup">
+                                {order.status === 'New' && (
+                                  <button
+                                    type="button"
+                                    className="cardReject"
+                                    onClick={(e) => { e.stopPropagation(); rejectOrder(order.orderId); }}
+                                  >
+                                    {tr('actionRejectOrder', 'Reject Order')}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="cardAction"
+                                  onClick={(e) => { e.stopPropagation(); updateOrderStatus(order.orderId, order.status); }}
+                                >
+                                  {getNextActionLabel(order.status)}
+                                </button>
+                              </div>
+                            ) : order.status === 'Rejected' ? (
+                              <span className="cardRejected">{tr('statusRejected', 'Rejected')} ✕</span>
                             ) : (
                               <span className="cardDone">{t('statusCompleted')} ✓</span>
                             )}
@@ -1529,7 +1575,7 @@ export default function Dashboard({ user, onLogout }) {
                 </div>
                 {selectedOrder ? (
                   (() => {
-                    const doneStatus = ['Picked Up', 'Completed'].includes(selectedOrder.status);
+                    const doneStatus = ['Picked Up', 'Completed', 'Rejected'].includes(selectedOrder.status);
                     const isDelivery = typeClass(selectedOrder.type) === 'tDel';
                     const itemCount = selectedOrder.items.length;
                     return (
@@ -1618,9 +1664,22 @@ export default function Dashboard({ user, onLogout }) {
 
                             <div className="detailActionBar">
                               {!doneStatus ? (
-                                <button onClick={() => updateOrderStatus(selectedOrder.orderId, selectedOrder.status)} className="prepareButton">
-                                  {getNextActionLabel(selectedOrder.status)}
-                                </button>
+                                <>
+                                  {selectedOrder.status === 'New' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => rejectOrder(selectedOrder.orderId)}
+                                      className="rejectButton"
+                                    >
+                                      {tr('actionRejectOrder', 'Reject Order')}
+                                    </button>
+                                  )}
+                                  <button onClick={() => updateOrderStatus(selectedOrder.orderId, selectedOrder.status)} className="prepareButton">
+                                    {getNextActionLabel(selectedOrder.status)}
+                                  </button>
+                                </>
+                              ) : selectedOrder.status === 'Rejected' ? (
+                                <span className="rejectedMessage">{tr('orderRejectedMsg', 'Order Rejected')} ✕</span>
                               ) : (
                                 <span className="completedMessage">{t('orderCompletedMsg')} ✓</span>
                               )}
@@ -1801,8 +1860,8 @@ const styles = {
   scrollableCards: { display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', flex: 1, padding: '0 6px 10px 0' },
   orderSummaryCard: { cursor: 'pointer', textAlign: 'left', flexShrink: 0 },
   statusBadgeSmall: (status) => ({
-    backgroundColor: status === 'New' ? '#e0f2fe' : status === 'Accepted' ? '#fef9c3' : status === 'Preparing' ? '#ffedd5' : status === 'Ready' ? '#ede9fe' : '#dcfce7',
-    color: status === 'New' ? '#0369a1' : status === 'Accepted' ? '#854d0e' : status === 'Preparing' ? '#c2410c' : status === 'Ready' ? '#6d28d9' : '#15803d',
+    backgroundColor: status === 'New' ? '#e0f2fe' : status === 'Accepted' ? '#fef9c3' : status === 'Preparing' ? '#ffedd5' : status === 'Ready' ? '#ede9fe' : status === 'Rejected' ? '#fee2e2' : '#dcfce7',
+    color: status === 'New' ? '#0369a1' : status === 'Accepted' ? '#854d0e' : status === 'Preparing' ? '#c2410c' : status === 'Ready' ? '#6d28d9' : status === 'Rejected' ? '#dc2626' : '#15803d',
     fontSize: '12px', fontWeight: '700', padding: '4px 12px', borderRadius: '999px', border: '1px solid currentColor'
   }),
   modalOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15,23,42,0.6)', backdropFilter: 'blur(5px)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 3000 },
