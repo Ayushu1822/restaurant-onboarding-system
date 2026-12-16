@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -20,6 +20,16 @@ const ICON_MAP = {
   Badge: '🛡️'
 };
 
+const GROUP_TYPES = ['Festival', 'Daily', 'Special', 'Custom'];
+const OFFER_TYPES = [
+  '% Off Order',
+  'Flat Off Order',
+  '% Off Delivery',
+  'Flat Off Delivery',
+  'Free Delivery'
+];
+const ICON_KEYS = Object.keys(ICON_MAP);
+
 function getLoggedInEmail() {
   return (
     localStorage.getItem('userEmail') ||
@@ -38,6 +48,14 @@ function getAuthHeaders() {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {})
   };
+}
+
+function getGroupId(g) {
+  return g?.id ?? g?.groupId ?? g?.promotionGroupId ?? null;
+}
+
+function getPromoId(p) {
+  return p?.id ?? p?.promoId ?? p?.promotionId ?? p?.offerId ?? null;
 }
 
 async function parseErrorResponse(res, fallbackPrefix) {
@@ -68,6 +86,7 @@ export default function PromotionsModule() {
 
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [showPromoModal, setShowPromoModal] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState(null); // { title, message, confirmLabel, onConfirm }
 
   const [editingGroup, setEditingGroup] = useState(null);
   const [editingPromo, setEditingPromo] = useState(null);
@@ -76,6 +95,7 @@ export default function PromotionsModule() {
   const [groupType, setGroupType] = useState('Festival');
   const [groupDesc, setGroupDesc] = useState('');
   const [groupTypeOpen, setGroupTypeOpen] = useState(false);
+  const [groupFormError, setGroupFormError] = useState('');
 
   const [selectedGroup, setSelectedGroup] = useState('');
   const [promoCode, setPromoCode] = useState('');
@@ -91,6 +111,7 @@ export default function PromotionsModule() {
   const [discountVal, setDiscountVal] = useState('10');
   const [minOrder, setMinOrder] = useState('0');
   const [maxDiscount, setMaxDiscount] = useState('');
+  const [promoFormError, setPromoFormError] = useState('');
 
   const [startDate, setStartDate] = useState('2026-10-28');
   const [expiryDate, setExpiryDate] = useState('2026-11-27');
@@ -99,6 +120,14 @@ export default function PromotionsModule() {
   const [redemptionsPerCust, setRedemptionsPerCust] = useState('Unlimited');
 
   const [toast, setToast] = useState(null);
+
+  // Refs for keyboard focus management
+  const groupsTabRef = useRef(null);
+  const offersTabRef = useRef(null);
+  const groupModalRef = useRef(null);
+  const promoModalRef = useRef(null);
+  const confirmModalRef = useRef(null);
+  const lastFocusedRef = useRef(null);
 
   const showToast = useCallback((text, type = 'success') => {
     setToast({ text, type });
@@ -134,55 +163,290 @@ export default function PromotionsModule() {
     fetchData();
   }, [fetchData]);
 
-  const handleOpenCreateGroup = () => {
+  const rememberFocus = () => {
+    lastFocusedRef.current = document.activeElement;
+  };
+
+  const restoreFocus = () => {
+    if (lastFocusedRef.current && typeof lastFocusedRef.current.focus === 'function') {
+      const target = lastFocusedRef.current;
+      window.setTimeout(() => target.focus(), 0);
+    }
+  };
+
+  const closeGroupModal = useCallback(() => {
+    setShowGroupModal(false);
+    setGroupTypeOpen(false);
+    setGroupFormError('');
+    restoreFocus();
+  }, []);
+
+  const closePromoModal = useCallback(() => {
+    setShowPromoModal(false);
+    setOfferIconOpen(false);
+    setOfferTypeOpen(false);
+    setPromoFormError('');
+    restoreFocus();
+  }, []);
+
+  const closeConfirmDialog = useCallback(() => {
+    setConfirmDialog(null);
+    restoreFocus();
+  }, []);
+
+  // Trap keyboard Tab inside whichever modal is open & handle Escape / Alt shortcuts
+  useEffect(() => {
+    const activeModalNode = confirmDialog
+      ? confirmModalRef.current
+      : showPromoModal
+        ? promoModalRef.current
+        : showGroupModal
+          ? groupModalRef.current
+          : null;
+
+    if (activeModalNode) {
+      const focusable = activeModalNode.querySelectorAll(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusable.length > 0) {
+        window.setTimeout(() => focusable[0].focus(), 0);
+      }
+
+      const handleModalTab = (e) => {
+        if (e.key !== 'Tab' || focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      };
+
+      activeModalNode.addEventListener('keydown', handleModalTab);
+      return () => activeModalNode.removeEventListener('keydown', handleModalTab);
+    }
+  }, [showGroupModal, showPromoModal, confirmDialog]);
+
+  const handleOpenCreateGroup = useCallback(() => {
+    rememberFocus();
     setEditingGroup(null);
     setGroupName('');
     setGroupType('Festival');
     setGroupDesc('');
+    setGroupTypeOpen(false);
+    setGroupFormError('');
     setShowGroupModal(true);
-  };
+  }, []);
 
   const handleOpenEditGroup = (g) => {
+    rememberFocus();
     setEditingGroup(g);
     setGroupName(g.name || '');
     setGroupType(g.type || 'Festival');
     setGroupDesc(g.description || '');
+    setGroupTypeOpen(false);
+    setGroupFormError('');
     setShowGroupModal(true);
   };
 
-  const handleDeleteGroup = async (id, name) => {
-    if (!window.confirm(t('pmDeleteGroupConfirm').replace('{name}', name || ''))) return;
+  const handleOpenCreatePromo = useCallback(() => {
+    rememberFocus();
+    setEditingPromo(null);
+    setSelectedGroup(groups[0] ? groups[0].name : '');
+    setPromoCode('');
+    setOfferIcon('Percent');
+    setOfferIconOpen(false);
+    setDisplayName('');
+    setDisplayDesc('');
+    setTerms('');
+    setInternalName('');
+    setInternalDesc('');
+    setOfferType('% Off Order');
+    setOfferTypeOpen(false);
+    setDiscountVal('10');
+    setMinOrder('0');
+    setMaxDiscount('');
+    setStartDate('2026-10-28');
+    setExpiryDate('2026-11-27');
+    setPromoFormError('');
+    setShowPromoModal(true);
+  }, [groups]);
 
-    try {
-      const res = await fetch(
-        `${API_BASE_URL}/api/v1/promotion-groups/${id}?email=${encodeURIComponent(userEmail)}`,
-        {
-          method: 'DELETE',
-          headers: getAuthHeaders()
+  const handleOpenEditPromo = (p) => {
+    rememberFocus();
+    setEditingPromo(p);
+    setSelectedGroup(p.groupName || '');
+    setPromoCode(p.code || '');
+    setOfferIcon(p.icon || 'Percent');
+    setOfferIconOpen(false);
+    setDisplayName(p.displayName || '');
+    setDisplayDesc(p.displayDesc || '');
+    setTerms(p.terms || '');
+    setInternalName(p.internalName || '');
+    setInternalDesc(p.internalDesc || '');
+    setOfferType(p.offerType || '% Off Order');
+    setOfferTypeOpen(false);
+    setDiscountVal(p.discountVal || '10');
+    setMinOrder(p.minOrder || '0');
+    setMaxDiscount(p.maxDiscount || '');
+    setStartDate(p.startDate || '2026-10-28');
+    setExpiryDate(p.expiryDate || '2026-11-27');
+    setTotalRedemptions(p.totalRedemptions || 'Unlimited');
+    setRedemptionsPerCust(p.redemptionsPerCust || 'Unlimited');
+    setPromoFormError('');
+    setShowPromoModal(true);
+  };
+
+  // Global keyboard shortcuts (Escape + Alt+1/2/N/G)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (groupTypeOpen || offerIconOpen || offerTypeOpen) {
+          e.preventDefault();
+          setGroupTypeOpen(false);
+          setOfferIconOpen(false);
+          setOfferTypeOpen(false);
+          return;
         }
-      );
-      if (!res.ok) {
-        throw new Error(await parseErrorResponse(res, 'Failed to delete promotion group'));
+        if (confirmDialog) {
+          e.preventDefault();
+          closeConfirmDialog();
+          return;
+        }
+        if (showPromoModal) {
+          e.preventDefault();
+          closePromoModal();
+          return;
+        }
+        if (showGroupModal) {
+          e.preventDefault();
+          closeGroupModal();
+          return;
+        }
       }
-      setGroups(prev => prev.filter(g => g.id !== id));
-      showToast(t('pmGroupDeletedToast'), 'error');
-    } catch (err) {
-      console.error('Delete promotion group error:', err);
-      showToast(err.message || 'Failed to delete promotion group on server.', 'error');
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !showGroupModal && !showPromoModal && !confirmDialog) {
+        const key = e.key.toLowerCase();
+        if (key === '1') {
+          e.preventDefault();
+          setViewMode('groups');
+          setSelectedGroupFilter(null);
+          groupsTabRef.current?.focus();
+        } else if (key === '2') {
+          e.preventDefault();
+          setViewMode('offers');
+          offersTabRef.current?.focus();
+        } else if (key === 'n') {
+          e.preventDefault();
+          handleOpenCreatePromo();
+        } else if (key === 'g') {
+          e.preventDefault();
+          handleOpenCreateGroup();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    groupTypeOpen,
+    offerIconOpen,
+    offerTypeOpen,
+    confirmDialog,
+    showPromoModal,
+    showGroupModal,
+    closeConfirmDialog,
+    closePromoModal,
+    closeGroupModal,
+    handleOpenCreatePromo,
+    handleOpenCreateGroup
+  ]);
+
+  // Keyboard helper for custom dropdown triggers
+  const handleCustomSelectKeyDown = (e, isOpen, setOpen, options, currentValue, onSelect) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setOpen(!isOpen);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isOpen) {
+        setOpen(true);
+      } else {
+        const idx = options.indexOf(currentValue);
+        const next = options[(idx + 1) % options.length];
+        onSelect(next);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen) {
+        setOpen(true);
+      } else {
+        const idx = options.indexOf(currentValue);
+        const prev = options[(idx - 1 + options.length) % options.length];
+        onSelect(prev);
+      }
+    } else if (e.key === 'Escape' && isOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
     }
+  };
+
+  // In-app confirmation for Group deletion (no Chrome window.confirm)
+  const requestDeleteGroup = (groupObj, localizedName) => {
+    const gId = getGroupId(groupObj);
+    rememberFocus();
+    setConfirmDialog({
+      title: t('pmDeleteGroupTitle') || 'Delete Promotion Group',
+      message: t('pmDeleteGroupConfirm').replace('{name}', localizedName || ''),
+      confirmLabel: t('tbDeleteBtn') || 'Delete',
+      onConfirm: async () => {
+        closeConfirmDialog();
+        if (!gId || String(gId).startsWith('group_')) {
+          setGroups(prev => prev.filter(g => getGroupId(g) !== gId));
+          showToast(t('pmGroupDeletedToast'), 'error');
+          return;
+        }
+        try {
+          const res = await fetch(
+            `${API_BASE_URL}/api/v1/promotion-groups/${encodeURIComponent(gId)}?email=${encodeURIComponent(userEmail)}`,
+            {
+              method: 'DELETE',
+              headers: getAuthHeaders()
+            }
+          );
+          if (!res.ok && res.status !== 404) {
+            throw new Error(await parseErrorResponse(res, 'Failed to delete promotion group'));
+          }
+          setGroups(prev => prev.filter(g => getGroupId(g) !== gId));
+          showToast(t('pmGroupDeletedToast'), 'error');
+        } catch (err) {
+          console.error('Delete promotion group error:', err);
+          showToast(err.message || 'Failed to delete promotion group on server.', 'error');
+        }
+      }
+    });
   };
 
   const handleSaveGroup = async (e) => {
     e.preventDefault();
     if (!userEmail) {
-      alert('No logged-in user found! Please sign in first.');
+      setGroupFormError('No logged-in user found! Please sign in first.');
+      showToast('No logged-in user found! Please sign in first.', 'error');
       return;
     }
     if (groupName.trim().length < 2) {
-      alert(t('pmMinTwoCharsAlert'));
+      setGroupFormError(t('pmMinTwoCharsAlert'));
       return;
     }
+    setGroupFormError('');
 
+    const existingGroupId = getGroupId(editingGroup);
     const payload = {
       name: groupName.trim(),
       type: groupType,
@@ -192,10 +456,10 @@ export default function PromotionsModule() {
     };
 
     try {
-      const endpoint = editingGroup
-        ? `${API_BASE_URL}/api/v1/promotion-groups/${editingGroup.id}`
+      const endpoint = existingGroupId
+        ? `${API_BASE_URL}/api/v1/promotion-groups/${encodeURIComponent(existingGroupId)}`
         : `${API_BASE_URL}/api/v1/promotion-groups`;
-      const method = editingGroup ? 'PUT' : 'POST';
+      const method = existingGroupId ? 'PUT' : 'POST';
 
       const res = await fetch(endpoint, {
         method,
@@ -207,90 +471,53 @@ export default function PromotionsModule() {
         throw new Error(await parseErrorResponse(res, 'Failed to save promotion group'));
       }
 
-      const saved = await res.json().catch(() => ({
-        id: editingGroup?.id || `group_${Date.now()}`,
-        ...payload,
-        promotionsCount: 0,
-        activeCount: 0,
-        inactiveCount: 0
-      }));
+      const saved = await res.json().catch(() => null);
 
-      if (editingGroup) {
-        setGroups(prev => prev.map(g => (g.id === editingGroup.id ? { ...g, ...saved } : g)));
+      if (existingGroupId) {
+        setGroups(prev =>
+          prev.map(g => (getGroupId(g) === existingGroupId ? { ...g, ...(saved || payload) } : g))
+        );
         showToast(t('pmGroupUpdatedToast'));
-      } else {
+      } else if (saved && getGroupId(saved)) {
         setGroups(prev => [saved, ...prev]);
+        showToast(t('pmGroupCreatedToast'));
+      } else {
+        fetchData();
         showToast(t('pmGroupCreatedToast'));
       }
 
-      setShowGroupModal(false);
+      closeGroupModal();
       setGroupName('');
       setGroupDesc('');
       setEditingGroup(null);
     } catch (err) {
       console.error('Save promotion group error:', err);
+      setGroupFormError(err.message || 'Failed to save promotion group to database.');
       showToast(err.message || 'Failed to save promotion group to database.', 'error');
     }
-  };
-
-  const handleOpenCreatePromo = () => {
-    setEditingPromo(null);
-    setSelectedGroup(groups[0] ? groups[0].name : '');
-    setPromoCode('');
-    setOfferIcon('Percent');
-    setDisplayName('');
-    setDisplayDesc('');
-    setTerms('');
-    setInternalName('');
-    setInternalDesc('');
-    setOfferType('% Off Order');
-    setDiscountVal('10');
-    setMinOrder('0');
-    setMaxDiscount('');
-    setStartDate('2026-10-28');
-    setExpiryDate('2026-11-27');
-    setShowPromoModal(true);
-  };
-
-  const handleOpenEditPromo = (p) => {
-    setEditingPromo(p);
-    setSelectedGroup(p.groupName || '');
-    setPromoCode(p.code || '');
-    setOfferIcon(p.icon || 'Percent');
-    setDisplayName(p.displayName || '');
-    setDisplayDesc(p.displayDesc || '');
-    setTerms(p.terms || '');
-    setInternalName(p.internalName || '');
-    setInternalDesc(p.internalDesc || '');
-    setOfferType(p.offerType || '% Off Order');
-    setDiscountVal(p.discountVal || '10');
-    setMinOrder(p.minOrder || '0');
-    setMaxDiscount(p.maxDiscount || '');
-    setStartDate(p.startDate || '2026-10-28');
-    setExpiryDate(p.expiryDate || '2026-11-27');
-    setTotalRedemptions(p.totalRedemptions || 'Unlimited');
-    setRedemptionsPerCust(p.redemptionsPerCust || 'Unlimited');
-    setShowPromoModal(true);
   };
 
   const handleSavePromo = async (e) => {
     e.preventDefault();
     if (!userEmail) {
-      alert('No logged-in user found! Please sign in first.');
+      setPromoFormError('No logged-in user found! Please sign in first.');
+      showToast('No logged-in user found! Please sign in first.', 'error');
       return;
     }
-    if (!promoCode || !displayName) {
-      alert(t('pmRequiredPromoAlert'));
+    if (!promoCode.trim() || !displayName.trim()) {
+      setPromoFormError(t('pmRequiredPromoAlert'));
       return;
     }
+    setPromoFormError('');
 
     const targetGroup = selectedGroup || (groups[0] ? groups[0].name : 'Default');
+    const existingPromoId = getPromoId(editingPromo);
 
     const payload = {
       groupName: targetGroup,
       code: promoCode.toUpperCase().trim(),
       icon: offerIcon,
-      displayName,
+      displayName: displayName.trim(),
       displayDesc,
       terms,
       internalName,
@@ -309,10 +536,10 @@ export default function PromotionsModule() {
     };
 
     try {
-      const endpoint = editingPromo
-        ? `${API_BASE_URL}/api/v1/promotions/${editingPromo.id}`
+      const endpoint = existingPromoId
+        ? `${API_BASE_URL}/api/v1/promotions/${encodeURIComponent(existingPromoId)}`
         : `${API_BASE_URL}/api/v1/promotions`;
-      const method = editingPromo ? 'PUT' : 'POST';
+      const method = existingPromoId ? 'PUT' : 'POST';
 
       const res = await fetch(endpoint, {
         method,
@@ -324,39 +551,50 @@ export default function PromotionsModule() {
         throw new Error(await parseErrorResponse(res, 'Failed to save promotion'));
       }
 
-      const saved = await res.json().catch(() => ({
-        id: editingPromo?.id || `promo_${Date.now()}`,
-        ...payload
-      }));
+      const saved = await res.json().catch(() => null);
 
-      if (editingPromo) {
-        setPromotions(prev => prev.map(p => (p.id === editingPromo.id ? { ...p, ...saved } : p)));
+      if (existingPromoId) {
+        setPromotions(prev =>
+          prev.map(p => (getPromoId(p) === existingPromoId ? { ...p, ...(saved || payload) } : p))
+        );
         showToast(t('pmPromoUpdatedToast'));
-      } else {
+      } else if (saved && getPromoId(saved)) {
         setPromotions(prev => [saved, ...prev]);
+        showToast(t('pmPromoCreatedToast'));
+      } else {
+        fetchData();
         showToast(t('pmPromoCreatedToast'));
       }
 
-      setShowPromoModal(false);
+      closePromoModal();
       setEditingPromo(null);
     } catch (err) {
       console.error('Save promotion error:', err);
+      setPromoFormError(err.message || 'Failed to save promotion to database.');
       showToast(err.message || 'Failed to save promotion to database.', 'error');
     }
   };
 
   const handleToggleStatus = async (promo) => {
+    const promoId = getPromoId(promo);
     const nextStatus = promo.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/promotions/${promo.id}`, {
+      const res = await fetch(`${API_BASE_URL}/api/v1/promotions/${encodeURIComponent(promoId)}`, {
         method: 'PUT',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ ...promo, status: nextStatus, restaurantEmail: userEmail, email: userEmail })
+        body: JSON.stringify({
+          ...promo,
+          status: nextStatus,
+          restaurantEmail: userEmail,
+          email: userEmail
+        })
       });
       if (!res.ok) {
         throw new Error(await parseErrorResponse(res, 'Failed to update status'));
       }
-      setPromotions(prev => prev.map(p => (p.id === promo.id ? { ...p, status: nextStatus } : p)));
+      setPromotions(prev =>
+        prev.map(p => (getPromoId(p) === promoId ? { ...p, status: nextStatus } : p))
+      );
       showToast(t('pmStatusUpdatedToast'));
     } catch (err) {
       console.error('Toggle promotion status error:', err);
@@ -364,26 +602,56 @@ export default function PromotionsModule() {
     }
   };
 
-  const handleDeletePromo = async (id) => {
-    if (!window.confirm(t('pmDeletePromoConfirm'))) return;
+  // In-app confirmation & 404-safe Offer deletion (no Chrome window.confirm or 404 error toast)
+  const requestDeletePromo = (promoObj) => {
+    const promoId = getPromoId(promoObj);
+    rememberFocus();
+    setConfirmDialog({
+      title: t('pmEditOfferTitle') ? 'Delete Offer' : 'Delete Promotion',
+      message: t('pmDeletePromoConfirm'),
+      confirmLabel: t('tbDeleteBtn') || 'Delete',
+      onConfirm: async () => {
+        closeConfirmDialog();
 
-    try {
-      const res = await fetch(
-        `${API_BASE_URL}/api/v1/promotions/${id}?email=${encodeURIComponent(userEmail)}`,
-        {
-          method: 'DELETE',
-          headers: getAuthHeaders()
+        // Remove immediately from UI if local-only or missing DB ID
+        if (!promoId || String(promoId).startsWith('promo_')) {
+          setPromotions(prev => prev.filter(p => getPromoId(p) !== promoId));
+          showToast(t('pmPromoDeletedToast'), 'error');
+          return;
         }
-      );
-      if (!res.ok) {
-        throw new Error(await parseErrorResponse(res, 'Failed to delete promotion'));
+
+        try {
+          const encodedId = encodeURIComponent(promoId);
+          const encodedEmail = encodeURIComponent(userEmail);
+          let res = await fetch(
+            `${API_BASE_URL}/api/v1/promotions/${encodedId}?email=${encodedEmail}`,
+            {
+              method: 'DELETE',
+              headers: getAuthHeaders()
+            }
+          );
+
+          // If endpoint ignores or rejects query param, retry clean path
+          if (res.status === 404) {
+            res = await fetch(`${API_BASE_URL}/api/v1/promotions/${encodedId}`, {
+              method: 'DELETE',
+              headers: getAuthHeaders()
+            });
+          }
+
+          // Treat 404 cleanly (already removed or not found on server) so no 404 error pops up
+          if (!res.ok && res.status !== 404) {
+            throw new Error(await parseErrorResponse(res, 'Failed to delete promotion'));
+          }
+
+          setPromotions(prev => prev.filter(p => getPromoId(p) !== promoId));
+          showToast(t('pmPromoDeletedToast'), 'error');
+        } catch (err) {
+          console.error('Delete promotion error:', err);
+          showToast(err.message || 'Failed to delete promotion on server.', 'error');
+        }
       }
-      setPromotions(prev => prev.filter(p => p.id !== id));
-      showToast(t('pmPromoDeletedToast'), 'error');
-    } catch (err) {
-      console.error('Delete promotion error:', err);
-      showToast(err.message || 'Failed to delete promotion on server.', 'error');
-    }
+    });
   };
 
   const handleViewPromotionsForGroup = (groupName) => {
@@ -393,9 +661,10 @@ export default function PromotionsModule() {
 
   const q = (searchQuery || '').toLowerCase();
 
-  const filteredGroups = groups.filter(g =>
-    (g.name || '').toLowerCase().includes(q) ||
-    (g.type && g.type.toLowerCase().includes(q))
+  const filteredGroups = groups.filter(
+    g =>
+      (g.name || '').toLowerCase().includes(q) ||
+      (g.type && g.type.toLowerCase().includes(q))
   );
 
   const filteredPromotions = promotions.filter(p => {
@@ -418,45 +687,89 @@ export default function PromotionsModule() {
         </div>
 
         <div className="pm-top-actions">
-          <button className="pm-btn-outline" onClick={handleOpenCreatePromo}>
+          <button type="button" className="pm-btn-outline" onClick={handleOpenCreatePromo}>
             + {t('pmCreatePromotionBtn')}
           </button>
-          <button className="pm-btn-primary" onClick={handleOpenCreateGroup}>
+          <button type="button" className="pm-btn-primary" onClick={handleOpenCreateGroup}>
             + {t('pmCreateGroupBtn')}
           </button>
         </div>
       </div>
 
       <div className="pm-toolbar">
-        <div className="pm-tabs">
+        <div className="pm-tabs" role="tablist" aria-label="Promotions views">
           <button
+            ref={groupsTabRef}
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'groups'}
             className={`pm-tab ${viewMode === 'groups' ? 'is-active' : ''}`}
-            onClick={() => { setViewMode('groups'); setSelectedGroupFilter(null); }}
+            onClick={() => {
+              setViewMode('groups');
+              setSelectedGroupFilter(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setViewMode('offers');
+                offersTabRef.current?.focus();
+              }
+            }}
           >
             👥 {t('pmGroupsViewTab')}
           </button>
           <button
+            ref={offersTabRef}
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'offers'}
             className={`pm-tab ${viewMode === 'offers' ? 'is-active' : ''}`}
             onClick={() => setViewMode('offers')}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setViewMode('groups');
+                setSelectedGroupFilter(null);
+                groupsTabRef.current?.focus();
+              }
+            }}
           >
             🏷️ {t('pmOffersViewTab')} {selectedGroupFilter ? `(${selectedGroupFilter})` : ''}
           </button>
         </div>
 
         <div className="pm-search-box">
-          <span className="pm-search-icon">🔍</span>
+          <span className="pm-search-icon" aria-hidden="true">🔍</span>
           <input
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            aria-label={t('pmSearchPlaceholder')}
             placeholder={t('pmSearchPlaceholder')}
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
           />
+          {searchQuery && (
+            <button
+              type="button"
+              className="pm-search-clear"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery('')}
+            >
+              ✕
+            </button>
+          )}
         </div>
       </div>
 
       {viewMode === 'offers' && selectedGroupFilter && (
         <div className="pm-filter-banner">
-          <span>{t('pmShowingOffersFor')}: <b>{selectedGroupFilter}</b></span>
-          <button onClick={() => setSelectedGroupFilter(null)}>{t('pmShowAllOffersBtn')} ✕</button>
+          <span>
+            {t('pmShowingOffersFor')}: <b>{selectedGroupFilter}</b>
+          </span>
+          <button type="button" onClick={() => setSelectedGroupFilter(null)}>
+            {t('pmShowAllOffersBtn')} ✕
+          </button>
         </div>
       )}
 
@@ -470,15 +783,17 @@ export default function PromotionsModule() {
                 No promotion groups found for this account. Click "+ {t('pmCreateGroupBtn')}" above to create one.
               </div>
             ) : (
-              filteredGroups.map(g => {
+              filteredGroups.map((g, idx) => {
+                const gId = getGroupId(g) || idx;
                 const gName = getLocalizedField(g, 'name') || g.name;
-                const gDesc = getLocalizedField(g, 'description') || g.description || t('pmDefaultGroupDesc');
+                const gDesc =
+                  getLocalizedField(g, 'description') || g.description || t('pmDefaultGroupDesc');
                 const groupPromos = promotions.filter(p => p.groupName === g.name);
                 const activePromos = groupPromos.filter(p => p.status === 'ACTIVE').length;
                 const inactivePromos = groupPromos.filter(p => p.status !== 'ACTIVE').length;
 
                 return (
-                  <div key={g.id} className="pm-card pm-animate-card">
+                  <div key={gId} className="pm-card pm-animate-card">
                     <div className="pm-card-top">
                       <div className="pm-card-icon-title">
                         <div className="pm-mini-icon">☀️</div>
@@ -489,16 +804,20 @@ export default function PromotionsModule() {
                       </div>
                       <div className="pm-group-actions-top">
                         <button
+                          type="button"
                           className="pm-edit-btn"
                           title={t('pmEditGroupTitle')}
+                          aria-label={`${t('pmEditGroupTitle')} ${gName}`}
                           onClick={() => handleOpenEditGroup(g)}
                         >
                           ✏️
                         </button>
                         <button
+                          type="button"
                           className="pm-delete-btn"
                           title={t('pmDeleteGroupTitle')}
-                          onClick={() => handleDeleteGroup(g.id, gName)}
+                          aria-label={`${t('pmDeleteGroupTitle')} ${gName}`}
+                          onClick={() => requestDeleteGroup(g, gName)}
                         >
                           🗑️
                         </button>
@@ -508,15 +827,22 @@ export default function PromotionsModule() {
                     <p className="pm-card-desc">{gDesc}</p>
 
                     <div className="pm-card-stats">
-                      <div className="pm-stat-item">🏷️ {groupPromos.length} {t('pmPromotionsWord')}</div>
+                      <div className="pm-stat-item">
+                        🏷️ {groupPromos.length} {t('pmPromotionsWord')}
+                      </div>
                       <div className="pm-stat-row">
-                        <span className="pm-green-dot">🟢 {activePromos} {t('pmActiveWord')}</span>
-                        <span className="pm-gray-dot">❌ {inactivePromos} {t('pmInactiveWord')}</span>
+                        <span className="pm-green-dot">
+                          🟢 {activePromos} {t('pmActiveWord')}
+                        </span>
+                        <span className="pm-gray-dot">
+                          ❌ {inactivePromos} {t('pmInactiveWord')}
+                        </span>
                       </div>
                     </div>
 
                     <div className="pm-card-bottom">
                       <button
+                        type="button"
                         className="pm-view-promo-btn"
                         onClick={() => handleViewPromotionsForGroup(g.name)}
                       >
@@ -537,40 +863,52 @@ export default function PromotionsModule() {
                 {t('pmClickCreatePromoHint')}
               </div>
             ) : (
-              filteredPromotions.map(p => {
-                const pTitle = getLocalizedField(p, 'displayName') || p.displayName || p.name || '';
+              filteredPromotions.map((p, idx) => {
+                const pId = getPromoId(p) || idx;
+                const pTitle =
+                  getLocalizedField(p, 'displayName') || p.displayName || p.name || '';
                 const pDesc =
-                  getLocalizedField(p, 'displayDesc') || p.displayDesc || p.terms || t('pmDefaultOfferDesc');
+                  getLocalizedField(p, 'displayDesc') ||
+                  p.displayDesc ||
+                  p.terms ||
+                  t('pmDefaultOfferDesc');
 
                 return (
-                  <div key={p.id} className="pm-card pm-animate-card">
+                  <div key={pId} className="pm-card pm-animate-card">
                     <div className="pm-card-top">
                       <div className="pm-card-icon-title">
                         <div className="pm-mini-icon">{ICON_MAP[p.icon] || '🏷️'}</div>
                         <div>
                           <h3 className="pm-card-name">{pTitle}</h3>
-                          <span className="pm-code-badge">{t('pmCodePrefix')}: {p.code}</span>
+                          <span className="pm-code-badge">
+                            {t('pmCodePrefix')}: {p.code}
+                          </span>
                         </div>
                       </div>
                       <div className="pm-group-actions-top">
                         <button
+                          type="button"
                           className="pm-edit-btn"
                           title={t('pmEditOfferTitle')}
+                          aria-label={`${t('pmEditOfferTitle')} ${pTitle}`}
                           onClick={() => handleOpenEditPromo(p)}
                         >
                           ✏️
                         </button>
-                        <button
+                        <span
                           className={`pm-status-pill ${p.status === 'INACTIVE' ? 'pm-pill-inactive' : ''}`}
                         >
                           {translateDbValue(p.status || 'ACTIVE')}
-                        </button>
+                        </span>
                       </div>
                     </div>
                     <p className="pm-card-desc">{pDesc}</p>
                     <div className="pm-card-stats">
                       <div className="pm-stat-item">
-                        {t('pmFormulaLabel')}: <b>{translateDbValue(p.offerType)} ({p.discountVal}%)</b>
+                        {t('pmFormulaLabel')}:{' '}
+                        <b>
+                          {translateDbValue(p.offerType)} ({p.discountVal}%)
+                        </b>
                       </div>
                       <div className="pm-stat-item">
                         {t('pmValidLabel')}: {p.startDate} {t('pmToWord')} {p.expiryDate}
@@ -580,10 +918,20 @@ export default function PromotionsModule() {
                       </div>
                     </div>
                     <div className="pm-card-bottom-actions">
-                      <button className="pm-action-toggle" onClick={() => handleToggleStatus(p)}>
-                        {p.status === 'INACTIVE' ? `${t('pmActivateBtn')} 🟢` : `${t('pmPauseBtn')} ⏸️`}
+                      <button
+                        type="button"
+                        className="pm-action-toggle"
+                        onClick={() => handleToggleStatus(p)}
+                      >
+                        {p.status === 'INACTIVE'
+                          ? `${t('pmActivateBtn')} 🟢`
+                          : `${t('pmPauseBtn')} ⏸️`}
                       </button>
-                      <button className="pm-action-delete" onClick={() => handleDeletePromo(p.id)}>
+                      <button
+                        type="button"
+                        className="pm-action-delete"
+                        onClick={() => requestDeletePromo(p)}
+                      >
                         {t('tbDeleteBtn')} 🗑️
                       </button>
                     </div>
@@ -595,22 +943,50 @@ export default function PromotionsModule() {
         )}
       </div>
 
+      {/* CREATE / EDIT GROUP MODAL */}
       {showGroupModal && (
-        <div className="pm-overlay" onClick={() => setShowGroupModal(false)}>
-          <div className="pm-modal pm-animate-modal" onClick={e => e.stopPropagation()}>
+        <div
+          className="pm-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pm-group-modal-title"
+          onClick={closeGroupModal}
+        >
+          <div
+            ref={groupModalRef}
+            className="pm-modal pm-animate-modal"
+            onClick={e => e.stopPropagation()}
+          >
             <div className="pm-modal-head">
               <div>
-                <h3 className="pm-modal-title">
+                <h3 id="pm-group-modal-title" className="pm-modal-title">
                   {editingGroup ? t('pmEditGroupModalTitle') : t('pmCreateGroupModalTitle')}
                 </h3>
                 <p className="pm-modal-sub">{t('pmGroupModalSub')}</p>
               </div>
-              <button className="pm-close-x" onClick={() => setShowGroupModal(false)}>✕</button>
+              <button
+                type="button"
+                aria-label="Close modal"
+                className="pm-close-x"
+                onClick={closeGroupModal}
+              >
+                ✕
+              </button>
             </div>
 
-            <form onSubmit={handleSaveGroup} className="pm-form">
-              <label className="pm-label">{t('pmGroupNameLabel')}</label>
+            {groupFormError && (
+              <div className="pm-inline-alert" role="alert">
+                {groupFormError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveGroup} className="pm-form" noValidate>
+              <label className="pm-label" htmlFor="pm-group-name-input">
+                {t('pmGroupNameLabel')}
+              </label>
               <input
+                id="pm-group-name-input"
+                type="text"
                 className="pm-input"
                 placeholder={t('pmGroupNamePlaceholder')}
                 value={groupName}
@@ -622,19 +998,52 @@ export default function PromotionsModule() {
               )}
               <span className="pm-hint">{t('pmGroupNameHint')}</span>
 
-              <label className="pm-label" style={{ marginTop: '16px' }}>{t('pmTypeLabel')}</label>
+              <label className="pm-label" style={{ marginTop: '16px' }}>
+                {t('pmTypeLabel')}
+              </label>
               <div className="pm-dropdown-wrap">
-                <div className="pm-select-box" onClick={() => setGroupTypeOpen(!groupTypeOpen)}>
+                <div
+                  tabIndex={0}
+                  role="combobox"
+                  aria-expanded={groupTypeOpen}
+                  aria-haspopup="listbox"
+                  aria-label={t('pmTypeLabel')}
+                  className="pm-select-box"
+                  onClick={() => setGroupTypeOpen(!groupTypeOpen)}
+                  onKeyDown={(e) =>
+                    handleCustomSelectKeyDown(
+                      e,
+                      groupTypeOpen,
+                      setGroupTypeOpen,
+                      GROUP_TYPES,
+                      groupType,
+                      setGroupType
+                    )
+                  }
+                >
                   <span>{translateDbValue(groupType)}</span>
                   <span>▼</span>
                 </div>
                 {groupTypeOpen && (
-                  <div className="pm-dropdown-menu">
-                    {['Festival', 'Daily', 'Special', 'Custom'].map(tp => (
+                  <div className="pm-dropdown-menu" role="listbox">
+                    {GROUP_TYPES.map(tp => (
                       <div
                         key={tp}
-                        className="pm-dropdown-item"
-                        onClick={() => { setGroupType(tp); setGroupTypeOpen(false); }}
+                        tabIndex={0}
+                        role="option"
+                        aria-selected={groupType === tp}
+                        className={`pm-dropdown-item ${groupType === tp ? 'is-selected' : ''}`}
+                        onClick={() => {
+                          setGroupType(tp);
+                          setGroupTypeOpen(false);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setGroupType(tp);
+                            setGroupTypeOpen(false);
+                          }
+                        }}
                       >
                         {translateDbValue(tp)}
                       </div>
@@ -644,8 +1053,15 @@ export default function PromotionsModule() {
               </div>
               <span className="pm-hint">{t('pmGroupTypeHint')}</span>
 
-              <label className="pm-label" style={{ marginTop: '16px' }}>{t('pmDescOptionalLabel')}</label>
+              <label
+                className="pm-label"
+                htmlFor="pm-group-desc-input"
+                style={{ marginTop: '16px' }}
+              >
+                {t('pmDescOptionalLabel')}
+              </label>
               <textarea
+                id="pm-group-desc-input"
                 className="pm-textarea"
                 placeholder={t('pmGroupDescPlaceholder')}
                 value={groupDesc}
@@ -656,7 +1072,7 @@ export default function PromotionsModule() {
               <span className="pm-hint">{t('pmGroupDescHint')}</span>
 
               <div className="pm-modal-foot">
-                <button type="button" className="pm-btn-cancel" onClick={() => setShowGroupModal(false)}>
+                <button type="button" className="pm-btn-cancel" onClick={closeGroupModal}>
                   {t('cancelBtn')}
                 </button>
                 <button type="submit" className="pm-btn-submit">
@@ -668,37 +1084,74 @@ export default function PromotionsModule() {
         </div>
       )}
 
+      {/* CREATE / EDIT PROMOTION MODAL */}
       {showPromoModal && (
-        <div className="pm-overlay" onClick={() => setShowPromoModal(false)}>
-          <div className="pm-modal pm-modal-large pm-animate-modal" onClick={e => e.stopPropagation()}>
+        <div
+          className="pm-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pm-promo-modal-title"
+          onClick={closePromoModal}
+        >
+          <div
+            ref={promoModalRef}
+            className="pm-modal pm-modal-large pm-animate-modal"
+            onClick={e => e.stopPropagation()}
+          >
             <div className="pm-modal-head">
               <div>
-                <h3 className="pm-modal-title">
+                <h3 id="pm-promo-modal-title" className="pm-modal-title">
                   {editingPromo ? t('pmEditPromoModalTitle') : t('pmCreatePromoModalTitle')}
                 </h3>
                 <p className="pm-modal-sub">{t('pmPromoModalSub')}</p>
               </div>
-              <button className="pm-close-x" onClick={() => setShowPromoModal(false)}>✕</button>
+              <button
+                type="button"
+                aria-label="Close modal"
+                className="pm-close-x"
+                onClick={closePromoModal}
+              >
+                ✕
+              </button>
             </div>
 
-            <form onSubmit={handleSavePromo} className="pm-form">
+            {promoFormError && (
+              <div className="pm-inline-alert" role="alert">
+                {promoFormError}
+              </div>
+            )}
+
+            <form onSubmit={handleSavePromo} className="pm-form" noValidate>
               <div className="pm-section-title">{t('pmSectionPromoGroup')}</div>
 
-              <label className="pm-label">{t('pmSelectGroupRequired')}</label>
+              <label className="pm-label" htmlFor="pm-select-group">
+                {t('pmSelectGroupRequired')}
+              </label>
               <select
+                id="pm-select-group"
                 className="pm-input"
                 value={selectedGroup}
                 onChange={e => setSelectedGroup(e.target.value)}
               >
-                {groups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
+                {groups.map((g, idx) => (
+                  <option key={getGroupId(g) || idx} value={g.name}>
+                    {g.name}
+                  </option>
+                ))}
               </select>
 
-              <div className="pm-section-title" style={{ marginTop: '16px' }}>{t('pmSectionCustomerFacing')}</div>
+              <div className="pm-section-title" style={{ marginTop: '16px' }}>
+                {t('pmSectionCustomerFacing')}
+              </div>
 
               <div className="pm-row-2">
                 <div>
-                  <label className="pm-label">{t('pmPromoCodeRequired')}</label>
+                  <label className="pm-label" htmlFor="pm-promo-code">
+                    {t('pmPromoCodeRequired')}
+                  </label>
                   <input
+                    id="pm-promo-code"
+                    type="text"
                     className="pm-input"
                     placeholder={t('pmPromoCodePlaceholder')}
                     value={promoCode}
@@ -711,17 +1164,50 @@ export default function PromotionsModule() {
                 <div>
                   <label className="pm-label">{t('pmOfferIconLabel')}</label>
                   <div className="pm-dropdown-wrap">
-                    <div className="pm-select-box" onClick={() => setOfferIconOpen(!offerIconOpen)}>
-                      <span>{ICON_MAP[offerIcon]} {offerIcon}</span>
+                    <div
+                      tabIndex={0}
+                      role="combobox"
+                      aria-expanded={offerIconOpen}
+                      aria-haspopup="listbox"
+                      aria-label={t('pmOfferIconLabel')}
+                      className="pm-select-box"
+                      onClick={() => setOfferIconOpen(!offerIconOpen)}
+                      onKeyDown={(e) =>
+                        handleCustomSelectKeyDown(
+                          e,
+                          offerIconOpen,
+                          setOfferIconOpen,
+                          ICON_KEYS,
+                          offerIcon,
+                          setOfferIcon
+                        )
+                      }
+                    >
+                      <span>
+                        {ICON_MAP[offerIcon]} {offerIcon}
+                      </span>
                       <span>▼</span>
                     </div>
                     {offerIconOpen && (
-                      <div className="pm-dropdown-menu">
-                        {Object.keys(ICON_MAP).map(ic => (
+                      <div className="pm-dropdown-menu" role="listbox">
+                        {ICON_KEYS.map(ic => (
                           <div
                             key={ic}
-                            className="pm-dropdown-item"
-                            onClick={() => { setOfferIcon(ic); setOfferIconOpen(false); }}
+                            tabIndex={0}
+                            role="option"
+                            aria-selected={offerIcon === ic}
+                            className={`pm-dropdown-item ${offerIcon === ic ? 'is-selected' : ''}`}
+                            onClick={() => {
+                              setOfferIcon(ic);
+                              setOfferIconOpen(false);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setOfferIcon(ic);
+                                setOfferIconOpen(false);
+                              }
+                            }}
                           >
                             {ICON_MAP[ic]} {ic}
                           </div>
@@ -733,8 +1219,16 @@ export default function PromotionsModule() {
                 </div>
               </div>
 
-              <label className="pm-label" style={{ marginTop: '12px' }}>{t('pmDisplayNameRequired')}</label>
+              <label
+                className="pm-label"
+                htmlFor="pm-display-name"
+                style={{ marginTop: '12px' }}
+              >
+                {t('pmDisplayNameRequired')}
+              </label>
               <input
+                id="pm-display-name"
+                type="text"
                 className="pm-input"
                 placeholder={t('pmDisplayNamePlaceholder')}
                 value={displayName}
@@ -742,8 +1236,15 @@ export default function PromotionsModule() {
                 required
               />
 
-              <label className="pm-label" style={{ marginTop: '12px' }}>{t('pmDisplayDescRequired')}</label>
+              <label
+                className="pm-label"
+                htmlFor="pm-display-desc"
+                style={{ marginTop: '12px' }}
+              >
+                {t('pmDisplayDescRequired')}
+              </label>
               <textarea
+                id="pm-display-desc"
                 className="pm-textarea"
                 placeholder={t('pmDisplayDescPlaceholder')}
                 value={displayDesc}
@@ -751,8 +1252,11 @@ export default function PromotionsModule() {
                 rows={2}
               />
 
-              <label className="pm-label" style={{ marginTop: '12px' }}>{t('pmTermsLabel')}</label>
+              <label className="pm-label" htmlFor="pm-terms" style={{ marginTop: '12px' }}>
+                {t('pmTermsLabel')}
+              </label>
               <textarea
+                id="pm-terms"
                 className="pm-textarea"
                 placeholder={t('pmTermsPlaceholder')}
                 value={terms}
@@ -760,11 +1264,17 @@ export default function PromotionsModule() {
                 rows={2}
               />
 
-              <div className="pm-section-title" style={{ marginTop: '16px' }}>{t('pmSectionInternal')}</div>
+              <div className="pm-section-title" style={{ marginTop: '16px' }}>
+                {t('pmSectionInternal')}
+              </div>
               <div className="pm-row-2">
                 <div>
-                  <label className="pm-label">{t('pmInternalNameRequired')}</label>
+                  <label className="pm-label" htmlFor="pm-internal-name">
+                    {t('pmInternalNameRequired')}
+                  </label>
                   <input
+                    id="pm-internal-name"
+                    type="text"
                     className="pm-input"
                     placeholder={t('pmInternalNamePlaceholder')}
                     value={internalName}
@@ -772,8 +1282,12 @@ export default function PromotionsModule() {
                   />
                 </div>
                 <div>
-                  <label className="pm-label">{t('pmInternalDescLabel')}</label>
+                  <label className="pm-label" htmlFor="pm-internal-desc">
+                    {t('pmInternalDescLabel')}
+                  </label>
                   <input
+                    id="pm-internal-desc"
+                    type="text"
                     className="pm-input"
                     placeholder={t('pmOptionalNotesPlaceholder')}
                     value={internalDesc}
@@ -782,22 +1296,55 @@ export default function PromotionsModule() {
                 </div>
               </div>
 
-              <div className="pm-section-title" style={{ marginTop: '16px' }}>{t('pmSectionRedemptionFormula')}</div>
+              <div className="pm-section-title" style={{ marginTop: '16px' }}>
+                {t('pmSectionRedemptionFormula')}
+              </div>
               <div className="pm-row-2">
                 <div>
                   <label className="pm-label">{t('pmOfferTypeRequired')}</label>
                   <div className="pm-dropdown-wrap">
-                    <div className="pm-select-box" onClick={() => setOfferTypeOpen(!offerTypeOpen)}>
+                    <div
+                      tabIndex={0}
+                      role="combobox"
+                      aria-expanded={offerTypeOpen}
+                      aria-haspopup="listbox"
+                      aria-label={t('pmOfferTypeRequired')}
+                      className="pm-select-box"
+                      onClick={() => setOfferTypeOpen(!offerTypeOpen)}
+                      onKeyDown={(e) =>
+                        handleCustomSelectKeyDown(
+                          e,
+                          offerTypeOpen,
+                          setOfferTypeOpen,
+                          OFFER_TYPES,
+                          offerType,
+                          setOfferType
+                        )
+                      }
+                    >
                       <span>{translateDbValue(offerType)}</span>
                       <span>▼</span>
                     </div>
                     {offerTypeOpen && (
-                      <div className="pm-dropdown-menu">
-                        {['% Off Order', 'Flat Off Order', '% Off Delivery', 'Flat Off Delivery', 'Free Delivery'].map(ot => (
+                      <div className="pm-dropdown-menu" role="listbox">
+                        {OFFER_TYPES.map(ot => (
                           <div
                             key={ot}
-                            className="pm-dropdown-item"
-                            onClick={() => { setOfferType(ot); setOfferTypeOpen(false); }}
+                            tabIndex={0}
+                            role="option"
+                            aria-selected={offerType === ot}
+                            className={`pm-dropdown-item ${offerType === ot ? 'is-selected' : ''}`}
+                            onClick={() => {
+                              setOfferType(ot);
+                              setOfferTypeOpen(false);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setOfferType(ot);
+                                setOfferTypeOpen(false);
+                              }
+                            }}
                           >
                             {translateDbValue(ot)}
                           </div>
@@ -807,8 +1354,12 @@ export default function PromotionsModule() {
                   </div>
                 </div>
                 <div>
-                  <label className="pm-label">{t('pmDiscountPctRequired')}</label>
+                  <label className="pm-label" htmlFor="pm-discount-val">
+                    {t('pmDiscountPctRequired')}
+                  </label>
                   <input
+                    id="pm-discount-val"
+                    type="text"
                     className="pm-input"
                     value={discountVal}
                     onChange={e => setDiscountVal(e.target.value)}
@@ -818,16 +1369,24 @@ export default function PromotionsModule() {
 
               <div className="pm-row-2" style={{ marginTop: '12px' }}>
                 <div>
-                  <label className="pm-label">{t('pmMinOrderValueLabel')}</label>
+                  <label className="pm-label" htmlFor="pm-min-order">
+                    {t('pmMinOrderValueLabel')}
+                  </label>
                   <input
+                    id="pm-min-order"
+                    type="text"
                     className="pm-input"
                     value={minOrder}
                     onChange={e => setMinOrder(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="pm-label">{t('pmMaxDiscountCapRequired')}</label>
+                  <label className="pm-label" htmlFor="pm-max-discount">
+                    {t('pmMaxDiscountCapRequired')}
+                  </label>
                   <input
+                    id="pm-max-discount"
+                    type="text"
                     className="pm-input"
                     placeholder={t('pmMaxDiscountPlaceholder')}
                     value={maxDiscount}
@@ -837,11 +1396,16 @@ export default function PromotionsModule() {
                 </div>
               </div>
 
-              <div className="pm-section-title" style={{ marginTop: '16px' }}>{t('pmSectionValidityPeriod')}</div>
+              <div className="pm-section-title" style={{ marginTop: '16px' }}>
+                {t('pmSectionValidityPeriod')}
+              </div>
               <div className="pm-row-2">
                 <div>
-                  <label className="pm-label">{t('pmStartDateRequired')}</label>
+                  <label className="pm-label" htmlFor="pm-start-date">
+                    {t('pmStartDateRequired')}
+                  </label>
                   <input
+                    id="pm-start-date"
                     type="date"
                     className="pm-input pm-calendar-input"
                     value={startDate}
@@ -850,8 +1414,11 @@ export default function PromotionsModule() {
                   />
                 </div>
                 <div>
-                  <label className="pm-label">{t('pmExpiryDateRequired')}</label>
+                  <label className="pm-label" htmlFor="pm-expiry-date">
+                    {t('pmExpiryDateRequired')}
+                  </label>
                   <input
+                    id="pm-expiry-date"
                     type="date"
                     className="pm-input pm-calendar-input"
                     value={expiryDate}
@@ -861,19 +1428,29 @@ export default function PromotionsModule() {
                 </div>
               </div>
 
-              <div className="pm-section-title" style={{ marginTop: '16px' }}>{t('pmSectionRedemptionLimits')}</div>
+              <div className="pm-section-title" style={{ marginTop: '16px' }}>
+                {t('pmSectionRedemptionLimits')}
+              </div>
               <div className="pm-row-2">
                 <div>
-                  <label className="pm-label">{t('pmTotalRedemptionsLabel')}</label>
+                  <label className="pm-label" htmlFor="pm-total-redemptions">
+                    {t('pmTotalRedemptionsLabel')}
+                  </label>
                   <input
+                    id="pm-total-redemptions"
+                    type="text"
                     className="pm-input"
                     value={totalRedemptions}
                     onChange={e => setTotalRedemptions(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="pm-label">{t('pmRedemptionsPerCustLabel')}</label>
+                  <label className="pm-label" htmlFor="pm-per-cust-redemptions">
+                    {t('pmRedemptionsPerCustLabel')}
+                  </label>
                   <input
+                    id="pm-per-cust-redemptions"
+                    type="text"
                     className="pm-input"
                     value={redemptionsPerCust}
                     onChange={e => setRedemptionsPerCust(e.target.value)}
@@ -882,7 +1459,7 @@ export default function PromotionsModule() {
               </div>
 
               <div className="pm-modal-foot" style={{ marginTop: '24px' }}>
-                <button type="button" className="pm-btn-cancel" onClick={() => setShowPromoModal(false)}>
+                <button type="button" className="pm-btn-cancel" onClick={closePromoModal}>
                   {t('cancelBtn')}
                 </button>
                 <button type="submit" className="pm-btn-activate">
@@ -894,8 +1471,56 @@ export default function PromotionsModule() {
         </div>
       )}
 
+      {/* IN-APP DELETE CONFIRMATION MODAL (replaces Chrome window.confirm) */}
+      {confirmDialog && (
+        <div
+          className="pm-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pm-confirm-title"
+          onClick={closeConfirmDialog}
+        >
+          <div
+            ref={confirmModalRef}
+            className="pm-modal pm-modal-confirm pm-animate-modal"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="pm-modal-head" style={{ marginBottom: '12px' }}>
+              <h3 id="pm-confirm-title" className="pm-modal-title">
+                🗑️ {confirmDialog.title}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close confirmation dialog"
+                className="pm-close-x"
+                onClick={closeConfirmDialog}
+              >
+                ✕
+              </button>
+            </div>
+            <p className="pm-confirm-msg">{confirmDialog.message}</p>
+            <div className="pm-modal-foot" style={{ marginTop: '20px' }}>
+              <button type="button" className="pm-btn-cancel" onClick={closeConfirmDialog}>
+                {t('cancelBtn')}
+              </button>
+              <button
+                type="button"
+                className="pm-btn-danger"
+                onClick={confirmDialog.onConfirm}
+              >
+                {confirmDialog.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && (
-        <div className={`pm-toast pm-animate-toast ${toast.type === 'error' ? 'pm-toast-error' : ''}`}>
+        <div
+          role="status"
+          aria-live="polite"
+          className={`pm-toast pm-animate-toast ${toast.type === 'error' ? 'pm-toast-error' : ''}`}
+        >
           {toast.text}
         </div>
       )}
@@ -922,7 +1547,19 @@ export default function PromotionsModule() {
           min-height: 100vh;
           box-sizing: border-box;
           color: #0f172a;
+          color-scheme: light;
         }
+
+        /* Keyboard focus rings across all interactive controls */
+        .pm-container button:focus-visible,
+        .pm-container input:focus-visible,
+        .pm-container select:focus-visible,
+        .pm-container textarea:focus-visible,
+        .pm-container [tabindex]:focus-visible {
+          outline: 3px solid #2563eb;
+          outline-offset: 2px;
+        }
+
         .pm-header {
           display: flex;
           justify-content: space-between;
@@ -1012,17 +1649,48 @@ export default function PromotionsModule() {
           cursor: pointer;
         }
 
+        /* Clean transparent search input (fixes black background) */
         .pm-search-box {
           display: flex;
           align-items: center;
           gap: 8px;
-          background: #fff;
+          background: #ffffff;
           border: 2px solid #cbd5e1;
           padding: 8px 14px;
           border-radius: 12px;
           width: 280px;
         }
-        .pm-search-box input { border: none; outline: none; font-family: inherit; font-weight: 700; font-size: 13px; width: 100%; color: #0f172a; }
+        .pm-search-box:focus-within {
+          border-color: #059669;
+        }
+        .pm-search-box input {
+          border: none !important;
+          outline: none;
+          background: transparent !important;
+          background-color: transparent !important;
+          box-shadow: none !important;
+          color-scheme: light;
+          font-family: inherit;
+          font-weight: 700;
+          font-size: 13px;
+          width: 100%;
+          padding: 0;
+          margin: 0;
+          color: #0f172a !important;
+        }
+        .pm-search-box input::placeholder {
+          color: #94a3b8;
+          opacity: 1;
+        }
+        .pm-search-clear {
+          background: transparent;
+          border: none;
+          color: #64748b;
+          font-weight: 800;
+          font-size: 12px;
+          cursor: pointer;
+          padding: 2px 4px;
+        }
 
         .pm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px; }
 
@@ -1108,7 +1776,7 @@ export default function PromotionsModule() {
         }
         .pm-action-delete:hover { background: #fee2e2; }
 
-        .pm-status-pill { background: #ecfdf5; color: #047857; border: 1.5px solid #6ee7b7; padding: 3px 8px; border-radius: 8px; font-size: 11px; font-weight: 900; }
+        .pm-status-pill { display: inline-block; background: #ecfdf5; color: #047857; border: 1.5px solid #6ee7b7; padding: 3px 8px; border-radius: 8px; font-size: 11px; font-weight: 900; }
         .pm-pill-inactive { background: #fef2f2; color: #991b1b; border-color: #fca5a5; }
 
         .pm-overlay {
@@ -1132,12 +1800,26 @@ export default function PromotionsModule() {
           border: 2px solid #cbd5e1;
           box-shadow: 0 25px 50px rgba(0,0,0,0.25);
           text-align: left;
+          color-scheme: light;
         }
         .pm-modal-large { width: min(640px, 100%); }
+        .pm-modal-confirm { width: min(440px, 100%); }
+        .pm-confirm-msg { margin: 0; font-size: 14px; font-weight: 600; color: #334155; line-height: 1.5; }
         .pm-modal-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }
         .pm-modal-title { margin: 0; font-size: 20px; font-weight: 800; color: #0f172a; }
         .pm-modal-sub { margin: 4px 0 0 0; font-size: 12px; color: #64748b; font-weight: 600; }
         .pm-close-x { background: #f1f5f9; border: 1.5px solid #cbd5e1; width: 34px; height: 34px; border-radius: 50%; font-weight: 900; cursor: pointer; }
+
+        .pm-inline-alert {
+          background: #fef2f2;
+          color: #991b1b;
+          border: 1.5px solid #fca5a5;
+          padding: 10px 14px;
+          border-radius: 12px;
+          font-size: 13px;
+          font-weight: 800;
+          margin-bottom: 14px;
+        }
 
         .pm-form { display: flex; flex-direction: column; gap: 4px; }
         .pm-label { font-size: 12px; font-weight: 800; color: #334155; margin-bottom: 4px; display: block; }
@@ -1151,7 +1833,7 @@ export default function PromotionsModule() {
           font-weight: 700;
           color: #0f172a;
           background: #f8fafc;
-          outline: none;
+          color-scheme: light;
           box-sizing: border-box;
           transition: border-color 0.2s;
         }
@@ -1190,7 +1872,8 @@ export default function PromotionsModule() {
           overflow-y: auto;
         }
         .pm-dropdown-item { padding: 10px 14px; font-size: 13px; font-weight: 700; cursor: pointer; }
-        .pm-dropdown-item:hover { background: #ecfdf5; color: #047857; }
+        .pm-dropdown-item:hover,
+        .pm-dropdown-item.is-selected { background: #ecfdf5; color: #047857; }
 
         .pm-section-title { font-size: 11px; font-weight: 900; color: #64748b; letter-spacing: 0.05em; text-transform: uppercase; margin-top: 12px; margin-bottom: 8px; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 4px; }
         .pm-row-2 { display: flex; gap: 12px; }
@@ -1200,6 +1883,8 @@ export default function PromotionsModule() {
         .pm-btn-cancel { font-family: inherit; background: #f1f5f9; border: 2px solid #cbd5e1; padding: 10px 16px; border-radius: 10px; font-weight: 800; cursor: pointer; }
         .pm-btn-submit { font-family: inherit; background: #059669; color: #fff; border: none; padding: 10px 20px; border-radius: 10px; font-weight: 800; cursor: pointer; }
         .pm-btn-activate { font-family: inherit; background: #059669; color: #fff; border: none; padding: 10px 20px; border-radius: 10px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 12px rgba(5,150,105,0.25); }
+        .pm-btn-danger { font-family: inherit; background: #dc2626; color: #fff; border: none; padding: 10px 20px; border-radius: 10px; font-weight: 800; cursor: pointer; }
+        .pm-btn-danger:hover { background: #b91c1c; }
 
         .pm-toast {
           position: fixed;
