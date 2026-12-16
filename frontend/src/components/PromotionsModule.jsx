@@ -683,31 +683,33 @@ export default function PromotionsModule() {
           <p className="pm-sub">{t('pmSubtitle')}</p>
         </div>
 
-        <div className="pm-kbd-hint" aria-label="Keyboard navigation shortcuts">
-          <span>
-            ⌨️ <kbd>Tab</kbd> Navigate
-          </span>
-          <span>
-            <kbd>Enter</kbd> Select
-          </span>
-          <span>
-            <kbd>Alt</kbd>+<kbd>1–2</kbd> Switch View
-          </span>
-          <span>
-            <kbd>Alt</kbd>+<kbd>N</kbd>/<kbd>G</kbd> New
-          </span>
-          <span>
-            <kbd>Esc</kbd> Close Modal
-          </span>
-        </div>
+        <div className="pm-header-right">
+          <div className="pm-kbd-hint" aria-label="Keyboard navigation shortcuts">
+            <span>
+              ⌨️ <kbd>Tab</kbd> Navigate
+            </span>
+            <span>
+              <kbd>Enter</kbd> Select
+            </span>
+            <span>
+              <kbd>Alt</kbd>+<kbd>1–2</kbd> Switch View
+            </span>
+            <span>
+              <kbd>Alt</kbd>+<kbd>N</kbd>/<kbd>G</kbd> New
+            </span>
+            <span>
+              <kbd>Esc</kbd> Close Modal
+            </span>
+          </div>
 
-        <div className="pm-top-actions">
-          <button type="button" className="pm-btn-outline" onClick={handleOpenCreatePromo}>
-            + {t('pmCreatePromotionBtn')}
-          </button>
-          <button type="button" className="pm-btn-primary" onClick={handleOpenCreateGroup}>
-            + {t('pmCreateGroupBtn')}
-          </button>
+          <div className="pm-top-actions">
+            <button type="button" className="pm-btn-outline" onClick={handleOpenCreatePromo}>
+              + {t('pmCreatePromotionBtn')}
+            </button>
+            <button type="button" className="pm-btn-primary" onClick={handleOpenCreateGroup}>
+              + {t('pmCreateGroupBtn')}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1588,6 +1590,13 @@ export default function PromotionsModule() {
         .pm-title { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
         .pm-sub { margin: 4px 0 0 0; font-size: 13px; color: #64748b; font-weight: 600; }
 
+        .pm-header-right {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 12px;
+        }
+
         .pm-kbd-hint {
           display: flex;
           flex-wrap: wrap;
@@ -1612,7 +1621,7 @@ export default function PromotionsModule() {
           color: #0f172a;
         }
 
-        .pm-top-actions { display: flex; gap: 12px; }
+        .pm-top-actions { display: flex; gap: 12px; flex-wrap: wrap; }
 
         .pm-btn-outline {
           font-family: inherit;
