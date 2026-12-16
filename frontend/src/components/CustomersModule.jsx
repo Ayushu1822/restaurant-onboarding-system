@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -30,6 +31,10 @@ function getAuthHeaders() {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {})
   };
+}
+
+function getCustomerId(c) {
+  return c?.id ?? c?.customerId ?? null;
 }
 
 // RFC-4180 compliant single-line CSV splitter (supports commas inside quotes)
@@ -423,7 +428,7 @@ export default function CustomersModule() {
     handleDownloadSampleCsv
   ]);
 
-  // Save (Create or Edit) Customer
+  // Save (Create or Edit) Customer with 404-safe fallback to POST upsert
   const handleSaveCustomer = async (e) => {
     e.preventDefault();
     if (!formData.customerName.trim() || !formData.customerPhone.trim()) {
@@ -434,7 +439,11 @@ export default function CustomersModule() {
 
     const userEmail = getLoggedInEmail();
     const cleanPhone = formData.customerPhone.trim();
-    const payload = {
+    const existingId = getCustomerId(editingCustomer);
+    const isEditing = Boolean(editingCustomer);
+
+    const basePayload = {
+      ...editingCustomer,
       ...formData,
       customerName: formData.customerName.trim(),
       customerPhone: cleanPhone,
@@ -444,32 +453,63 @@ export default function CustomersModule() {
       restaurantEmail: userEmail
     };
 
-    const isEditing = Boolean(editingCustomer && editingCustomer.id);
-    const endpoint = isEditing
-      ? `${API_BASE_URL}/api/v1/customers/${encodeURIComponent(editingCustomer.id)}`
-      : `${API_BASE_URL}/api/v1/customers`;
-    const method = isEditing ? 'PUT' : 'POST';
-
     try {
-      const res = await fetch(endpoint, {
-        method,
-        headers: getAuthHeaders(),
-        body: JSON.stringify(payload)
-      });
+      let res = null;
 
-      if (res.ok) {
-        const saved = await res.json().catch(() => null);
-        if (isEditing) {
-          setCustomers((prev) =>
-            prev.map((c) =>
-              c.id === editingCustomer.id ? { ...c, ...(saved || payload) } : c
-            )
-          );
-          showToast('Customer profile updated.');
-        } else {
-          fetchCustomers();
-          showToast('Customer profile saved.');
+      if (isEditing && existingId !== null) {
+        const encodedId = encodeURIComponent(existingId);
+        const encodedEmail = encodeURIComponent(userEmail);
+
+        res = await fetch(
+          `${API_BASE_URL}/api/v1/customers/${encodedId}?email=${encodedEmail}`,
+          {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify(basePayload)
+          }
+        );
+
+        if (res.status === 404 || res.status === 405) {
+          res = await fetch(`${API_BASE_URL}/api/v1/customers/${encodedId}`, {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify(basePayload)
+          });
         }
+
+        if (res.status === 404 || res.status === 405) {
+          res = await fetch(`${API_BASE_URL}/api/v1/customers`, {
+            method: 'POST',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+              ...basePayload,
+              id: existingId,
+              customerId: existingId
+            })
+          });
+
+          if (res.ok) {
+            const created = await res.clone().json().catch(() => null);
+            const returnedId = getCustomerId(created);
+            if (returnedId !== null && String(returnedId) !== String(existingId)) {
+              await fetch(`${API_BASE_URL}/api/v1/customers/${encodedId}`, {
+                method: 'DELETE',
+                headers: getAuthHeaders()
+              }).catch(() => {});
+            }
+          }
+        }
+      } else {
+        res = await fetch(`${API_BASE_URL}/api/v1/customers`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(basePayload)
+        });
+      }
+
+      if (res && res.ok) {
+        fetchCustomers();
+        showToast(isEditing ? 'Customer profile updated.' : 'Customer profile saved.');
         closeFormModal();
       } else {
         setFormError(t('csSaveCustomerFailAlert'));
@@ -481,7 +521,7 @@ export default function CustomersModule() {
 
   // In-app Delete Confirmation (replaces window.confirm)
   const requestDeleteCustomer = (customerObj, localizedName) => {
-    const targetId = customerObj.id || customerObj.customerPhone;
+    const targetId = getCustomerId(customerObj) ?? customerObj.customerPhone;
     rememberFocus();
     setConfirmDialog({
       title: t('csDeleteProfileTitle') || 'Delete Customer',
@@ -490,26 +530,36 @@ export default function CustomersModule() {
       onConfirm: async () => {
         closeConfirmDialog();
         try {
-          const res = await fetch(
-            `${API_BASE_URL}/api/v1/customers/${encodeURIComponent(targetId)}`,
+          const encodedId = encodeURIComponent(targetId);
+          const encodedEmail = encodeURIComponent(getLoggedInEmail());
+          let res = await fetch(
+            `${API_BASE_URL}/api/v1/customers/${encodedId}?email=${encodedEmail}`,
             {
               method: 'DELETE',
               headers: getAuthHeaders()
             }
           );
-          if (res.ok || res.status === 204 || res.status === 200 || res.status === 404) {
-            setCustomers((prev) =>
-              prev.filter((c) => c.id !== targetId && c.customerPhone !== targetId)
-            );
-          } else {
-            setCustomers((prev) =>
-              prev.filter((c) => c.id !== targetId && c.customerPhone !== targetId)
-            );
+          if (res.status === 404) {
+            res = await fetch(`${API_BASE_URL}/api/v1/customers/${encodedId}`, {
+              method: 'DELETE',
+              headers: getAuthHeaders()
+            });
           }
+          setCustomers((prev) =>
+            prev.filter(
+              (c) =>
+                String(getCustomerId(c)) !== String(targetId) &&
+                String(c.customerPhone) !== String(targetId)
+            )
+          );
           showToast('Customer profile deleted.', 'error');
         } catch {
           setCustomers((prev) =>
-            prev.filter((c) => c.id !== targetId && c.customerPhone !== targetId)
+            prev.filter(
+              (c) =>
+                String(getCustomerId(c)) !== String(targetId) &&
+                String(c.customerPhone) !== String(targetId)
+            )
           );
           showToast('Customer profile deleted.', 'error');
         }
@@ -529,15 +579,15 @@ export default function CustomersModule() {
   const getFoodBadgeStyle = (food) => {
     switch (food) {
       case 'Veg':
-        return { bg: '#ecfdf5', text: '#047857', border: '#10b981' };
+        return { bg: '#ecfdf5', text: '#065f46', border: '#10b981' };
       case 'Non-Veg':
-        return { bg: '#fef2f2', text: '#dc2626', border: '#f87171' };
+        return { bg: '#fef2f2', text: '#b91c1c', border: '#f87171' };
       case 'Vegan':
-        return { bg: '#f0fdf4', text: '#15803d', border: '#4ade80' };
+        return { bg: '#f0fdf4', text: '#166534', border: '#4ade80' };
       case 'Eggetarian':
-        return { bg: '#fefce8', text: '#a16207', border: '#facc15' };
+        return { bg: '#fefce8', text: '#854d0e', border: '#facc15' };
       default:
-        return { bg: '#f1f5f9', text: '#334155', border: '#cbd5e1' };
+        return { bg: '#f1f5f9', text: '#1e293b', border: '#cbd5e1' };
     }
   };
 
@@ -560,267 +610,11 @@ export default function CustomersModule() {
 
   const getInitial = (name) => (name || '?').trim().charAt(0).toUpperCase();
 
-  return (
-    <div style={styles.container} className="mu-root cs-root">
-      <style>{`
-        .cs-root { color-scheme: light; }
-        .cs-root button:focus-visible,
-        .cs-root input:focus-visible,
-        .cs-root select:focus-visible,
-        .cs-root textarea:focus-visible {
-          outline: 3px solid #2563eb !important;
-          outline-offset: 2px;
-        }
-        .cs-search-input::placeholder {
-          color: #94a3b8;
-          opacity: 1;
-        }
-        .cs-kbd-hint {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-          align-items: center;
-          font-size: 12px;
-          font-weight: 700;
-          color: #64748b;
-          background: #ffffff;
-          padding: 7px 12px;
-          border-radius: 12px;
-          border: 1px solid #e2e8f0;
-        }
-        .cs-kbd-hint kbd {
-          background: #f1f5f9;
-          border: 1px solid #cbd5e1;
-          border-radius: 5px;
-          padding: 1px 6px;
-          font-family: inherit;
-          font-size: 11px;
-          font-weight: 800;
-          color: #0f172a;
-        }
-      `}</style>
-
-      {/* Hidden CSV File Input */}
-      <input
-        ref={csvInputRef}
-        type="file"
-        accept=".csv,text/csv"
-        style={{ display: 'none' }}
-        onChange={handleCsvFileChange}
-      />
-
-      {/* Header Bar */}
-      <div style={styles.headerRow}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, flexWrap: 'wrap' }}>
-          <input
-            type="text"
-            aria-label={t('csSearchPlaceholder')}
-            className="cs-search-input"
-            style={styles.searchBar}
-            placeholder={`🔍 ${t('csSearchPlaceholder')}`}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-          <span style={styles.profileCount}>
-            {t('csProfilesRegistered').replace('{count}', String(customers.length))}
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <div className="cs-kbd-hint" aria-label="Keyboard navigation shortcuts">
-            <span>
-              ⌨️ <kbd>Tab</kbd> Navigate
-            </span>
-            <span>
-              <kbd>Enter</kbd> Select
-            </span>
-            <span>
-              <kbd>Alt</kbd>+<kbd>N</kbd> Add
-            </span>
-            <span>
-              <kbd>Alt</kbd>+<kbd>U</kbd> CSV
-            </span>
-            <span>
-              <kbd>Esc</kbd> Close Modal
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleDownloadSampleCsv}
-            onMouseEnter={() => setHoveredBtn('sample')}
-            onMouseLeave={() => setHoveredBtn(null)}
-            style={{
-              ...styles.secondaryBtn,
-              background: hoveredBtn === 'sample' ? '#e2e8f0' : '#f1f5f9'
-            }}
-          >
-            📄 Sample CSV
-          </button>
-
-          <button
-            type="button"
-            disabled={importingCsv}
-            onClick={handleTriggerCsvUpload}
-            onMouseEnter={() => setHoveredBtn('upload')}
-            onMouseLeave={() => setHoveredBtn(null)}
-            style={{
-              ...styles.secondaryBtn,
-              background: hoveredBtn === 'upload' ? '#e2e8f0' : '#f1f5f9',
-              opacity: importingCsv ? 0.7 : 1
-            }}
-          >
-            📤 {importingCsv ? 'Importing...' : t('csUploadCsvBtn')}
-          </button>
-
-          <button
-            type="button"
-            onClick={openAddModal}
-            onMouseEnter={() => setHoveredBtn('add')}
-            onMouseLeave={() => setHoveredBtn(null)}
-            style={{
-              ...styles.primaryBtn,
-              background: hoveredBtn === 'add' ? '#065f46' : '#047857',
-              boxShadow:
-                hoveredBtn === 'add'
-                  ? '0 6px 16px rgba(4,120,87,0.35)'
-                  : '0 2px 6px rgba(4,120,87,0.2)'
-            }}
-          >
-            + {t('posAddCustomerBtn')}
-          </button>
-        </div>
-      </div>
-
-      {/* CRM Table */}
-      <div style={styles.tableCard}>
-        {loading ? (
-          <div style={{ padding: '50px', textAlign: 'center', color: '#64748b' }}>
-            <div className="mu-spinner" />
-            <div style={{ marginTop: '12px' }}>{t('csLoadingProfiles')}</div>
-          </div>
-        ) : filteredCustomers.length === 0 ? (
-          <div style={{ padding: '60px', textAlign: 'center', color: '#64748b' }}>
-            <div style={{ fontSize: '40px', marginBottom: '8px' }}>👥</div>
-            {t('csNoCustomersFound')}
-          </div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={styles.table}>
-              <thead>
-                <tr style={styles.thRow}>
-                  <th style={styles.th}>{t('mnNameCol').toUpperCase()}</th>
-                  <th style={styles.th}>{t('posGenderLabel').toUpperCase()}</th>
-                  <th style={styles.th}>{t('posAgeGroupLabel').toUpperCase()}</th>
-                  <th style={styles.th}>{t('posPreferredFoodLabel').toUpperCase()}</th>
-                  <th style={styles.th}>{t('tbPhoneUpper')}</th>
-                  <th style={styles.th}>{t('emailLoginId').split(' ')[0].toUpperCase()}</th>
-                  <th style={styles.th}>
-                    {t('smAreaLabel').toUpperCase()} / {t('csAddressColUpper')}
-                  </th>
-                  <th style={{ ...styles.th, textAlign: 'center' }}>
-                    {t('rpActionsCol').toUpperCase()}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredCustomers.map((c, index) => {
-                  const foodStyle = getFoodBadgeStyle(c.preferredFood);
-                  const isHovered = hoveredRow === index;
-                  const cName = getLocalizedField(c, 'customerName') || c.customerName;
-                  const cAddr = getLocalizedField(c, 'address') || c.address;
-
-                  return (
-                    <tr
-                      key={c.id || c.customerPhone || index}
-                      onMouseEnter={() => setHoveredRow(index)}
-                      onMouseLeave={() => setHoveredRow(null)}
-                      style={{
-                        ...styles.tr,
-                        background: isHovered ? '#f8fafc' : '#fff'
-                      }}
-                    >
-                      <td style={{ ...styles.td, fontWeight: '700', color: '#0f172a' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <span style={styles.avatar}>{getInitial(cName)}</span>
-                          <span>{cName}</span>
-                        </div>
-                      </td>
-                      <td style={styles.td}>{formatGender(c.gender)}</td>
-                      <td style={styles.td}>
-                        <span style={styles.ageBadge}>{c.ageGroup || '—'}</span>
-                      </td>
-                      <td style={styles.td}>
-                        {c.preferredFood && (
-                          <span
-                            style={{
-                              ...styles.badge,
-                              background: foodStyle.bg,
-                              color: foodStyle.text,
-                              borderColor: foodStyle.border
-                            }}
-                          >
-                            {formatFood(c.preferredFood)}
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ ...styles.td, fontWeight: '700' }}>
-                        {c.customerPhone || '—'}
-                      </td>
-                      <td style={styles.td}>{c.customerEmail || '—'}</td>
-                      <td
-                        style={{
-                          ...styles.td,
-                          color: '#64748b',
-                          maxWidth: '200px',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis'
-                        }}
-                      >
-                        {cAddr || '—'}
-                      </td>
-                      <td style={{ ...styles.td, textAlign: 'center' }}>
-                        <div
-                          style={{
-                            display: 'inline-flex',
-                            gap: '8px',
-                            alignItems: 'center',
-                            justifyContent: 'center'
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(c)}
-                            title={`Edit ${cName || 'customer'}`}
-                            aria-label={`Edit ${cName || 'customer'}`}
-                            style={styles.editRowBtn}
-                          >
-                            ✏️ Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => requestDeleteCustomer(c, cName)}
-                            title={t('csDeleteProfileTitle')}
-                            aria-label={`Delete ${cName || 'customer'}`}
-                            style={styles.deleteRowBtn}
-                          >
-                            🗑️ {t('tbDeleteBtn')}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Add / Edit Customer Modal */}
-      {showModal && (
+  // Portaled Add/Edit Modal
+  const formModalNode = showModal
+    ? createPortal(
         <div
+          className="cs-portal-root"
           style={styles.modalOverlay}
           role="dialog"
           aria-modal="true"
@@ -981,12 +775,16 @@ export default function CustomersModule() {
               </button>
             </div>
           </form>
-        </div>
-      )}
+        </div>,
+        document.body
+      )
+    : null;
 
-      {/* In-App Delete Confirmation Modal (replaces browser window.confirm) */}
-      {confirmDialog && (
+  // Portaled Delete Confirmation Modal
+  const confirmModalNode = confirmDialog
+    ? createPortal(
         <div
+          className="cs-portal-root"
           style={styles.modalOverlay}
           role="dialog"
           aria-modal="true"
@@ -995,7 +793,7 @@ export default function CustomersModule() {
         >
           <div
             ref={confirmModalRef}
-            style={{ ...styles.modalCard, width: '420px' }}
+            style={{ ...styles.modalCard, width: 'min(420px, 100%)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div
@@ -1026,7 +824,7 @@ export default function CustomersModule() {
                 margin: '0 0 20px 0',
                 fontSize: '14px',
                 fontWeight: '600',
-                color: '#334155',
+                color: '#1e293b',
                 lineHeight: 1.5
               }}
             >
@@ -1045,22 +843,319 @@ export default function CustomersModule() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      )
+    : null;
 
-      {/* In-App Toast Notification (replaces browser window.alert) */}
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          style={{
-            ...styles.toast,
-            ...(toast.type === 'error' ? styles.toastError : {})
-          }}
-        >
-          {toast.text}
+  return (
+    <div style={styles.container} className="mu-root cs-root">
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap');
+
+        .cs-root, .cs-portal-root {
+          color-scheme: light;
+          color: #0f172a;
+          font-family: 'Manrope', 'Inter', system-ui, -apple-system, sans-serif;
+        }
+        .cs-root input,
+        .cs-root select,
+        .cs-root textarea,
+        .cs-portal-root input,
+        .cs-portal-root select,
+        .cs-portal-root textarea {
+          color: #0f172a !important;
+          background-color: #ffffff !important;
+        }
+        .cs-root select option,
+        .cs-portal-root select option {
+          color: #0f172a !important;
+          background-color: #ffffff !important;
+        }
+        .cs-root input::placeholder,
+        .cs-root textarea::placeholder,
+        .cs-portal-root input::placeholder,
+        .cs-portal-root textarea::placeholder {
+          color: #64748b !important;
+          opacity: 1 !important;
+        }
+        .cs-root button:focus-visible,
+        .cs-root input:focus-visible,
+        .cs-root select:focus-visible,
+        .cs-root textarea:focus-visible,
+        .cs-portal-root button:focus-visible,
+        .cs-portal-root input:focus-visible,
+        .cs-portal-root select:focus-visible,
+        .cs-portal-root textarea:focus-visible {
+          outline: 3px solid #2563eb !important;
+          outline-offset: 2px;
+        }
+        .cs-kbd-hint {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          align-items: center;
+          font-size: 12px;
+          font-weight: 700;
+          color: #334155;
+          background: #ffffff;
+          padding: 7px 12px;
+          border-radius: 12px;
+          border: 1px solid #cbd5e1;
+        }
+        .cs-kbd-hint kbd {
+          background: #f1f5f9;
+          border: 1px solid #cbd5e1;
+          border-radius: 5px;
+          padding: 1px 6px;
+          font-family: inherit;
+          font-size: 11px;
+          font-weight: 800;
+          color: #0f172a;
+        }
+      `}</style>
+
+      {/* Hidden CSV File Input */}
+      <input
+        ref={csvInputRef}
+        type="file"
+        accept=".csv,text/csv"
+        style={{ display: 'none' }}
+        onChange={handleCsvFileChange}
+      />
+
+      {/* Header Bar */}
+      <div style={styles.headerRow}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            aria-label={t('csSearchPlaceholder')}
+            className="cs-search-input"
+            style={styles.searchBar}
+            placeholder={`🔍 ${t('csSearchPlaceholder')}`}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          <span style={styles.profileCount}>
+            {t('csProfilesRegistered').replace('{count}', String(customers.length))}
+          </span>
         </div>
-      )}
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <div className="cs-kbd-hint" aria-label="Keyboard navigation shortcuts">
+            <span>
+              ⌨️ <kbd>Tab</kbd> Navigate
+            </span>
+            <span>
+              <kbd>Enter</kbd> Select
+            </span>
+            <span>
+              <kbd>Alt</kbd>+<kbd>N</kbd> Add
+            </span>
+            <span>
+              <kbd>Alt</kbd>+<kbd>U</kbd> CSV
+            </span>
+            <span>
+              <kbd>Esc</kbd> Close Modal
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleDownloadSampleCsv}
+            onMouseEnter={() => setHoveredBtn('sample')}
+            onMouseLeave={() => setHoveredBtn(null)}
+            style={{
+              ...styles.secondaryBtn,
+              background: hoveredBtn === 'sample' ? '#e2e8f0' : '#f1f5f9'
+            }}
+          >
+            📄 Sample CSV
+          </button>
+
+          <button
+            type="button"
+            disabled={importingCsv}
+            onClick={handleTriggerCsvUpload}
+            onMouseEnter={() => setHoveredBtn('upload')}
+            onMouseLeave={() => setHoveredBtn(null)}
+            style={{
+              ...styles.secondaryBtn,
+              background: hoveredBtn === 'upload' ? '#e2e8f0' : '#f1f5f9',
+              opacity: importingCsv ? 0.7 : 1
+            }}
+          >
+            📤 {importingCsv ? 'Importing...' : t('csUploadCsvBtn')}
+          </button>
+
+          <button
+            type="button"
+            onClick={openAddModal}
+            onMouseEnter={() => setHoveredBtn('add')}
+            onMouseLeave={() => setHoveredBtn(null)}
+            style={{
+              ...styles.primaryBtn,
+              background: hoveredBtn === 'add' ? '#065f46' : '#047857',
+              boxShadow:
+                hoveredBtn === 'add'
+                  ? '0 6px 16px rgba(4,120,87,0.35)'
+                  : '0 2px 6px rgba(4,120,87,0.2)'
+            }}
+          >
+            + {t('posAddCustomerBtn')}
+          </button>
+        </div>
+      </div>
+
+      {/* CRM Table */}
+      <div style={styles.tableCard}>
+        {loading ? (
+          <div style={{ padding: '50px', textAlign: 'center', color: '#1e293b', fontWeight: '700' }}>
+            <div className="mu-spinner" />
+            <div style={{ marginTop: '12px' }}>{t('csLoadingProfiles')}</div>
+          </div>
+        ) : filteredCustomers.length === 0 ? (
+          <div style={{ padding: '60px', textAlign: 'center', color: '#334155', fontWeight: '700' }}>
+            <div style={{ fontSize: '40px', marginBottom: '8px' }}>👥</div>
+            {t('csNoCustomersFound')}
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={styles.table}>
+              <thead>
+                <tr style={styles.thRow}>
+                  <th style={styles.th}>{t('mnNameCol').toUpperCase()}</th>
+                  <th style={styles.th}>{t('posGenderLabel').toUpperCase()}</th>
+                  <th style={styles.th}>{t('posAgeGroupLabel').toUpperCase()}</th>
+                  <th style={styles.th}>{t('posPreferredFoodLabel').toUpperCase()}</th>
+                  <th style={styles.th}>{t('tbPhoneUpper')}</th>
+                  <th style={styles.th}>{t('emailLoginId').split(' ')[0].toUpperCase()}</th>
+                  <th style={styles.th}>
+                    {t('smAreaLabel').toUpperCase()} / {t('csAddressColUpper')}
+                  </th>
+                  <th style={{ ...styles.th, textAlign: 'center' }}>
+                    {t('rpActionsCol').toUpperCase()}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredCustomers.map((c, index) => {
+                  const foodStyle = getFoodBadgeStyle(c.preferredFood);
+                  const isHovered = hoveredRow === index;
+                  const cName = getLocalizedField(c, 'customerName') || c.customerName;
+                  const cAddr = getLocalizedField(c, 'address') || c.address;
+
+                  return (
+                    <tr
+                      key={getCustomerId(c) || c.customerPhone || index}
+                      onMouseEnter={() => setHoveredRow(index)}
+                      onMouseLeave={() => setHoveredRow(null)}
+                      style={{
+                        ...styles.tr,
+                        background: isHovered ? '#f1f5f9' : '#ffffff'
+                      }}
+                    >
+                      <td style={{ ...styles.td, fontWeight: '800', color: '#0f172a' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <span style={styles.avatar}>{getInitial(cName)}</span>
+                          <span>{cName}</span>
+                        </div>
+                      </td>
+                      <td style={{ ...styles.td, color: '#1e293b', fontWeight: '700' }}>
+                        {formatGender(c.gender)}
+                      </td>
+                      <td style={styles.td}>
+                        <span style={styles.ageBadge}>{c.ageGroup || '—'}</span>
+                      </td>
+                      <td style={styles.td}>
+                        {c.preferredFood && (
+                          <span
+                            style={{
+                              ...styles.badge,
+                              background: foodStyle.bg,
+                              color: foodStyle.text,
+                              borderColor: foodStyle.border
+                            }}
+                          >
+                            {formatFood(c.preferredFood)}
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ ...styles.td, color: '#0f172a', fontWeight: '800' }}>
+                        {c.customerPhone || '—'}
+                      </td>
+                      <td style={{ ...styles.td, color: '#1e293b', fontWeight: '600' }}>
+                        {c.customerEmail || '—'}
+                      </td>
+                      <td
+                        style={{
+                          ...styles.td,
+                          color: '#334155',
+                          fontWeight: '600',
+                          maxWidth: '200px',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis'
+                        }}
+                      >
+                        {cAddr || '—'}
+                      </td>
+                      <td style={{ ...styles.td, textAlign: 'center' }}>
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            gap: '8px',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(c)}
+                            title={`Edit ${cName || 'customer'}`}
+                            aria-label={`Edit ${cName || 'customer'}`}
+                            style={styles.editRowBtn}
+                          >
+                            ✏️ Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => requestDeleteCustomer(c, cName)}
+                            title={t('csDeleteProfileTitle')}
+                            aria-label={`Delete ${cName || 'customer'}`}
+                            style={styles.deleteRowBtn}
+                          >
+                            🗑️ {t('tbDeleteBtn')}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {formModalNode}
+      {confirmModalNode}
+
+      {/* In-App Toast Notification */}
+      {toast &&
+        createPortal(
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              ...styles.toast,
+              ...(toast.type === 'error' ? styles.toastError : {})
+            }}
+          >
+            {toast.text}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
@@ -1070,7 +1165,8 @@ const styles = {
     padding: '24px',
     background: 'linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%)',
     minHeight: '100vh',
-    fontFamily: 'Inter, system-ui, sans-serif',
+    color: '#0f172a',
+    fontFamily: "'Manrope', 'Inter', system-ui, -apple-system, sans-serif",
     boxSizing: 'border-box',
     overflowY: 'auto'
   },
@@ -1091,54 +1187,58 @@ const styles = {
     background: '#ffffff',
     color: '#0f172a',
     fontSize: '13px',
-    fontWeight: '600',
+    fontWeight: '700',
     boxShadow: '0 2px 6px rgba(15,23,42,0.04)'
   },
-  profileCount: { fontSize: '13px', color: '#64748b', fontWeight: '600' },
+  profileCount: {
+    fontSize: '13px',
+    color: '#1e293b',
+    fontWeight: '700'
+  },
   primaryBtn: {
     background: '#047857',
-    color: '#fff',
+    color: '#ffffff',
     border: 'none',
     padding: '11px 18px',
     borderRadius: '12px',
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: '13px',
     cursor: 'pointer'
   },
   secondaryBtn: {
     background: '#f1f5f9',
-    color: '#334155',
+    color: '#0f172a',
     border: '1.5px solid #cbd5e1',
     padding: '10px 14px',
     borderRadius: '12px',
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: '13px',
     cursor: 'pointer'
   },
   tableCard: {
-    background: '#fff',
+    background: '#ffffff',
     borderRadius: '16px',
     border: '1.5px solid #e2e8f0',
     overflow: 'hidden',
     boxShadow: '0 6px 20px rgba(15,23,42,0.05)'
   },
   table: { width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '820px' },
-  thRow: { background: '#f8fafc', borderBottom: '1.5px solid #e2e8f0' },
+  thRow: { background: '#f8fafc', borderBottom: '1.5px solid #cbd5e1' },
   th: {
     padding: '14px 16px',
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: '800',
-    color: '#64748b',
-    letterSpacing: '0.05em'
+    color: '#1e293b',
+    letterSpacing: '0.04em'
   },
-  tr: { borderBottom: '1px solid #f1f5f9', transition: 'background 0.15s ease' },
-  td: { padding: '14px 16px', fontSize: '13px', color: '#334155' },
+  tr: { borderBottom: '1px solid #e2e8f0', transition: 'background 0.15s ease' },
+  td: { padding: '14px 16px', fontSize: '13px', color: '#1e293b', fontWeight: '600' },
   avatar: {
     width: '30px',
     height: '30px',
     borderRadius: '50%',
-    background: 'linear-gradient(135deg, #34d399, #059669)',
-    color: '#fff',
+    background: 'linear-gradient(135deg, #10b981, #047857)',
+    color: '#ffffff',
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1150,61 +1250,64 @@ const styles = {
     padding: '3px 10px',
     borderRadius: '999px',
     fontSize: '11px',
-    fontWeight: '700',
+    fontWeight: '800',
     border: '1px solid'
   },
   ageBadge: {
     background: '#f1f5f9',
-    color: '#475569',
+    color: '#0f172a',
+    border: '1px solid #cbd5e1',
     padding: '3px 8px',
     borderRadius: '6px',
     fontSize: '11px',
-    fontWeight: '700'
+    fontWeight: '800'
   },
   editRowBtn: {
     background: '#eff6ff',
-    color: '#1d4ed8',
+    color: '#1e40af',
     border: '1px solid #93c5fd',
     padding: '5px 10px',
     borderRadius: '8px',
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: '11px',
     cursor: 'pointer'
   },
   deleteRowBtn: {
     background: '#fef2f2',
-    color: '#dc2626',
+    color: '#b91c1c',
     border: '1px solid #fca5a5',
     padding: '5px 10px',
     borderRadius: '8px',
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: '11px',
     cursor: 'pointer'
   },
   modalOverlay: {
     position: 'fixed',
-    top: 0,
-    left: 0,
-    width: '100vw',
-    height: '100vh',
-    background: 'rgba(15,23,42,0.55)',
-    backdropFilter: 'blur(4px)',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    background: 'rgba(15, 23, 42, 0.6)',
+    backdropFilter: 'blur(5px)',
+    WebkitBackdropFilter: 'blur(5px)',
     display: 'flex',
     justifyContent: 'center',
     alignItems: 'center',
     padding: '16px',
-    zIndex: 2000
+    boxSizing: 'border-box',
+    zIndex: 9999
   },
   modalCard: {
     width: 'min(460px, 100%)',
-    maxHeight: '92vh',
+    maxHeight: '90vh',
     overflowY: 'auto',
-    background: '#fff',
+    background: '#ffffff',
+    color: '#0f172a',
     padding: '28px',
     borderRadius: '20px',
     textAlign: 'left',
-    boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
-    border: '1px solid #e2e8f0',
+    boxShadow: '0 25px 50px -12px rgba(0,0,0,0.3)',
+    border: '1px solid #cbd5e1',
     boxSizing: 'border-box'
   },
   inlineAlert: {
@@ -1214,15 +1317,15 @@ const styles = {
     padding: '10px 12px',
     borderRadius: '10px',
     fontSize: '12px',
-    fontWeight: '700',
+    fontWeight: '800',
     marginBottom: '12px'
   },
   label: {
-    fontSize: '11px',
-    fontWeight: '700',
+    fontSize: '12px',
+    fontWeight: '800',
     display: 'block',
     marginBottom: '4px',
-    color: '#334155'
+    color: '#0f172a'
   },
   input: {
     width: '100%',
@@ -1230,10 +1333,11 @@ const styles = {
     borderRadius: '10px',
     border: '1.5px solid #cbd5e1',
     fontSize: '13px',
+    fontWeight: '700',
     color: '#0f172a',
     boxSizing: 'border-box',
     marginBottom: '12px',
-    background: '#fff'
+    background: '#ffffff'
   },
   closeXBtn: {
     background: '#f1f5f9',
@@ -1242,40 +1346,40 @@ const styles = {
     width: '30px',
     height: '30px',
     fontSize: '14px',
-    fontWeight: 'bold',
-    color: '#475569',
+    fontWeight: '800',
+    color: '#0f172a',
     cursor: 'pointer'
   },
   saveCustomerBtn: {
     flex: 1,
     background: '#047857',
-    color: '#fff',
+    color: '#ffffff',
     border: 'none',
     padding: '12px',
     borderRadius: '10px',
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: '13px',
     cursor: 'pointer'
   },
   cancelModalBtn: {
     flex: 1,
     background: '#f1f5f9',
-    color: '#334155',
+    color: '#0f172a',
     border: '1px solid #cbd5e1',
     padding: '12px',
     borderRadius: '10px',
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: '13px',
     cursor: 'pointer'
   },
   dangerBtn: {
     flex: 1,
     background: '#dc2626',
-    color: '#fff',
+    color: '#ffffff',
     border: 'none',
     padding: '12px',
     borderRadius: '10px',
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: '13px',
     cursor: 'pointer'
   },
@@ -1291,7 +1395,7 @@ const styles = {
     fontWeight: '800',
     fontSize: '13px',
     boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
-    zIndex: 5000
+    zIndex: 10000
   },
   toastError: {
     background: '#fef2f2',
