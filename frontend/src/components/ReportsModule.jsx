@@ -102,7 +102,6 @@ function buildRevenueSeries(filteredOrders, range) {
   const buckets = [];
 
   if (range === 'today' || range === 'yesterday') {
-    // 8 three-hour buckets covering the full 24h day
     const labels = ['12 AM', '3 AM', '6 AM', '9 AM', '12 PM', '3 PM', '6 PM', '9 PM'];
     for (let i = 0; i < 8; i++) {
       buckets.push({ key: i, label: labels[i], revenue: 0, count: 0 });
@@ -170,7 +169,7 @@ function buildRevenueSeries(filteredOrders, range) {
     return buckets;
   }
 
-  // 'all' — group dynamically by day (if <= 31 unique days) or by month
+  // 'all' — group dynamically by day (if <= 31 days span) or by month
   const dated = filteredOrders
     .map((o) => ({ o, d: parseOrderTimestamp(o) }))
     .filter((x) => x.d !== null)
@@ -495,12 +494,12 @@ export default function ReportsModule({ orders: parentOrders }) {
       ? `conic-gradient(#059669 0% ${p1}%, #2563eb ${p1}% ${p2}%, #d97706 ${p2}% 100%)`
       : '#e2e8f0';
 
-  // Area Chart Series & SVG Geometry
+  // Area Chart Series & Compact SVG Geometry (matches Pie Chart card area)
   const areaSeries = buildRevenueSeries(analyticsOrders, analyticsDateRange);
   const maxAreaRev = Math.max(...areaSeries.map((pt) => pt.revenue), 1);
-  const svgW = 760;
-  const svgH = 240;
-  const pad = { top: 24, right: 24, bottom: 38, left: 62 };
+  const svgW = 420;
+  const svgH = 195;
+  const pad = { top: 18, right: 16, bottom: 32, left: 48 };
   const plotW = svgW - pad.left - pad.right;
   const plotH = svgH - pad.top - pad.bottom;
 
@@ -523,7 +522,7 @@ export default function ReportsModule({ orders: parentOrders }) {
       ? `${linePath} L ${areaPoints[areaPoints.length - 1].x.toFixed(1)} ${(pad.top + plotH).toFixed(1)} L ${areaPoints[0].x.toFixed(1)} ${(pad.top + plotH).toFixed(1)} Z`
       : '';
 
-  const labelStep = areaPoints.length > 12 ? Math.ceil(areaPoints.length / 8) : 1;
+  const labelStep = areaPoints.length > 10 ? Math.ceil(areaPoints.length / 7) : 1;
 
   // Customer History Lookup Map
   const customerHistoryMap = {};
@@ -533,7 +532,7 @@ export default function ReportsModule({ orders: parentOrders }) {
     customerHistoryMap[key].push(o);
   });
 
-  // Thermal Receipt Printer Utility (Captain line removed)
+  // Thermal Receipt Printer Utility
   const printSingleReceipt = (o) => {
     const parsedDate = parseOrderTimestamp(o);
     const dateStr =
@@ -898,10 +897,18 @@ export default function ReportsModule({ orders: parentOrders }) {
           <p className="rp-subtitle">{t('rpHubSubtitle')}</p>
         </div>
         <div className="rp-kbd-hint" aria-label="Keyboard navigation shortcuts">
-          <span>⌨️ <kbd>Tab</kbd> Navigate</span>
-          <span><kbd>Enter</kbd> Select</span>
-          <span><kbd>Alt</kbd>+<kbd>1–4</kbd> Jump Section</span>
-          <span><kbd>Esc</kbd> Close Modal</span>
+          <span>
+            ⌨️ <kbd>Tab</kbd> Navigate
+          </span>
+          <span>
+            <kbd>Enter</kbd> Select
+          </span>
+          <span>
+            <kbd>Alt</kbd>+<kbd>1–4</kbd> Jump Section
+          </span>
+          <span>
+            <kbd>Esc</kbd> Close Modal
+          </span>
         </div>
       </div>
 
@@ -1260,12 +1267,19 @@ export default function ReportsModule({ orders: parentOrders }) {
             </div>
           </div>
 
-          {/* Dynamic Pie Chart Visual */}
-          <div className="rp-chart">
-            {analyticsOrders.length === 0 ? (
-              <div className="rp-empty">{t('rpNoRevenueData')}</div>
-            ) : (
-              <>
+          {/* Side-by-Side Pie Chart & Area Graph */}
+          {analyticsOrders.length === 0 ? (
+            <div className="rp-empty">{t('rpNoRevenueData')}</div>
+          ) : (
+            <div className="rp-charts-grid">
+              {/* Left: Pie Chart */}
+              <div className="rp-chart">
+                <h4
+                  className="rp-area-title"
+                  style={{ alignSelf: 'flex-start', marginBottom: '12px' }}
+                >
+                  🥧 Channel Split
+                </h4>
                 <div className="rp-pie" style={{ background: dynamicPieBackground }}>
                   <div className="rp-pie-center">₹{totalRevenue.toFixed(0)}</div>
                 </div>
@@ -1280,125 +1294,125 @@ export default function ReportsModule({ orders: parentOrders }) {
                     ■ Web Orders ({webCount} · {webPct.toFixed(1)}%)
                   </span>
                 </div>
-              </>
-            )}
-          </div>
-
-          {/* Revenue Trend Area Graph (Directly Below Pie Chart) */}
-          {analyticsOrders.length > 0 && areaPoints.length > 0 && (
-            <div className="rp-area-card">
-              <div className="rp-area-head">
-                <div>
-                  <h4 className="rp-area-title">📈 Revenue Trend (Area Graph)</h4>
-                  <p className="rp-area-sub">
-                    Hover or press <kbd>Tab</kbd> on any point to inspect exact revenue & orders
-                  </p>
-                </div>
-                {activeAreaIndex !== null && areaPoints[activeAreaIndex] && (
-                  <div className="rp-area-pill" role="status" aria-live="polite">
-                    <strong>{areaPoints[activeAreaIndex].label}:</strong> ₹
-                    {areaPoints[activeAreaIndex].revenue.toFixed(2)} (
-                    {areaPoints[activeAreaIndex].count} orders)
-                  </div>
-                )}
               </div>
 
-              <div className="rp-area-svg-wrap">
-                <svg
-                  viewBox={`0 0 ${svgW} ${svgH}`}
-                  className="rp-area-svg"
-                  role="img"
-                  aria-label="Revenue trend area graph"
-                >
-                  <defs>
-                    <linearGradient id="rpAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#059669" stopOpacity="0.38" />
-                      <stop offset="100%" stopColor="#059669" stopOpacity="0.02" />
-                    </linearGradient>
-                  </defs>
-
-                  {/* Horizontal Grid Lines & Y-Axis Labels */}
-                  {[0, 0.25, 0.5, 0.75, 1].map((frac, idx) => {
-                    const y = pad.top + plotH - frac * plotH;
-                    const val = Math.round(maxAreaRev * frac);
-                    return (
-                      <g key={idx}>
-                        <line
-                          x1={pad.left}
-                          x2={svgW - pad.right}
-                          y1={y}
-                          y2={y}
-                          stroke="#e2e8f0"
-                          strokeDasharray="4 4"
-                        />
-                        <text
-                          x={pad.left - 10}
-                          y={y + 4}
-                          textAnchor="end"
-                          fontSize="11"
-                          fontWeight="700"
-                          fill="#64748b"
-                        >
-                          ₹{val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val}
-                        </text>
-                      </g>
-                    );
-                  })}
-
-                  {/* Area Fill */}
-                  {areaPath && <path d={areaPath} fill="url(#rpAreaGrad)" />}
-
-                  {/* Top Trend Line */}
-                  {linePath && (
-                    <path
-                      d={linePath}
-                      fill="none"
-                      stroke="#059669"
-                      strokeWidth="3"
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                    />
+              {/* Right: Revenue Trend Area Graph */}
+              <div className="rp-area-card">
+                <div className="rp-area-head">
+                  <div>
+                    <h4 className="rp-area-title">📈 Revenue Trend</h4>
+                    <p className="rp-area-sub">
+                      Hover or <kbd>Tab</kbd> on points to inspect
+                    </p>
+                  </div>
+                  {activeAreaIndex !== null && areaPoints[activeAreaIndex] && (
+                    <div className="rp-area-pill" role="status" aria-live="polite">
+                      <strong>{areaPoints[activeAreaIndex].label}:</strong> ₹
+                      {areaPoints[activeAreaIndex].revenue.toFixed(0)} (
+                      {areaPoints[activeAreaIndex].count})
+                    </div>
                   )}
+                </div>
 
-                  {/* Interactive Data Points & X-Axis Labels */}
-                  {areaPoints.map((pt, idx) => {
-                    const isActive = activeAreaIndex === idx;
-                    const showXLabel =
-                      idx % labelStep === 0 || idx === areaPoints.length - 1;
-                    return (
-                      <g key={pt.key}>
-                        {showXLabel && (
-                          <text
-                            x={pt.x}
-                            y={svgH - 12}
-                            textAnchor="middle"
-                            fontSize="11"
-                            fontWeight="700"
-                            fill="#475569"
-                          >
-                            {pt.label}
-                          </text>
-                        )}
-                        <circle
-                          cx={pt.x}
-                          cy={pt.y}
-                          r={isActive ? 7 : 4.5}
-                          fill={isActive ? '#047857' : '#ffffff'}
+                {areaPoints.length === 0 ? (
+                  <div className="rp-empty" style={{ padding: '24px' }}>
+                    No timestamp data available for trend
+                  </div>
+                ) : (
+                  <div className="rp-area-svg-wrap">
+                    <svg
+                      viewBox={`0 0 ${svgW} ${svgH}`}
+                      className="rp-area-svg"
+                      role="img"
+                      aria-label="Revenue trend area graph"
+                    >
+                      <defs>
+                        <linearGradient id="rpAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#059669" stopOpacity="0.38" />
+                          <stop offset="100%" stopColor="#059669" stopOpacity="0.02" />
+                        </linearGradient>
+                      </defs>
+
+                      {[0, 0.25, 0.5, 0.75, 1].map((frac, idx) => {
+                        const y = pad.top + plotH - frac * plotH;
+                        const val = Math.round(maxAreaRev * frac);
+                        return (
+                          <g key={idx}>
+                            <line
+                              x1={pad.left}
+                              x2={svgW - pad.right}
+                              y1={y}
+                              y2={y}
+                              stroke="#e2e8f0"
+                              strokeDasharray="4 4"
+                            />
+                            <text
+                              x={pad.left - 8}
+                              y={y + 4}
+                              textAnchor="end"
+                              fontSize="10"
+                              fontWeight="700"
+                              fill="#64748b"
+                            >
+                              ₹{val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                      {areaPath && <path d={areaPath} fill="url(#rpAreaGrad)" />}
+
+                      {linePath && (
+                        <path
+                          d={linePath}
+                          fill="none"
                           stroke="#059669"
                           strokeWidth="2.5"
-                          tabIndex={0}
-                          role="button"
-                          aria-label={`${pt.label}: ₹${pt.revenue.toFixed(2)}, ${pt.count} orders`}
-                          className="rp-area-dot"
-                          onMouseEnter={() => setActiveAreaIndex(idx)}
-                          onMouseLeave={() => setActiveAreaIndex(null)}
-                          onFocus={() => setActiveAreaIndex(idx)}
-                          onBlur={() => setActiveAreaIndex(null)}
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
                         />
-                      </g>
-                    );
-                  })}
-                </svg>
+                      )}
+
+                      {areaPoints.map((pt, idx) => {
+                        const isActive = activeAreaIndex === idx;
+                        const showXLabel =
+                          idx % labelStep === 0 || idx === areaPoints.length - 1;
+                        return (
+                          <g key={pt.key}>
+                            {showXLabel && (
+                              <text
+                                x={pt.x}
+                                y={svgH - 10}
+                                textAnchor="middle"
+                                fontSize="10"
+                                fontWeight="700"
+                                fill="#475569"
+                              >
+                                {pt.label}
+                              </text>
+                            )}
+                            <circle
+                              cx={pt.x}
+                              cy={pt.y}
+                              r={isActive ? 6 : 4}
+                              fill={isActive ? '#047857' : '#ffffff'}
+                              stroke="#059669"
+                              strokeWidth="2"
+                              tabIndex={0}
+                              role="button"
+                              aria-label={`${pt.label}: ₹${pt.revenue.toFixed(2)}, ${pt.count} orders`}
+                              className="rp-area-dot"
+                              onMouseEnter={() => setActiveAreaIndex(idx)}
+                              onMouseLeave={() => setActiveAreaIndex(null)}
+                              onFocus={() => setActiveAreaIndex(idx)}
+                              onBlur={() => setActiveAreaIndex(null)}
+                            />
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1706,71 +1720,89 @@ const css = `
 .rp-metric-value.is-blue { color: var(--blue); }
 .rp-metric-value.is-amber { color: var(--amber); }
 
+/* Side-by-Side Equal-Area Charts Grid */
+.rp-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+@media (max-width: 900px) {
+  .rp-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .rp-chart {
   background: #f8fafc;
-  padding: 32px 24px;
+  padding: 22px;
   border-radius: 22px;
   border: 1.5px solid var(--line);
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: space-between;
+  min-height: 310px;
 }
 .rp-pie {
-  width: 200px;
-  height: 200px;
+  width: 170px;
+  height: 170px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 22px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.1);
+  margin: 8px 0 16px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.1);
 }
 .rp-pie-center {
-  width: 110px;
-  height: 110px;
+  width: 94px;
+  height: 94px;
   background: #fff;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 800;
-  font-size: 18px;
+  font-size: 16px;
 }
-.rp-legend { display: flex; gap: 12px 20px; font-size: 14px; font-weight: 800; flex-wrap: wrap; justify-content: center; }
-.rp-legend-item { padding: 6px 12px; border-radius: 999px; background: #fff; border: 1px solid var(--line); }
+.rp-legend { display: flex; gap: 8px 12px; font-size: 12px; font-weight: 800; flex-wrap: wrap; justify-content: center; }
+.rp-legend-item { padding: 5px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--line); }
 .rp-legend-item.is-dine { color: #059669; }
 .rp-legend-item.is-counter { color: #2563eb; }
 .rp-legend-item.is-online { color: #d97706; }
 
-/* Area Graph Card */
+/* Compact Area Graph Card matching Pie Chart height */
 .rp-area-card {
-  margin-top: 22px;
   background: #f8fafc;
-  padding: 24px;
+  padding: 22px;
   border-radius: 22px;
   border: 1.5px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 310px;
 }
 .rp-area-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
-.rp-area-title { margin: 0; font-size: 17px; font-weight: 800; color: var(--ink); }
-.rp-area-sub { margin: 4px 0 0 0; font-size: 13px; font-weight: 600; color: var(--ink-faint); }
+.rp-area-title { margin: 0; font-size: 16px; font-weight: 800; color: var(--ink); }
+.rp-area-sub { margin: 3px 0 0 0; font-size: 12px; font-weight: 600; color: var(--ink-faint); }
 .rp-area-pill {
   background: #ecfdf5;
   color: #065f46;
   border: 1.5px solid #10b981;
-  padding: 7px 14px;
+  padding: 5px 10px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
 }
-.rp-area-svg-wrap { width: 100%; overflow-x: auto; }
-.rp-area-svg { width: 100%; min-width: 460px; height: auto; display: block; }
+.rp-area-svg-wrap { width: 100%; flex: 1; display: flex; align-items: center; }
+.rp-area-svg { width: 100%; max-height: 215px; height: auto; display: block; }
 .rp-area-dot { cursor: pointer; transition: r 0.15s ease, fill 0.15s ease; }
 
 .rp-empty { text-align: center; padding: 40px; color: #64748b; font-size: 15px; font-weight: 700; background: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 16px; }
