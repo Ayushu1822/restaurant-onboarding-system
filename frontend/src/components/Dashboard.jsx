@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './LoginScreen.css';
 import { useLanguage } from './LanguageContext';
 
@@ -34,6 +34,22 @@ const ALL_NAV_TABS = [
   'Gallery',
   'Settings'
 ];
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const isTextEntryElement = (el) => {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+};
+
+const getVisibleFocusable = (container) => {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+    el => el.offsetParent !== null && !el.hasAttribute('disabled')
+  );
+};
 
 const getOrderNote = (order) => {
   if (!order) return '';
@@ -302,7 +318,44 @@ export default function Dashboard({ user, onLogout }) {
 
   const knownOrderIdsRef = useRef(new Set());
   const hasLoadedOrdersRef = useRef(false);
+
+  // Keyboard navigation & focus management refs
   const profileMenuRef = useRef(null);
+  const profileButtonRef = useRef(null);
+  const profileMenuItemRefs = useRef([]);
+  const navItemRefs = useRef([]);
+  const statusTabRefs = useRef([]);
+  const orderCardRefs = useRef([]);
+  const mainContentRef = useRef(null);
+  const detailPanelRef = useRef(null);
+  const headerActionsRef = useRef(null);
+  const profileModalRef = useRef(null);
+  const newOrderPopupRef = useRef(null);
+  const lastFocusedBeforeModalRef = useRef(null);
+
+  const openProfileModal = useCallback(() => {
+    lastFocusedBeforeModalRef.current = document.activeElement;
+    setShowProfileMenu(false);
+    setIsEditingProfile(false);
+    setShowProfileModal(true);
+  }, []);
+
+  const closeProfileModal = useCallback(() => {
+    setShowProfileModal(false);
+    setIsEditingProfile(false);
+    const target = lastFocusedBeforeModalRef.current;
+    if (target && typeof target.focus === 'function') {
+      window.setTimeout(() => target.focus(), 0);
+    }
+  }, []);
+
+  const closeNewOrderPopup = useCallback(() => {
+    setNewOrderPopup(null);
+    const target = lastFocusedBeforeModalRef.current;
+    if (target && typeof target.focus === 'function') {
+      window.setTimeout(() => target.focus(), 0);
+    }
+  }, []);
 
   const timeAgo = (value, now) => {
     const d = parseOrderDate(value);
@@ -510,6 +563,7 @@ export default function Dashboard({ user, onLogout }) {
           );
           if (freshOrders.length > 0) {
             playNotificationChime();
+            lastFocusedBeforeModalRef.current = document.activeElement;
             setNewOrderPopup(freshOrders[0]);
           }
         }
@@ -550,12 +604,23 @@ export default function Dashboard({ user, onLogout }) {
     };
   }, []);
 
+  // Profile dropdown focus, Escape & outside-click handling
   useEffect(() => {
     if (!showProfileMenu) return undefined;
+    window.setTimeout(() => {
+      profileMenuItemRefs.current[0]?.focus();
+    }, 0);
+
     const onPointerDown = (e) => {
       if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) setShowProfileMenu(false);
     };
-    const onKeyDown = (e) => { if (e.key === 'Escape') setShowProfileMenu(false); };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowProfileMenu(false);
+        profileButtonRef.current?.focus();
+      }
+    };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('touchstart', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -565,6 +630,75 @@ export default function Dashboard({ user, onLogout }) {
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [showProfileMenu]);
+
+  // Modal Tab focus trap, Arrow navigation & Escape handling
+  useEffect(() => {
+    const activeModal = showProfileModal
+      ? profileModalRef.current
+      : newOrderPopup
+        ? newOrderPopupRef.current
+        : null;
+
+    if (!activeModal) return undefined;
+
+    const focusables = getVisibleFocusable(activeModal);
+    if (focusables.length > 0) {
+      window.setTimeout(() => focusables[0].focus(), 0);
+    }
+
+    const handleModalKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (showProfileModal) closeProfileModal();
+        else if (newOrderPopup) closeNewOrderPopup();
+        return;
+      }
+
+      const items = getVisibleFocusable(activeModal);
+      if (items.length === 0) return;
+
+      if (e.key === 'Tab') {
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !activeModal.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !activeModal.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+
+      if (!isTextEntryElement(e.target)) {
+        const idx = items.indexOf(document.activeElement);
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          items[(idx + 1 + items.length) % items.length]?.focus();
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          items[(idx - 1 + items.length) % items.length]?.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleModalKeyDown);
+    return () => document.removeEventListener('keydown', handleModalKeyDown);
+  }, [showProfileModal, isEditingProfile, newOrderPopup, closeProfileModal, closeNewOrderPopup]);
+
+  // Global Escape for expanded mobile sidebar
+  useEffect(() => {
+    if (!isNavExpanded) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !showProfileModal && !newOrderPopup && !showProfileMenu) {
+        setIsNavExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isNavExpanded, showProfileModal, newOrderPopup, showProfileMenu]);
 
   const handleSaveProfile = (e) => {
     e.preventDefault();
@@ -594,8 +728,7 @@ export default function Dashboard({ user, onLogout }) {
         };
         setProfileData(savedProfile);
         setEditForm(savedProfile);
-        setIsEditingProfile(false);
-        setShowProfileModal(false);
+        closeProfileModal();
         showToast(t('profileSavedToast'));
       })
       .catch(err => {
@@ -765,7 +898,7 @@ export default function Dashboard({ user, onLogout }) {
             <div class="flex"><span>SGST (2.5%):</span><span>₹${((selectedOrder.totalTax || (selectedOrder.subtotal * 0.05)) / 2).toFixed(2)}</span></div>
           ` : ''}
 
-          <div className="flex bold" style="font-size: 13px; margin-top: 6px;"><span>${t('totalUpper')}:</span><span>₹${Number(selectedOrder.total).toFixed(2)}</span></div>
+          <div class="flex bold" style="font-size: 13px; margin-top: 6px;"><span>${t('totalUpper')}:</span><span>₹${Number(selectedOrder.total).toFixed(2)}</span></div>
 
           <div class="line"></div>
           ${isFieldOn('paymentMethod', true) ? `<div><strong>${t('receiptPayment')}:</strong> ${t('paidOnline')} / ${translateDbValue(selectedOrder.channel)}</div>` : ''}
@@ -810,6 +943,197 @@ export default function Dashboard({ user, onLogout }) {
       showToast(`${t('notesErrorToast')}: ${error.message}`, 'error');
     } finally {
       setSavingOrderNotes(false);
+    }
+  };
+
+  // Keyboard handlers for regions
+  const handleSidebarKeyDown = (e, idx, tab) => {
+    const count = visibleNavTabs.length;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const next = (idx + 1) % count;
+      navItemRefs.current[next]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prev = (idx - 1 + count) % count;
+      navItemRefs.current[prev]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      navItemRefs.current[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      navItemRefs.current[count - 1]?.focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setActiveTab(tab);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const mainFocusable = getVisibleFocusable(mainContentRef.current);
+      mainFocusable[0]?.focus();
+    }
+  };
+
+  const handleHeaderActionsKeyDown = (e) => {
+    if (showProfileMenu || isTextEntryElement(e.target)) return;
+    const buttons = getVisibleFocusable(headerActionsRef.current).filter(
+      el => !profileMenuRef.current?.querySelector('.profileMenu')?.contains(el)
+    );
+    const idx = buttons.indexOf(document.activeElement);
+    if (idx === -1) return;
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      buttons[(idx + 1) % buttons.length]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      buttons[(idx - 1 + buttons.length) % buttons.length]?.focus();
+    } else if (e.key === 'ArrowDown' && document.activeElement === profileButtonRef.current) {
+      e.preventDefault();
+      setShowProfileMenu(true);
+    }
+  };
+
+  const handleProfileMenuKeyDown = (e, idx) => {
+    const items = profileMenuItemRefs.current.filter(Boolean);
+    if (items.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  };
+
+  const selectStatusTab = (status) => {
+    setStatusFilter(status);
+    const matchingOrders = orders.filter(order => order.status.toLowerCase() === status.toLowerCase());
+    if (matchingOrders.length > 0) setSelectedOrder(matchingOrders[0]);
+  };
+
+  const handleStatusTabKeyDown = (e, idx) => {
+    const count = orderStatusTabs.length;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = (idx + 1) % count;
+      selectStatusTab(orderStatusTabs[next]);
+      statusTabRefs.current[next]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev = (idx - 1 + count) % count;
+      selectStatusTab(orderStatusTabs[prev]);
+      statusTabRefs.current[prev]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      selectStatusTab(orderStatusTabs[0]);
+      statusTabRefs.current[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      selectStatusTab(orderStatusTabs[count - 1]);
+      statusTabRefs.current[count - 1]?.focus();
+    } else if (e.key === 'ArrowDown') {
+      if (orderCardRefs.current[0]) {
+        e.preventDefault();
+        orderCardRefs.current[0].focus();
+        if (filteredOrders[0]) setSelectedOrder(filteredOrders[0]);
+      }
+    }
+  };
+
+  const handleOrderCardKeyDown = (e, idx, order) => {
+    if (e.target !== e.currentTarget) {
+      // Allow ArrowLeft/ArrowRight between buttons inside the card footer
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !isTextEntryElement(e.target)) {
+        const cardButtons = Array.from(e.currentTarget.querySelectorAll('button:not([disabled])'));
+        const bIdx = cardButtons.indexOf(e.target);
+        if (bIdx !== -1 && cardButtons.length > 1) {
+          e.preventDefault();
+          const nextBtn =
+            e.key === 'ArrowRight'
+              ? cardButtons[(bIdx + 1) % cardButtons.length]
+              : cardButtons[(bIdx - 1 + cardButtons.length) % cardButtons.length];
+          nextBtn?.focus();
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.currentTarget.focus();
+      }
+      return;
+    }
+
+    const totalCards = filteredOrders.length;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const nextIdx = (idx + 1) % totalCards;
+      setSelectedOrder(filteredOrders[nextIdx]);
+      orderCardRefs.current[nextIdx]?.focus();
+      orderCardRefs.current[nextIdx]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prevIdx = (idx - 1 + totalCards) % totalCards;
+      setSelectedOrder(filteredOrders[prevIdx]);
+      orderCardRefs.current[prevIdx]?.focus();
+      orderCardRefs.current[prevIdx]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setSelectedOrder(filteredOrders[0]);
+      orderCardRefs.current[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      const lastIdx = totalCards - 1;
+      setSelectedOrder(filteredOrders[lastIdx]);
+      orderCardRefs.current[lastIdx]?.focus();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setSelectedOrder(order);
+      const detailFocusables = getVisibleFocusable(detailPanelRef.current);
+      if (detailFocusables.length > 0) {
+        detailFocusables[0].focus();
+      }
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const activeNavIdx = Math.max(0, visibleNavTabs.indexOf(activeTab));
+      navItemRefs.current[activeNavIdx]?.focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setSelectedOrder(order);
+      const cardBtn = e.currentTarget.querySelector('button.cardAction, button.cardReject');
+      if (selectedOrder?.orderId === order.orderId && cardBtn) {
+        cardBtn.focus();
+      }
+    }
+  };
+
+  const handleDetailPanelKeyDown = (e) => {
+    if (isTextEntryElement(e.target)) return;
+    const focusables = getVisibleFocusable(detailPanelRef.current);
+    const idx = focusables.indexOf(document.activeElement);
+    if (idx === -1) return;
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      focusables[(idx + 1) % focusables.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      focusables[(idx - 1 + focusables.length) % focusables.length]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (idx === 0) {
+        const selectedIdx = filteredOrders.findIndex(o => o.orderId === selectedOrder?.orderId);
+        const cardEl = orderCardRefs.current[selectedIdx >= 0 ? selectedIdx : 0];
+        if (cardEl) {
+          cardEl.focus();
+          return;
+        }
+      }
+      focusables[(idx - 1 + focusables.length) % focusables.length]?.focus();
     }
   };
 
@@ -878,7 +1202,7 @@ export default function Dashboard({ user, onLogout }) {
                       border-color .2s var(--ease), color .2s var(--ease), opacity .2s var(--ease);
         }
         .dashRoot button:active { transform: scale(.97) !important; }
-        .dashRoot :focus-visible { outline: 3px solid rgba(27,118,82,.45); outline-offset: 2px; }
+        .dashRoot :focus-visible { outline: 3px solid #2563eb !important; outline-offset: 2px; }
 
         .dashboardSidebar { position: relative; overflow: hidden; height: 100% !important; transition: width .3s var(--ease); background-color: #fff !important; border-right: 1px solid #e8eef3; box-shadow: 2px 0 14px rgba(15,23,42,.04); }
         .sidebarToggle { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 36px; height: 36px; margin: 10px 0 8px 10px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--brand-wash); cursor: pointer; flex: 0 0 auto; }
@@ -1333,20 +1657,38 @@ export default function Dashboard({ user, onLogout }) {
 
       {isNavExpanded && <div className="navOverlay" onClick={() => setIsNavExpanded(false)} />}
 
-      <div className={`dashboardSidebar${isNavExpanded ? ' dashboardSidebarExpanded' : ''}`} style={{ ...styles.sidebar, width: isNavExpanded ? '230px' : '56px' }}>
-        <button type="button" className="sidebarToggle" aria-label={isNavExpanded ? t('collapseNav') : t('expandNav')} aria-expanded={isNavExpanded} onClick={() => setIsNavExpanded(expanded => !expanded)}>
+      <nav className={`dashboardSidebar${isNavExpanded ? ' dashboardSidebarExpanded' : ''}`} style={{ ...styles.sidebar, width: isNavExpanded ? '230px' : '56px' }}>
+        <button
+          type="button"
+          className="sidebarToggle"
+          aria-label={isNavExpanded ? t('collapseNav') : t('expandNav')}
+          aria-expanded={isNavExpanded}
+          onClick={() => setIsNavExpanded(expanded => !expanded)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              navItemRefs.current[0]?.focus();
+            }
+          }}
+        >
           <span></span><span></span><span></span>
         </button>
-        <ul className="sidebarNavLinks" style={styles.navLinks}>
-          {visibleNavTabs.map((tab) => {
+        <ul className="sidebarNavLinks" role="tablist" aria-orientation="vertical" style={styles.navLinks}>
+          {visibleNavTabs.map((tab, idx) => {
             const isActive = activeTab === tab;
             const isHovered = hoveredTab === tab;
             return (
               <li
                 key={tab}
+                ref={(el) => { navItemRefs.current[idx] = el; }}
+                tabIndex={0}
+                role="tab"
+                aria-selected={isActive}
+                aria-label={getNavTabLabel(tab)}
                 className={`navItem${isActive ? ' navItemActive' : ''}`}
                 style={{ ...styles.navItem, ...(isActive ? styles.navItemActive : {}), ...(isHovered && !isActive ? styles.navItemHover : {}) }}
                 onClick={() => setActiveTab(tab)}
+                onKeyDown={(e) => handleSidebarKeyDown(e, idx, tab)}
                 onMouseEnter={() => setHoveredTab(tab)}
                 onMouseLeave={() => setHoveredTab(null)}
                 title={getNavTabLabel(tab)}
@@ -1360,9 +1702,9 @@ export default function Dashboard({ user, onLogout }) {
             );
           })}
         </ul>
-      </div>
+      </nav>
 
-      <div style={styles.mainContent}>
+      <div ref={mainContentRef} style={styles.mainContent}>
         <div className="header" style={styles.header}>
           <div className="topBrand">
             <OrdersLogo />
@@ -1371,16 +1713,17 @@ export default function Dashboard({ user, onLogout }) {
 
           <div className="headerSpacer" />
 
-          <div className="headerActions">
-            <button className="alertButton" onClick={handleEnableAlerts}>
+          <div ref={headerActionsRef} className="headerActions" onKeyDown={handleHeaderActionsKeyDown}>
+            <button type="button" className="alertButton" onClick={handleEnableAlerts}>
               {alertsEnabled ? t('alertsEnabled') : t('enableAlerts')}
             </button>
-            <button onClick={() => setActiveTab('Menu')} style={styles.pausedItemsBtn}>
+            <button type="button" onClick={() => setActiveTab('Menu')} style={styles.pausedItemsBtn}>
               🔴 {t('managePausedItems')} <span style={styles.pausedCountBadge}>{pausedCount}</span>
             </button>
 
             <div className="profileWrap" ref={profileMenuRef}>
               <button
+                ref={profileButtonRef}
                 type="button"
                 className="profileButton"
                 aria-haspopup="menu"
@@ -1404,17 +1747,45 @@ export default function Dashboard({ user, onLogout }) {
                     <span className="pmRole">{t('adminRole')}</span>
                   </div>
                   <div className="pmList">
-                    <button type="button" role="menuitem" className="pmItem" onClick={() => { setShowProfileMenu(false); setShowProfileModal(true); setIsEditingProfile(false); }}>
+                    <button
+                      ref={(el) => { profileMenuItemRefs.current[0] = el; }}
+                      type="button"
+                      role="menuitem"
+                      className="pmItem"
+                      onClick={openProfileModal}
+                      onKeyDown={(e) => handleProfileMenuKeyDown(e, 0)}
+                    >
                       <ProfileIcon name="user" /> {tr('profileMenuProfile', 'Profile')}
                     </button>
-                    <button type="button" role="menuitem" className="pmItem" onClick={() => { setShowProfileMenu(false); showToast(tr('changePasswordSoon', 'Change Password is coming soon')); }}>
+                    <button
+                      ref={(el) => { profileMenuItemRefs.current[1] = el; }}
+                      type="button"
+                      role="menuitem"
+                      className="pmItem"
+                      onClick={() => { setShowProfileMenu(false); showToast(tr('changePasswordSoon', 'Change Password is coming soon')); }}
+                      onKeyDown={(e) => handleProfileMenuKeyDown(e, 1)}
+                    >
                       <ProfileIcon name="lock" /> {tr('changePasswordLabel', 'Change Password')}
                     </button>
-                    <button type="button" role="menuitem" className={`pmItem${activeTab === 'Settings' ? ' active' : ''}`} onClick={() => { setShowProfileMenu(false); setActiveTab('Settings'); }}>
+                    <button
+                      ref={(el) => { profileMenuItemRefs.current[2] = el; }}
+                      type="button"
+                      role="menuitem"
+                      className={`pmItem${activeTab === 'Settings' ? ' active' : ''}`}
+                      onClick={() => { setShowProfileMenu(false); setActiveTab('Settings'); }}
+                      onKeyDown={(e) => handleProfileMenuKeyDown(e, 2)}
+                    >
                       <ProfileIcon name="settings" /> {t('navSettings')}
                     </button>
                     <div className="pmDivider" />
-                    <button type="button" role="menuitem" className="pmItem danger" onClick={() => { setShowProfileMenu(false); onLogout(); }}>
+                    <button
+                      ref={(el) => { profileMenuItemRefs.current[3] = el; }}
+                      type="button"
+                      role="menuitem"
+                      className="pmItem danger"
+                      onClick={() => { setShowProfileMenu(false); onLogout(); }}
+                      onKeyDown={(e) => handleProfileMenuKeyDown(e, 3)}
+                    >
                       <ProfileIcon name="logout" /> {tr('logoutLabel', 'Logout')}
                     </button>
                   </div>
@@ -1441,8 +1812,16 @@ export default function Dashboard({ user, onLogout }) {
               </div>
               <div className="heroStats">
                 <div
+                  tabIndex={0}
+                  role="button"
                   className="heroTile tablesTile"
                   onClick={() => setActiveTab('Tables')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveTab('Tables');
+                    }
+                  }}
                   title={`${tableStats.open}/${tableStats.total} ${t('tablesOpen')} · ${tableStats.billing} ${t('tablesBilling')}`}
                 >
                   <span>{t('navTables')} · {tableStats.occupied} {tr('ofWord', 'of')} {tableStats.total} {t('tablesOccupied')}</span>
@@ -1455,18 +1834,16 @@ export default function Dashboard({ user, onLogout }) {
               <div className="masterListColumn" style={styles.masterListColumn}>
                 <div className="tabsRow">
                   <div className="statusTabs" role="tablist">
-                    {orderStatusTabs.map(status => (
+                    {orderStatusTabs.map((status, idx) => (
                       <button
                         key={status}
+                        ref={(el) => { statusTabRefs.current[idx] = el; }}
                         type="button"
                         role="tab"
                         aria-selected={statusFilter === status}
                         className={`statusTab${statusFilter === status ? ' selected' : ''}`}
-                        onClick={() => {
-                          setStatusFilter(status);
-                          const matchingOrders = orders.filter(order => order.status.toLowerCase() === status.toLowerCase());
-                          if (matchingOrders.length > 0) setSelectedOrder(matchingOrders[0]);
-                        }}
+                        onClick={() => selectStatusTab(status)}
+                        onKeyDown={(e) => handleStatusTabKeyDown(e, idx)}
                       >
                         <i className="tabDot" style={{ background: STATUS_COLORS[status] }} />
                         {translateDbValue(status)}
@@ -1475,11 +1852,19 @@ export default function Dashboard({ user, onLogout }) {
                     ))}
                   </div>
                   <div className="listTools">
-                    <button className="refreshBtn" title={t('refreshOrders')} onClick={() => { setLoadingOrders(true); setRefreshTick(tick => tick + 1); }}>↻</button>
+                    <button
+                      type="button"
+                      className="refreshBtn"
+                      title={t('refreshOrders')}
+                      aria-label={t('refreshOrders')}
+                      onClick={() => { setLoadingOrders(true); setRefreshTick(tick => tick + 1); }}
+                    >
+                      ↻
+                    </button>
                   </div>
                 </div>
 
-                <div className="scrollCards" style={styles.scrollableCards}>
+                <div className="scrollCards" role="listbox" aria-label={t('onlineOrdersTitle')} style={styles.scrollableCards}>
                   {loadingOrders ? (
                     <>{[0, 1, 2].map(i => <div key={i} className="skeleton" />)}</>
                   ) : filteredOrders.length === 0 ? (
@@ -1493,9 +1878,14 @@ export default function Dashboard({ user, onLogout }) {
                       return (
                         <div
                           key={order.orderId || order.id}
+                          ref={(el) => { orderCardRefs.current[idx] = el; }}
+                          tabIndex={0}
+                          role="option"
+                          aria-selected={isSelected}
                           className={`orderSummary${isSelected ? ' isSelected' : ''}${late ? ' isLate' : ''}`}
                           style={{ ...styles.orderSummaryCard, '--st': STATUS_COLORS[order.status] || '#16a34a', animationDelay: `${Math.min(idx, 8) * 50}ms` }}
                           onClick={() => setSelectedOrder(order)}
+                          onKeyDown={(e) => handleOrderCardKeyDown(e, idx, order)}
                         >
                           <i className="stMark" />
                           <div className="ocHead">
@@ -1559,7 +1949,7 @@ export default function Dashboard({ user, onLogout }) {
                 </div>
               </div>
 
-              <div className="detailPanelColumn" style={styles.detailPanelColumn}>
+              <div ref={detailPanelRef} className="detailPanelColumn" style={styles.detailPanelColumn} onKeyDown={handleDetailPanelKeyDown}>
                 <div className="rightTopRow">
                   <label className="headerSearch">
                     <span>⌕</span>
@@ -1604,9 +1994,9 @@ export default function Dashboard({ user, onLogout }) {
                           <div className="prepTimeControl">
                             <span>{t('prepLabel')}</span>
                             <div>
-                              <button aria-label={t('decreasePrepTime')} onClick={() => setPrepMinutes(minutes => Math.max(5, minutes - 5))}>−</button>
+                              <button type="button" aria-label={t('decreasePrepTime')} onClick={() => setPrepMinutes(minutes => Math.max(5, minutes - 5))}>−</button>
                               <strong>{prepMinutes}<small> {t('minShort')}</small></strong>
-                              <button aria-label={t('increasePrepTime')} onClick={() => setPrepMinutes(minutes => minutes + 5)}>+</button>
+                              <button type="button" aria-label={t('increasePrepTime')} onClick={() => setPrepMinutes(minutes => minutes + 5)}>+</button>
                             </div>
                           </div>
 
@@ -1654,7 +2044,6 @@ export default function Dashboard({ user, onLogout }) {
                             </button>
                           )}
 
-                          {/* Billing + buttons now live INSIDE the scroll area (not sticky) */}
                           <div className="billFoot">
                             <div className="orderTotals">
                               <div><span>{t('subtotal')}</span><strong>₹{selectedOrder.subtotal.toFixed(2)}</strong></div>
@@ -1674,7 +2063,7 @@ export default function Dashboard({ user, onLogout }) {
                                       {tr('actionRejectOrder', 'Reject Order')}
                                     </button>
                                   )}
-                                  <button onClick={() => updateOrderStatus(selectedOrder.orderId, selectedOrder.status)} className="prepareButton">
+                                  <button type="button" onClick={() => updateOrderStatus(selectedOrder.orderId, selectedOrder.status)} className="prepareButton">
                                     {getNextActionLabel(selectedOrder.status)}
                                   </button>
                                 </>
@@ -1717,8 +2106,8 @@ export default function Dashboard({ user, onLogout }) {
       </div>
 
       {newOrderPopup && (
-        <div className="modalOverlay" style={styles.modalOverlay}>
-          <div className="popupCard" style={styles.popupCard}>
+        <div className="modalOverlay" role="dialog" aria-modal="true" style={styles.modalOverlay} onClick={closeNewOrderPopup}>
+          <div ref={newOrderPopupRef} className="popupCard" style={styles.popupCard} onClick={(e) => e.stopPropagation()}>
             <div className="bell">🔔</div>
             <h3 style={{margin: '0 0 6px 0', fontSize: '20px', fontWeight: '950', color: '#0f172a'}}>{t('newOrderPopupTitle')}</h3>
             <p style={{margin: '0 0 16px 0', fontSize: '13px', color: '#64748b', fontWeight: '800'}}>
@@ -1726,10 +2115,11 @@ export default function Dashboard({ user, onLogout }) {
             </p>
             <div style={{display: 'flex', gap: '10px', width: '100%'}}>
               <button
+                type="button"
                 onClick={() => {
                   setSelectedOrder(newOrderPopup);
                   setActiveTab('Online Orders');
-                  setNewOrderPopup(null);
+                  closeNewOrderPopup();
                 }}
                 className="primaryModalBtn"
                 style={styles.primaryModalBtn}
@@ -1737,7 +2127,8 @@ export default function Dashboard({ user, onLogout }) {
                 {t('viewOrderBtn')}
               </button>
               <button
-                onClick={() => setNewOrderPopup(null)}
+                type="button"
+                onClick={closeNewOrderPopup}
                 style={styles.secondaryModalBtn}
               >
                 {t('dismissBtn')}
@@ -1748,7 +2139,7 @@ export default function Dashboard({ user, onLogout }) {
       )}
 
       {toastMessage && (
-        <div className="toast" style={{
+        <div className="toast" role="status" aria-live="polite" style={{
           position: 'fixed', bottom: '24px', right: '24px', zIndex: 4000,
           backgroundColor: toastMessage.type === 'error' ? '#fee2e2' : '#ecfdf5',
           color: toastMessage.type === 'error' ? '#991b1b' : '#065f46',
@@ -1761,14 +2152,14 @@ export default function Dashboard({ user, onLogout }) {
       )}
 
       {showProfileModal && (
-        <div className="modalOverlay" style={styles.modalOverlay} onClick={() => setShowProfileModal(false)}>
-          <div className="profileCard" style={styles.modernProfileCard} onClick={(e) => e.stopPropagation()}>
+        <div className="modalOverlay" role="dialog" aria-modal="true" style={styles.modalOverlay} onClick={closeProfileModal}>
+          <div ref={profileModalRef} className="profileCard" style={styles.modernProfileCard} onClick={(e) => e.stopPropagation()}>
             <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1.5px solid #f1f5f9', paddingBottom: '14px'}}>
               <div>
                 <h3 style={{margin: 0, color: '#0f172a', fontSize: '18px', fontWeight: '950'}}>{t('adminProfileTitle')}</h3>
                 <span style={{fontSize: '12px', color: '#64748b', fontWeight: '700'}}>{t('adminProfileSubtitle')}</span>
               </div>
-              <button onClick={() => setShowProfileModal(false)} style={styles.closeXBtn}>✕</button>
+              <button type="button" aria-label={t('closeBtn')} onClick={closeProfileModal} style={styles.closeXBtn}>✕</button>
             </div>
 
             {isProfileFallback && (
@@ -1786,8 +2177,8 @@ export default function Dashboard({ user, onLogout }) {
                 <div className="profileRow" style={styles.profileRow}><span>{t('whatsappNumberLabel')}</span> <strong>{profileData.whatsappNumber}</strong></div>
 
                 <div style={{display: 'flex', gap: '12px', marginTop: '16px'}}>
-                  <button onClick={() => setIsEditingProfile(true)} className="primaryModalBtn" style={styles.primaryModalBtn}>{t('editProfileBtn')}</button>
-                  <button onClick={() => setShowProfileModal(false)} style={styles.secondaryModalBtn}>{t('closeBtn')}</button>
+                  <button type="button" onClick={() => setIsEditingProfile(true)} className="primaryModalBtn" style={styles.primaryModalBtn}>{t('editProfileBtn')}</button>
+                  <button type="button" onClick={closeProfileModal} style={styles.secondaryModalBtn}>{t('closeBtn')}</button>
                 </div>
               </div>
             ) : (
