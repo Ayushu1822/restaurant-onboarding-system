@@ -3,12 +3,11 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useLanguage } from './LanguageContext';
 
-/* Flame palette: bright orange primary, red-orange accent, warm cream surfaces.
-   RED is kept only for danger / errors / required badges. */
-const BRAND = '#f97316';
-const BRAND_DARK = '#ea580c';
-const BRAND_LIGHT = '#fdba74';
-const RED = '#ef4444';
+/* Unified Emerald + Slate palette matching Reports, Promotions & Customers modules. */
+const BRAND = '#059669';
+const BRAND_DARK = '#047857';
+const BRAND_LIGHT = '#a7f3d0';
+const RED = '#dc2626';
 const AMBER = '#d97706';
 
 const API_BASE_URL = (
@@ -23,24 +22,33 @@ const LEGACY_MOCK_PRINTERS = new Set([
   'Thermal-58mm'
 ]);
 
-const NETWORK_PRINTERS_STORAGE_KEY = 'foodos.networkPrinters';
-
 /* =====================================================================
    UI STYLESHEET (hover / focus / responsive)
    ===================================================================== */
 
 const UI_CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap');
+
 @property --ice-angle{syntax:'<angle>';initial-value:0deg;inherits:false}
 @keyframes as-ice-spin{to{--ice-angle:360deg}}
-@keyframes as-sheen{from{background-position:200% 0}to{background-position:-200% 0}}
 @keyframes as-fade{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}
+
+.as-shell{
+  font-family:'Manrope',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  color:#0f172a;
+  color-scheme:light;
+  background:linear-gradient(180deg,#f8fafc 0%,#eef2f7 100%);
+  border-radius:20px;
+  padding:20px;
+  box-sizing:border-box;
+}
 
 .as-card,.as-card-flush,.as-toggle-card,.as-chime,.as-row,.as-btn-outline{position:relative}
 .as-card::before,.as-card-flush::before,.as-toggle-card::before,.as-chime::before,.as-row::before,.as-btn-outline::before{
   content:'';position:absolute;inset:-1.5px;border-radius:inherit;padding:1.5px;pointer-events:none;z-index:2;
   background:conic-gradient(from var(--ice-angle),
-    rgba(254,215,170,0) 0%,rgba(254,215,170,0) 40%,
-    #fed7aa 58%,#ffffff 68%,#fb923c 78%,#ffedd5 90%,rgba(254,215,170,0) 100%);
+    rgba(167,243,208,0) 0%,rgba(167,243,208,0) 40%,
+    #a7f3d0 58%,#ffffff 68%,#10b981 78%,#d1fae5 90%,rgba(167,243,208,0) 100%);
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
   -webkit-mask-composite:xor;
   mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
@@ -51,21 +59,21 @@ const UI_CSS = `
 .as-chime:hover::before,.as-chime:focus-within::before,.as-row:not(.is-disabled):hover::before,.as-btn-outline:hover::before{opacity:1}
 
 .as-card,.as-card-flush{transition:box-shadow .3s ease,border-color .3s ease}
-.as-card:hover,.as-card-flush:hover{border-color:#fbd5b5 !important;box-shadow:0 0 0 1px rgba(253,186,116,.25),0 12px 32px -14px rgba(249,115,22,.40) !important}
+.as-card:hover,.as-card-flush:hover{border-color:#a7f3d0 !important;box-shadow:0 0 0 1px rgba(16,185,129,.18),0 12px 30px -14px rgba(5,150,105,.28) !important}
 
 /* ---------- buttons ---------- */
 .as-btn-outline{transition:background-color .2s ease,border-color .2s ease,color .2s ease,box-shadow .2s ease,transform .1s ease;white-space:nowrap}
-.as-btn-outline:hover:not(:disabled){background-color:#fff7ed !important;border-color:#fdba74 !important;color:#c2410c !important;box-shadow:0 4px 14px -4px rgba(249,115,22,.40)}
+.as-btn-outline:hover:not(:disabled){background-color:#ecfdf5 !important;border-color:#6ee7b7 !important;color:#047857 !important;box-shadow:0 4px 14px -4px rgba(5,150,105,.28)}
 .as-btn-outline:active:not(:disabled){transform:translateY(1px);box-shadow:none}
 .as-btn-outline:disabled{opacity:.6;cursor:not-allowed !important}
 
-.as-btn-save{background-image:linear-gradient(110deg,#fb923c 0%,#f97316 35%,#fdba74 50%,#f97316 65%,#ef4444 100%);background-size:300% 100%;background-position:100% 0;transition:background-position .6s ease,box-shadow .2s ease,transform .1s ease}
+.as-btn-save{background-image:linear-gradient(110deg,#10b981 0%,#059669 35%,#34d399 50%,#059669 65%,#047857 100%);background-size:300% 100%;background-position:100% 0;transition:background-position .6s ease,box-shadow .2s ease,transform .1s ease}
 .as-btn-save:disabled{background-image:none}
-.as-btn-save:not(:disabled):hover{background-position:0 0;box-shadow:0 6px 18px -4px rgba(249,115,22,.55)}
+.as-btn-save:not(:disabled):hover{background-position:0 0;box-shadow:0 6px 18px -4px rgba(5,150,105,.45)}
 .as-btn-save:not(:disabled):active{transform:translateY(1px);box-shadow:none}
 
 .as-btn-danger{transition:background-color .15s ease,box-shadow .15s ease,transform .1s ease}
-.as-btn-danger:hover{background-color:#dc2626 !important;box-shadow:0 4px 12px rgba(239,68,68,.35)}
+.as-btn-danger:hover{background-color:#b91c1c !important;box-shadow:0 4px 12px rgba(220,38,38,.35)}
 .as-btn-danger:active{transform:translateY(1px);box-shadow:none}
 
 .as-link-btn{transition:opacity .15s ease}
@@ -81,58 +89,59 @@ const UI_CSS = `
 /* ---------- keyboard shortcut bar ---------- */
 .as-kbd-hint{
   display:flex;flex-wrap:wrap;gap:8px;align-items:center;
-  font-size:11.5px;font-weight:700;color:#5a3a2a;
-  background:#ffffff;padding:6px 12px;border-radius:10px;border:1.5px solid #f4e1d3}
+  font-size:11.5px;font-weight:700;color:#475569;
+  background:#ffffff;padding:6px 12px;border-radius:10px;border:1.5px solid #e2e8f0}
 .as-kbd-hint kbd{
-  background:#fff7ed;border:1px solid #fdba74;border-radius:5px;
-  padding:1px 6px;font-family:inherit;font-size:10.5px;font-weight:800;color:#2a1710}
+  background:#f1f5f9;border:1px solid #cbd5e1;border-radius:5px;
+  padding:1px 6px;font-family:inherit;font-size:10.5px;font-weight:800;color:#0f172a}
 
 /* ---------- segmented / tab buttons ---------- */
 .as-seg{transition:background-color .2s ease,color .2s ease,box-shadow .2s ease}
-.as-seg:not(.is-active):hover{background-color:#ffedd5 !important;color:#9a3412 !important}
-.as-seg.is-active{background-image:linear-gradient(135deg,#fb923c,#f97316 55%,#ef4444);box-shadow:0 2px 8px -2px rgba(249,115,22,.55)}
+.as-seg:not(.is-active):hover{background-color:#ecfdf5 !important;color:#047857 !important}
+.as-seg.is-active{background-image:linear-gradient(135deg,#10b981,#059669 55%,#047857);box-shadow:0 2px 8px -2px rgba(5,150,105,.45)}
 
 /* ---------- switch ---------- */
 .as-switch{transition:background-color .2s ease,filter .15s ease,box-shadow .2s ease}
-.as-switch[aria-checked="true"]{background-image:linear-gradient(135deg,#fb923c,#f97316 55%,#ef4444);box-shadow:0 0 0 3px rgba(251,146,60,.20)}
+.as-switch[aria-checked="true"]{background-image:linear-gradient(135deg,#10b981,#059669 55%,#047857);box-shadow:0 0 0 3px rgba(16,185,129,.20)}
 .as-switch:not(:disabled):hover{filter:brightness(.95)}
 
 /* ---------- form fields ---------- */
-.as-field{transition:border-color .2s ease,box-shadow .2s ease,background-color .2s ease;color-scheme:light}
-.as-field:not(:disabled):hover{border-color:#fdba74 !important}
-.as-field:focus{border-color:#f97316 !important;box-shadow:0 0 0 3px rgba(251,146,60,.25);outline:none}
+.as-field{transition:border-color .2s ease,box-shadow .2s ease,background-color .2s ease;color-scheme:light;color:#0f172a !important;background-color:#ffffff !important}
+.as-field:not(:disabled):hover{border-color:#6ee7b7 !important}
+.as-field:focus{border-color:#059669 !important;box-shadow:0 0 0 3px rgba(16,185,129,.20);outline:none}
+.as-field::placeholder{color:#64748b !important;opacity:1 !important}
 
 /* ---------- detected printer chips ---------- */
 .as-printer-chip{
   display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
-  padding:8px 11px;border-radius:9px;border:1.5px solid #f4e1d3;background:#fff;
-  color:#2a1710;font-size:12px;font-weight:800;cursor:pointer;text-align:left;
+  padding:9px 12px;border-radius:10px;border:1.5px solid #e2e8f0;background:#ffffff;
+  color:#0f172a;font-size:12px;font-weight:800;cursor:pointer;text-align:left;
   transition:border-color .15s ease,background-color .15s ease}
-.as-printer-chip:hover{border-color:#fdba74;background:#fff7ed}
-.as-printer-chip.is-selected{border-color:#f97316;background:#ffedd5;color:#9a3412}
+.as-printer-chip:hover{border-color:#6ee7b7;background:#f0fdf4}
+.as-printer-chip.is-selected{border-color:#059669;background:#ecfdf5;color:#065f46}
 
 /* ---------- interactive cards / rows ---------- */
 .as-toggle-card{transition:border-color .2s ease,box-shadow .2s ease,background-color .2s ease}
-.as-toggle-card:hover{border-color:#fbd5b5 !important;box-shadow:0 8px 20px -12px rgba(249,115,22,.45);background-color:#fffbf8 !important}
-.as-toggle-card:focus-within{border-color:#fdba74 !important}
+.as-toggle-card:hover{border-color:#a7f3d0 !important;box-shadow:0 8px 20px -12px rgba(5,150,105,.30);background-color:#f8fafc !important}
+.as-toggle-card:focus-within{border-color:#6ee7b7 !important}
 
 .as-row{transition:border-color .2s ease,background-color .2s ease}
-.as-row:not(.is-disabled):hover{border-color:#fbd5b5 !important;background-color:#fffaf5 !important}
+.as-row:not(.is-disabled):hover{border-color:#a7f3d0 !important;background-color:#f8fafc !important}
 
 .as-chime{transition:border-color .2s ease,background .2s ease,box-shadow .2s ease,transform .15s ease}
-.as-chime:not(.is-selected):hover{border-color:#fbd5b5 !important;background:linear-gradient(135deg,#ffffff,#fff7ed) !important;transform:translateY(-1px);box-shadow:0 10px 22px -14px rgba(249,115,22,.5)}
-.as-chime.is-selected{box-shadow:0 0 0 3px rgba(251,146,60,.18),0 10px 22px -14px rgba(249,115,22,.5)}
+.as-chime:not(.is-selected):hover{border-color:#a7f3d0 !important;background:linear-gradient(135deg,#ffffff,#f0fdf4) !important;transform:translateY(-1px);box-shadow:0 10px 22px -14px rgba(5,150,105,.35)}
+.as-chime.is-selected{box-shadow:0 0 0 3px rgba(16,185,129,.18),0 10px 22px -14px rgba(5,150,105,.35)}
 
 .as-collapse{transition:background-color .2s ease}
-.as-collapse:hover{background-color:#fff7ed !important}
+.as-collapse:hover{background-color:#f8fafc !important}
 
 .as-radio{transition:color .15s ease}
-.as-radio:hover{color:#c2410c !important}
+.as-radio:hover{color:#047857 !important}
 
 .as-msg{animation:as-fade .2s ease}
 
-.as-portal-root{color-scheme:light;color:#2a1710;font-family:inherit}
-.as-portal-root input,.as-portal-root select{color:#2a1710 !important;background:#fff !important}
+.as-portal-root{color-scheme:light;color:#0f172a;font-family:'Manrope',system-ui,sans-serif}
+.as-portal-root input,.as-portal-root select{color:#0f172a !important;background:#ffffff !important}
 
 /* ---------- layout helpers ---------- */
 .as-fluid{min-width:0;max-width:100%}
@@ -145,6 +154,7 @@ const UI_CSS = `
   .as-preview-card{width:100% !important}
 }
 @media (max-width:720px){
+  .as-shell{padding:14px}
   .as-two-col{grid-template-columns:minmax(0,1fr) !important}
   .as-head{flex-wrap:wrap;gap:10px}
   .as-card{padding:14px !important}
@@ -160,7 +170,6 @@ const UI_CSS = `
 }
 @media (max-width:420px){
   .as-btn-outline{padding:8px 10px !important}
-  .as-actions .as-btn-outline{flex:1 1 100%}
 }
 
 @media (prefers-reduced-motion:reduce){
@@ -177,11 +186,11 @@ function UiStyles() {
 /* ---------- small local helpers ---------- */
 
 const card = {
-  background: 'linear-gradient(180deg,#ffffff 0%,#fff9f5 100%)',
-  border: '1.5px solid #f4e1d3',
-  borderRadius: '14px',
+  background: '#ffffff',
+  border: '1.5px solid #e2e8f0',
+  borderRadius: '16px',
   padding: '18px',
-  boxShadow: '0 1px 2px rgba(15,23,42,.04)'
+  boxShadow: '0 2px 10px rgba(15,23,42,.04)'
 };
 
 const outlineBtn = {
@@ -189,13 +198,13 @@ const outlineBtn = {
   alignItems: 'center',
   justifyContent: 'center',
   gap: '6px',
-  backgroundColor: '#fff',
-  border: '1.5px solid #e8c9b3',
-  borderRadius: '8px',
-  padding: '7px 12px',
-  fontSize: '11px',
-  fontWeight: '900',
-  color: '#2a1710',
+  backgroundColor: '#ffffff',
+  border: '1.5px solid #cbd5e1',
+  borderRadius: '10px',
+  padding: '8px 13px',
+  fontSize: '12px',
+  fontWeight: '800',
+  color: '#0f172a',
   cursor: 'pointer'
 };
 
@@ -221,7 +230,7 @@ const portalModalCard = {
   overflowY: 'auto',
   backgroundColor: '#ffffff',
   borderRadius: '18px',
-  border: '1.5px solid #f4e1d3',
+  border: '1.5px solid #cbd5e1',
   padding: '24px',
   boxShadow: '0 25px 50px -12px rgba(0,0,0,0.28)',
   boxSizing: 'border-box',
@@ -231,23 +240,23 @@ const portalModalCard = {
 const modalInputStyle = {
   width: '100%',
   boxSizing: 'border-box',
-  padding: '9px 11px',
+  padding: '10px 12px',
   fontSize: '13px',
   fontWeight: '700',
-  color: '#2a1710',
+  color: '#0f172a',
   backgroundColor: '#ffffff',
-  border: '1.5px solid #e8c9b3',
-  borderRadius: '9px',
+  border: '1.5px solid #cbd5e1',
+  borderRadius: '10px',
   marginBottom: '12px',
   fontFamily: 'inherit'
 };
 
 const modalLabelStyle = {
   display: 'block',
-  fontSize: '11.5px',
-  fontWeight: '900',
-  color: '#2a1710',
-  marginBottom: '5px'
+  fontSize: '12px',
+  fontWeight: '800',
+  color: '#0f172a',
+  marginBottom: '6px'
 };
 
 function Switch({ checked, onChange, disabled, ariaLabel }) {
@@ -268,7 +277,7 @@ function Switch({ checked, onChange, disabled, ariaLabel }) {
         borderRadius: '999px',
         border: 'none',
         padding: 0,
-        backgroundColor: checked ? BRAND : '#e0cfc3',
+        backgroundColor: checked ? BRAND : '#cbd5e1',
         opacity: disabled ? 0.7 : 1,
         cursor: disabled ? 'not-allowed' : 'pointer'
       }}
@@ -281,7 +290,7 @@ function Switch({ checked, onChange, disabled, ariaLabel }) {
           width: '16px',
           height: '16px',
           borderRadius: '50%',
-          backgroundColor: '#fff',
+          backgroundColor: '#ffffff',
           boxShadow: '0 1px 2px rgba(0,0,0,.25)',
           transition: 'left .18s cubic-bezier(.4,0,.2,1)'
         }}
@@ -296,32 +305,32 @@ function ToggleCard({ field, on, onToggle, value, onValueChange, requiredBadgeTe
     width: '100%',
     boxSizing: 'border-box',
     marginTop: '8px',
-    padding: '7px 9px',
+    padding: '8px 10px',
     fontSize: '12px',
     fontWeight: '700',
-    color: '#2a1710',
-    border: '1.5px solid #e8c9b3',
+    color: '#0f172a',
+    border: '1.5px solid #cbd5e1',
     borderRadius: '8px',
     outline: 'none',
     fontFamily: 'inherit',
-    backgroundColor: '#fff',
+    backgroundColor: '#ffffff',
     opacity: locked || on ? 1 : 0.55
   };
   return (
     <div
       className="as-toggle-card"
       style={{
-        border: '1.5px solid #f4e1d3',
-        borderRadius: '10px',
+        border: '1.5px solid #e2e8f0',
+        borderRadius: '12px',
         padding: '10px 12px',
-        backgroundColor: locked ? '#fff8f3' : '#fff'
+        backgroundColor: locked ? '#f8fafc' : '#ffffff'
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: '12px', fontWeight: '900', color: '#2a1710' }}>{field.label}</div>
+          <div style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a' }}>{field.label}</div>
           {field.hint && (
-            <div style={{ fontSize: '10px', fontWeight: '700', color: '#8a6a58', marginTop: '2px' }}>{field.hint}</div>
+            <div style={{ fontSize: '10.5px', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>{field.hint}</div>
           )}
         </div>
         {locked ? (
@@ -329,12 +338,12 @@ function ToggleCard({ field, on, onToggle, value, onValueChange, requiredBadgeTe
             style={{
               flexShrink: 0,
               fontSize: '9px',
-              fontWeight: '950',
+              fontWeight: '900',
               color: RED,
-              backgroundColor: '#fee2e2',
+              backgroundColor: '#fef2f2',
               border: '1px solid #fecaca',
-              borderRadius: '4px',
-              padding: '2px 5px'
+              borderRadius: '5px',
+              padding: '2px 6px'
             }}
           >
             {requiredBadgeText}
@@ -372,7 +381,7 @@ function ToggleCard({ field, on, onToggle, value, onValueChange, requiredBadgeTe
 
 function Radio({ name, checked, onChange, label }) {
   return (
-    <label className="as-radio" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '12px', fontWeight: '800', color: '#2a1710', cursor: 'pointer', lineHeight: 1.4 }}>
+    <label className="as-radio" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '12px', fontWeight: '700', color: '#0f172a', cursor: 'pointer', lineHeight: 1.4 }}>
       <input
         type="radio"
         name={name}
@@ -532,22 +541,7 @@ export const isPrinterConnected = () => !!conn;
 export const getPrinterStatus = () =>
   conn ? { connected: true, type: conn.type, name: conn.name } : { connected: false };
 
-function loadSavedNetworkPrinters() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(NETWORK_PRINTERS_STORAGE_KEY) || '[]');
-    return Array.isArray(raw) ? raw : [];
-  } catch {
-    return [];
-  }
-}
-
-function persistNetworkPrinters(list) {
-  try {
-    localStorage.setItem(NETWORK_PRINTERS_STORAGE_KEY, JSON.stringify(list));
-  } catch {}
-}
-
-export async function scanConnectedPrinters(extraNetworkPrinters = []) {
+export async function scanConnectedPrinters() {
   const foundMap = new Map();
   const addPrinter = (item) => {
     if (!item || !item.name) return;
@@ -564,7 +558,7 @@ export async function scanConnectedPrinters(extraNetworkPrinters = []) {
     }
   };
 
-  // 1. Active live browser hardware connection (USB / Serial / BLE)
+  // 1. Active live connection
   if (conn?.name) {
     addPrinter({ id: `live:${conn.name}`, name: conn.name, type: conn.type || 'Connected' });
   }
@@ -599,7 +593,7 @@ export async function scanConnectedPrinters(extraNetworkPrinters = []) {
     } catch {}
   }
 
-  // 4. Optional OS-installed printer discovery via local Spring Boot / print bridge
+  // 4. OS-installed printer discovery via backend / local print bridge
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 1800);
@@ -627,21 +621,8 @@ export async function scanConnectedPrinters(extraNetworkPrinters = []) {
       }
     }
   } catch {
-    // Silent fallback when local OS printer bridge endpoint is not present
+    // Silent fallback when OS printer bridge endpoint is not present
   }
-
-  // 5. Saved LAN / Network printers
-  const savedNet = [...loadSavedNetworkPrinters(), ...(Array.isArray(extraNetworkPrinters) ? extraNetworkPrinters : [])];
-  savedNet.forEach((np) => {
-    if (np && np.name) {
-      addPrinter({
-        id: np.id || `net:${np.ip || np.name}`,
-        name: np.name,
-        type: 'Network (LAN)',
-        address: np.ip ? `${np.ip}:${np.port || 9100}` : np.address || ''
-      });
-    }
-  });
 
   return Array.from(foundMap.values());
 }
@@ -1010,10 +991,10 @@ const sysInput = (disabled, extra = {}) => ({
   padding: '9px 11px',
   fontSize: '13px',
   fontWeight: '800',
-  color: disabled ? '#b39786' : '#2a1710',
-  backgroundColor: disabled ? '#fff8f3' : '#fff',
-  border: '1.5px solid #f4e1d3',
-  borderRadius: '8px',
+  color: disabled ? '#94a3b8' : '#0f172a',
+  backgroundColor: disabled ? '#f8fafc' : '#ffffff',
+  border: '1.5px solid #cbd5e1',
+  borderRadius: '10px',
   outline: 'none',
   fontFamily: 'inherit',
   cursor: disabled ? 'not-allowed' : 'text',
@@ -1032,12 +1013,12 @@ function SaveBtn({ disabled, saving, onClick, label, savingText }) {
         alignItems: 'center',
         gap: '6px',
         backgroundColor: disabled || saving ? BRAND_LIGHT : BRAND,
-        color: '#fff',
+        color: '#ffffff',
         border: 'none',
-        borderRadius: '8px',
+        borderRadius: '10px',
         padding: '9px 16px',
         fontSize: '12px',
-        fontWeight: '950',
+        fontWeight: '800',
         cursor: disabled || saving ? 'not-allowed' : 'pointer'
       }}
     >
@@ -1051,12 +1032,12 @@ function SectionCard({ icon, title, description, sub, right, children }) {
     <div className="as-card" style={{ ...card, maxWidth: '760px' }}>
       <div className="as-section-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '12px' }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: '13px', fontWeight: '950', color: '#2a1710' }}>
+          <div style={{ fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>
             <span style={{ color: BRAND_DARK, marginRight: '6px' }}>{icon}</span>
             {title}
           </div>
-          {description && <div style={{ fontSize: '11px', color: '#6b4a38', fontWeight: '700', marginTop: '4px', lineHeight: 1.5 }}>{description}</div>}
-          {sub && <div style={{ fontSize: '10.5px', color: '#8a6a58', fontWeight: '700', marginTop: '3px' }}>{sub}</div>}
+          {description && <div style={{ fontSize: '12px', color: '#475569', fontWeight: '600', marginTop: '4px', lineHeight: 1.5 }}>{description}</div>}
+          {sub && <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', marginTop: '3px' }}>{sub}</div>}
         </div>
         {right}
       </div>
@@ -1075,15 +1056,15 @@ function SettingRow({ title, hint, disabled, control, bordered = true }) {
         justifyContent: 'space-between',
         gap: '12px',
         padding: '12px 14px',
-        border: bordered ? '1.5px solid #fdeee3' : 'none',
-        borderRadius: '10px',
-        backgroundColor: disabled ? '#fffaf6' : '#fff',
+        border: bordered ? '1.5px solid #e2e8f0' : 'none',
+        borderRadius: '12px',
+        backgroundColor: disabled ? '#f8fafc' : '#ffffff',
         opacity: disabled ? 0.65 : 1
       }}
     >
       <div style={{ minWidth: 0, flex: '1 1 180px' }}>
-        <div style={{ fontSize: '12.5px', fontWeight: '950', color: disabled ? '#8a6a58' : '#2a1710' }}>{title}</div>
-        {hint && <div style={{ fontSize: '10.5px', fontWeight: '700', color: '#8a6a58', marginTop: '2px', lineHeight: 1.45 }}>{hint}</div>}
+        <div style={{ fontSize: '13px', fontWeight: '800', color: disabled ? '#64748b' : '#0f172a' }}>{title}</div>
+        {hint && <div style={{ fontSize: '11px', fontWeight: '600', color: '#64748b', marginTop: '2px', lineHeight: 1.45 }}>{hint}</div>}
       </div>
       {control}
     </div>
@@ -1100,15 +1081,15 @@ function Msg({ msg }) {
       aria-live="polite"
       style={{
         display: 'inline-block',
-        fontSize: '11px',
+        fontSize: '11.5px',
         fontWeight: '800',
         marginTop: '10px',
-        padding: '6px 10px',
-        borderRadius: '8px',
+        padding: '7px 11px',
+        borderRadius: '10px',
         lineHeight: 1.45,
-        color: isError ? '#b91c1c' : '#047857',
+        color: isError ? '#991b1b' : '#065f46',
         backgroundColor: isError ? '#fef2f2' : '#ecfdf5',
-        border: `1px solid ${isError ? '#fecaca' : '#a7f3d0'}`
+        border: `1.5px solid ${isError ? '#fca5a5' : '#6ee7b7'}`
       }}
     >
       {msg.text}
@@ -1235,9 +1216,9 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
   const timerDisabled = !auto.enabled || auto.immediate;
 
   return (
-    <div style={styles.sectionGroup}>
+    <div className="as-shell" style={styles.sectionGroup}>
       <div className="as-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '16px', maxWidth: '760px' }}>
-        <h3 style={{ ...styles.sectionTitle, margin: 0 }}>⚙️ {t('system')}</h3>
+        <h3 style={{ ...styles.sectionTitle, margin: 0, color: '#0f172a' }}>⚙️ {t('system')}</h3>
         <div className="as-kbd-hint" aria-label="Keyboard navigation shortcuts">
           <span>⌨️ <kbd>Tab</kbd> Navigate</span>
           <span><kbd>Enter</kbd> / <kbd>Space</kbd> Toggle</span>
@@ -1279,7 +1260,7 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
 
             <div className="as-timer-row" style={{ display: 'flex', alignItems: 'flex-end', gap: '10px', marginTop: '4px', opacity: timerDisabled ? 0.65 : 1 }}>
               <div>
-                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#8a6a58', marginBottom: '4px' }}>{t('asMinutesLabel')}</div>
+                <div style={{ fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>{t('asMinutesLabel')}</div>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -1291,9 +1272,9 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
                   style={sysInput(timerDisabled, { width: '70px', textAlign: 'center' })}
                 />
               </div>
-              <span style={{ fontSize: '12px', fontWeight: '800', color: '#6b4a38', paddingBottom: '10px' }}>{t('minShort')}</span>
+              <span style={{ fontSize: '12px', fontWeight: '700', color: '#475569', paddingBottom: '10px' }}>{t('minShort')}</span>
               <div>
-                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#8a6a58', marginBottom: '4px' }}>{t('asSecondsLabel')}</div>
+                <div style={{ fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>{t('asSecondsLabel')}</div>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -1305,14 +1286,14 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
                   style={sysInput(timerDisabled, { width: '70px', textAlign: 'center' })}
                 />
               </div>
-              <span style={{ fontSize: '12px', fontWeight: '800', color: '#6b4a38', paddingBottom: '10px' }}>{t('asSecShort')}</span>
+              <span style={{ fontSize: '12px', fontWeight: '700', color: '#475569', paddingBottom: '10px' }}>{t('asSecShort')}</span>
             </div>
             {timerInvalid && (
-              <div style={{ fontSize: '10.5px', fontWeight: '800', color: AMBER }}>ⓘ {t('asWaitTimeGtZero')}</div>
+              <div style={{ fontSize: '11px', fontWeight: '800', color: AMBER }}>ⓘ {t('asWaitTimeGtZero')}</div>
             )}
 
-            <div style={{ fontSize: '11px', fontWeight: '800', color: '#5a3a2a' }}>
-              {t('asCurrentPrefix')}: <b style={{ color: '#2a1710' }}>{currentLabel}</b>
+            <div style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>
+              {t('asCurrentPrefix')}: <b style={{ color: '#0f172a' }}>{currentLabel}</b>
             </div>
           </div>
 
@@ -1344,8 +1325,8 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
             />
           }
         >
-          <div style={{ border: '1.5px solid #f4e1d3', borderRadius: '12px', padding: '4px 14px' }}>
-            <div style={{ fontSize: '10px', fontWeight: '950', color: '#6b4a38', padding: '12px 0 8px', borderBottom: '1px solid #fdeee3' }}>{t('asHoldOrdersSec')}</div>
+          <div style={{ border: '1.5px solid #e2e8f0', borderRadius: '12px', padding: '4px 14px', backgroundColor: '#ffffff' }}>
+            <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', padding: '12px 0 8px', borderBottom: '1px solid #f1f5f9', letterSpacing: '0.04em' }}>{t('asHoldOrdersSec')}</div>
             <SettingRow
               bordered={false}
               title={t('asAllowHoldTitle')}
@@ -1358,7 +1339,7 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
                 />
               }
             />
-            <div style={{ borderTop: '1px solid #fdeee3' }} />
+            <div style={{ borderTop: '1px solid #f1f5f9' }} />
             <SettingRow
               bordered={false}
               disabled={!counter.allowHold}
@@ -1376,7 +1357,7 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
                     onChange={(e) => setCounter({ ...counter, maxHeld: clampInt(e.target.value, 0, 20) })}
                     style={sysInput(!counter.allowHold, { width: '110px' })}
                   />
-                  <div style={{ fontSize: '10px', fontWeight: '700', color: '#8a6a58', marginTop: '3px' }}>{t('asMax20Hint')}</div>
+                  <div style={{ fontSize: '10.5px', fontWeight: '600', color: '#64748b', marginTop: '3px' }}>{t('asMax20Hint')}</div>
                 </div>
               }
             />
@@ -1429,10 +1410,10 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
                     justifyContent: 'space-between',
                     gap: '10px',
                     padding: '12px 14px',
-                    borderRadius: '10px',
+                    borderRadius: '12px',
                     cursor: 'pointer',
-                    border: `1.5px solid ${selected ? BRAND : '#f4e1d3'}`,
-                    background: selected ? 'linear-gradient(135deg,#fff7ed,#ffedd5)' : 'linear-gradient(180deg,#ffffff,#fffaf6)'
+                    border: `1.5px solid ${selected ? BRAND : '#e2e8f0'}`,
+                    background: selected ? 'linear-gradient(135deg,#ecfdf5,#d1fae5)' : '#ffffff'
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', minWidth: 0 }}>
@@ -1445,8 +1426,8 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
                       style={{ accentColor: BRAND, marginTop: '3px', cursor: 'pointer', flexShrink: 0 }}
                     />
                     <span>
-                      <span style={{ display: 'block', fontSize: '13px', fontWeight: '950', color: '#2a1710' }}>{t(c.labelKey) || c.label}</span>
-                      <span style={{ display: 'block', fontSize: '10.5px', fontWeight: '700', color: '#8a6a58', marginTop: '2px', lineHeight: 1.4 }}>{t(c.descKey) || c.desc}</span>
+                      <span style={{ display: 'block', fontSize: '13px', fontWeight: '800', color: '#0f172a' }}>{t(c.labelKey) || c.label}</span>
+                      <span style={{ display: 'block', fontSize: '11px', fontWeight: '600', color: '#64748b', marginTop: '2px', lineHeight: 1.4 }}>{t(c.descKey) || c.desc}</span>
                     </span>
                   </div>
                   <button
@@ -1473,9 +1454,9 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
 
         {/* ===== 4. SECURITY & PASSWORD MANAGEMENT ===== */}
         <div style={{ maxWidth: '760px' }}>
-          <div style={{ fontSize: '13px', fontWeight: '950', color: '#2a1710', marginBottom: '8px' }}>{t('asSecurityTitle')}</div>
+          <div style={{ fontSize: '13.5px', fontWeight: '800', color: '#0f172a', marginBottom: '8px' }}>{t('asSecurityTitle')}</div>
           <div className="as-card" style={card}>
-            <div style={{ fontSize: '12px', color: '#6b4a38', fontWeight: '700', marginBottom: '14px', lineHeight: 1.5 }}>
+            <div style={{ fontSize: '12px', color: '#475569', fontWeight: '600', marginBottom: '14px', lineHeight: 1.5 }}>
               {t('asSecurityDesc')}
             </div>
             <button
@@ -1495,12 +1476,12 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
                 gap: '8px',
                 width: '100%',
                 backgroundColor: RED,
-                color: '#fff',
+                color: '#ffffff',
                 border: 'none',
-                borderRadius: '8px',
+                borderRadius: '10px',
                 padding: '12px',
                 fontSize: '13px',
-                fontWeight: '950',
+                fontWeight: '800',
                 cursor: 'pointer'
               }}
             >
@@ -1575,25 +1556,14 @@ export default function AdvancedSettingsTab({
   const [printerStatus, setPrinterStatus] = useState(getPrinterStatus());
   const [printerMsg, setPrinterMsg] = useState(null);
 
-  // In-app modals & toast (zero Chrome alert/confirm pop-ups)
-  const [showNetworkModal, setShowNetworkModal] = useState(false);
-  const [networkForm, setNetworkForm] = useState({
-    name: '',
-    ip: '',
-    port: '9100',
-    assignTo: 'counter'
-  });
-  const [networkFormError, setNetworkFormError] = useState('');
-
+  // In-app Kitchen Printer Modal & Toast (zero Chrome alert/confirm pop-ups)
   const [showKitchenModal, setShowKitchenModal] = useState(false);
   const [kitchenSelection, setKitchenSelection] = useState(kitchenPrinterName);
   const [kitchenFormError, setKitchenFormError] = useState('');
-
   const [toast, setToast] = useState(null);
 
   // Keyboard navigation refs
   const subTabRefs = useRef([]);
-  const networkModalRef = useRef(null);
   const kitchenModalRef = useRef(null);
   const lastFocusedRef = useRef(null);
 
@@ -1613,45 +1583,36 @@ export default function AdvancedSettingsTab({
     }
   };
 
-  const closeNetworkModal = useCallback(() => {
-    setShowNetworkModal(false);
-    setNetworkFormError('');
-    restoreFocus();
-  }, []);
-
   const closeKitchenModal = useCallback(() => {
     setShowKitchenModal(false);
     setKitchenFormError('');
     restoreFocus();
   }, []);
 
-  // Scan hardware + OS bridge + saved LAN printers
-  const runPrinterScan = useCallback(
-    async (announce = false) => {
-      setScanningPrinters(true);
-      setPrinterStatus(getPrinterStatus());
-      try {
-        const list = await scanConnectedPrinters(printerInfo.networkPrinters || []);
-        setDetectedPrinters(list);
-        if (announce) {
-          if (list.length > 0) {
-            setPrinterMsg({
-              type: 'ok',
-              text: `Found ${list.length} connected printer${list.length === 1 ? '' : 's'}.`
-            });
-          } else {
-            setPrinterMsg({
-              type: 'error',
-              text: 'No connected printers detected yet. Connect via USB, Serial, Bluetooth, or Add Network Printer.'
-            });
-          }
+  // Scan connected USB / Serial / OS printers
+  const runPrinterScan = useCallback(async (announce = false) => {
+    setScanningPrinters(true);
+    setPrinterStatus(getPrinterStatus());
+    try {
+      const list = await scanConnectedPrinters();
+      setDetectedPrinters(list);
+      if (announce) {
+        if (list.length > 0) {
+          setPrinterMsg({
+            type: 'ok',
+            text: `Found ${list.length} connected printer${list.length === 1 ? '' : 's'}.`
+          });
+        } else {
+          setPrinterMsg({
+            type: 'error',
+            text: 'No connected printers detected on this system.'
+          });
         }
-      } finally {
-        setScanningPrinters(false);
       }
-    },
-    [printerInfo.networkPrinters]
-  );
+    } finally {
+      setScanningPrinters(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (activeTab === 'printers') {
@@ -1659,17 +1620,11 @@ export default function AdvancedSettingsTab({
     }
   }, [activeTab, runPrinterScan]);
 
-  // Trap Tab inside open modal
+  // Trap Tab inside Kitchen Modal
   useEffect(() => {
-    const activeModalNode = showNetworkModal
-      ? networkModalRef.current
-      : showKitchenModal
-        ? kitchenModalRef.current
-        : null;
-
-    if (!activeModalNode) return;
-
-    const focusable = activeModalNode.querySelectorAll(
+    if (!showKitchenModal || !kitchenModalRef.current) return;
+    const node = kitchenModalRef.current;
+    const focusable = node.querySelectorAll(
       'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
     );
     if (focusable.length > 0) {
@@ -1691,29 +1646,22 @@ export default function AdvancedSettingsTab({
       }
     };
 
-    activeModalNode.addEventListener('keydown', trapTab);
-    return () => activeModalNode.removeEventListener('keydown', trapTab);
-  }, [showNetworkModal, showKitchenModal]);
+    node.addEventListener('keydown', trapTab);
+    return () => node.removeEventListener('keydown', trapTab);
+  }, [showKitchenModal]);
 
   // Global keyboard shortcuts (Escape, Alt+1/2/3, Alt+R to scan printers)
   useEffect(() => {
     if (activeTab !== 'printers') return;
 
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        if (showNetworkModal) {
-          e.preventDefault();
-          closeNetworkModal();
-          return;
-        }
-        if (showKitchenModal) {
-          e.preventDefault();
-          closeKitchenModal();
-          return;
-        }
+      if (e.key === 'Escape' && showKitchenModal) {
+        e.preventDefault();
+        closeKitchenModal();
+        return;
       }
 
-      if (e.altKey && !e.ctrlKey && !e.metaKey && !showNetworkModal && !showKitchenModal) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !showKitchenModal) {
         const key = e.key.toLowerCase();
         if (key === '1') {
           e.preventDefault();
@@ -1739,31 +1687,11 @@ export default function AdvancedSettingsTab({
   }, [
     activeTab,
     receiptSubTab,
-    showNetworkModal,
     showKitchenModal,
-    closeNetworkModal,
     closeKitchenModal,
     setReceiptSubTab,
     runPrinterScan
   ]);
-
-  const connectWith = async (fn) => {
-    setPrinterMsg(null);
-    try {
-      const name = await fn();
-      const status = getPrinterStatus();
-      setPrinterStatus(status);
-      setPrinterInfo({ printerName: name, printerType: status.type || 'Connected' });
-      await runPrinterScan(false);
-      setPrinterMsg({ type: 'ok', text: `${t('asConnectedPrefix')}: ${name}` });
-      showToast(`${t('asConnectedPrefix')}: ${name}`);
-    } catch (e) {
-      setPrinterMsg({
-        type: 'error',
-        text: e?.name === 'NotFoundError' ? t('asNoDeviceSelected') : e?.message || t('asCouldNotConnect')
-      });
-    }
-  };
 
   const handleTestPrint = async () => {
     setPrinterMsg(null);
@@ -1779,65 +1707,6 @@ export default function AdvancedSettingsTab({
     }
   };
 
-  const openNetworkModal = (defaultAssign = 'counter') => {
-    rememberFocus();
-    setNetworkForm({ name: '', ip: '', port: '9100', assignTo: defaultAssign });
-    setNetworkFormError('');
-    setShowNetworkModal(true);
-  };
-
-  const handleSaveNetworkPrinter = async (e) => {
-    e.preventDefault();
-    const cleanName = networkForm.name.trim();
-    const cleanIp = networkForm.ip.trim();
-    const portNum = Number(networkForm.port);
-
-    if (!cleanName) {
-      setNetworkFormError('Please enter a printer name.');
-      return;
-    }
-    if (!cleanIp) {
-      setNetworkFormError('Please enter the printer IP address or hostname.');
-      return;
-    }
-    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
-      setNetworkFormError('Port must be a number between 1 and 65535 (usually 9100).');
-      return;
-    }
-
-    const newEntry = {
-      id: `net:${cleanIp}:${portNum}`,
-      name: cleanName,
-      ip: cleanIp,
-      port: portNum,
-      address: `${cleanIp}:${portNum}`,
-      type: 'Network (LAN)'
-    };
-
-    const existingList = loadSavedNetworkPrinters().filter(
-      (p) => p.id !== newEntry.id && p.name.toLowerCase() !== cleanName.toLowerCase()
-    );
-    const updatedList = [...existingList, newEntry];
-    persistNetworkPrinters(updatedList);
-
-    const patch = { networkPrinters: updatedList };
-    if (networkForm.assignTo === 'counter' || networkForm.assignTo === 'both') {
-      patch.printerName = cleanName;
-      patch.printerType = 'Network (LAN)';
-      patch.printerAddress = newEntry.address;
-    }
-    if (networkForm.assignTo === 'kitchen' || networkForm.assignTo === 'both') {
-      patch.kitchenPrinterName = cleanName;
-      patch.kitchenPrinterType = 'Network (LAN)';
-      patch.kitchenPrinterAddress = newEntry.address;
-      patch.printKot = true;
-    }
-    setPrinterInfo(patch);
-    await runPrinterScan(false);
-    closeNetworkModal();
-    showToast(`Network printer "${cleanName}" (${newEntry.address}) added.`);
-  };
-
   const openKitchenModal = () => {
     rememberFocus();
     setKitchenSelection(kitchenPrinterName || (detectedPrinters[0]?.name || ''));
@@ -1848,7 +1717,7 @@ export default function AdvancedSettingsTab({
   const handleSaveKitchenPrinter = (e) => {
     e.preventDefault();
     if (!kitchenSelection.trim()) {
-      setKitchenFormError('Please select a connected printer or add a network printer first.');
+      setKitchenFormError('Please select a connected printer first.');
       return;
     }
     const matched = detectedPrinters.find((p) => p.name === kitchenSelection);
@@ -1951,138 +1820,6 @@ export default function AdvancedSettingsTab({
     );
   });
 
-  // Portaled Add Network Printer Modal
-  const networkModalNode = showNetworkModal
-    ? createPortal(
-        <div
-          className="as-portal-root"
-          style={portalModalOverlay}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="as-net-modal-title"
-          onClick={closeNetworkModal}
-        >
-          <form
-            ref={networkModalRef}
-            onSubmit={handleSaveNetworkPrinter}
-            onClick={(e) => e.stopPropagation()}
-            style={portalModalCard}
-            noValidate
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <h3 id="as-net-modal-title" style={{ margin: 0, fontSize: '16px', fontWeight: '950', color: '#2a1710' }}>
-                🌐 Add Network (LAN / Wi-Fi) Printer
-              </h3>
-              <button
-                type="button"
-                aria-label="Close network printer modal"
-                onClick={closeNetworkModal}
-                style={{ ...outlineBtn, padding: '4px 9px', borderRadius: '50%' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {networkFormError && (
-              <div
-                role="alert"
-                style={{
-                  backgroundColor: '#fef2f2',
-                  color: '#991b1b',
-                  border: '1.5px solid #fca5a5',
-                  borderRadius: '8px',
-                  padding: '8px 11px',
-                  fontSize: '12px',
-                  fontWeight: '800',
-                  marginBottom: '12px'
-                }}
-              >
-                {networkFormError}
-              </div>
-            )}
-
-            <label style={modalLabelStyle} htmlFor="as-net-name">Printer Name *</label>
-            <input
-              id="as-net-name"
-              type="text"
-              className="as-field"
-              placeholder="e.g. Epson TM-T82 Counter"
-              value={networkForm.name}
-              onChange={(e) => setNetworkForm({ ...networkForm, name: e.target.value })}
-              style={modalInputStyle}
-              required
-            />
-
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <div style={{ flex: 2 }}>
-                <label style={modalLabelStyle} htmlFor="as-net-ip">IP Address / Hostname *</label>
-                <input
-                  id="as-net-ip"
-                  type="text"
-                  className="as-field"
-                  placeholder="e.g. 192.168.1.50"
-                  value={networkForm.ip}
-                  onChange={(e) => setNetworkForm({ ...networkForm, ip: e.target.value })}
-                  style={modalInputStyle}
-                  required
-                />
-              </div>
-              <div style={{ flex: 1 }}>
-                <label style={modalLabelStyle} htmlFor="as-net-port">Port *</label>
-                <input
-                  id="as-net-port"
-                  type="text"
-                  inputMode="numeric"
-                  className="as-field"
-                  placeholder="9100"
-                  value={networkForm.port}
-                  onChange={(e) => setNetworkForm({ ...networkForm, port: e.target.value.replace(/\D/g, '') })}
-                  style={modalInputStyle}
-                  required
-                />
-              </div>
-            </div>
-
-            <label style={modalLabelStyle} htmlFor="as-net-assign">Assign Printer To</label>
-            <select
-              id="as-net-assign"
-              className="as-field"
-              value={networkForm.assignTo}
-              onChange={(e) => setNetworkForm({ ...networkForm, assignTo: e.target.value })}
-              style={modalInputStyle}
-            >
-              <option value="counter">Counter Printer (Receipts)</option>
-              <option value="kitchen">Kitchen Printer (KOT)</option>
-              <option value="both">Both Counter & Kitchen</option>
-            </select>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
-              <button type="button" className="as-btn-outline" style={outlineBtn} onClick={closeNetworkModal}>
-                {t('cancelBtn') || 'Cancel'}
-              </button>
-              <button
-                type="submit"
-                className="as-btn-save"
-                style={{
-                  backgroundColor: BRAND,
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '9px 16px',
-                  fontSize: '12px',
-                  fontWeight: '950',
-                  cursor: 'pointer'
-                }}
-              >
-                Save Printer
-              </button>
-            </div>
-          </form>
-        </div>,
-        document.body
-      )
-    : null;
-
   // Portaled Kitchen Printer Setup Modal
   const kitchenModalNode = showKitchenModal
     ? createPortal(
@@ -2102,7 +1839,7 @@ export default function AdvancedSettingsTab({
             noValidate
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <h3 id="as-kitchen-modal-title" style={{ margin: 0, fontSize: '16px', fontWeight: '950', color: '#2a1710' }}>
+              <h3 id="as-kitchen-modal-title" style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a' }}>
                 👨‍🍳 {t('asKitchenPrinterTitle') || 'Configure Kitchen Printer'}
               </h3>
               <button
@@ -2122,7 +1859,7 @@ export default function AdvancedSettingsTab({
                   backgroundColor: '#fef2f2',
                   color: '#991b1b',
                   border: '1.5px solid #fca5a5',
-                  borderRadius: '8px',
+                  borderRadius: '10px',
                   padding: '8px 11px',
                   fontSize: '12px',
                   fontWeight: '800',
@@ -2137,18 +1874,18 @@ export default function AdvancedSettingsTab({
             {selectablePrinters.length === 0 ? (
               <div
                 style={{
-                  backgroundColor: '#fff8f3',
-                  border: '1.5px dashed #e8c9b3',
-                  borderRadius: '10px',
+                  backgroundColor: '#f8fafc',
+                  border: '1.5px dashed #cbd5e1',
+                  borderRadius: '12px',
                   padding: '14px',
                   fontSize: '12px',
                   fontWeight: '700',
-                  color: '#6b4a38',
+                  color: '#475569',
                   marginBottom: '14px',
                   lineHeight: 1.5
                 }}
               >
-                No connected printers found yet. Connect a USB/Bluetooth printer or add a LAN Network printer first.
+                No connected printers detected yet. Click Scan Printers below once your printer is connected.
               </div>
             ) : (
               <select
@@ -2170,14 +1907,12 @@ export default function AdvancedSettingsTab({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
               <button
                 type="button"
+                disabled={scanningPrinters}
                 className="as-btn-outline"
                 style={outlineBtn}
-                onClick={() => {
-                  setShowKitchenModal(false);
-                  openNetworkModal('kitchen');
-                }}
+                onClick={() => runPrinterScan(true)}
               >
-                🌐 Add LAN Kitchen Printer
+                {scanningPrinters ? '⏳ Scanning...' : '🔍 Scan Printers'}
               </button>
 
               <div style={{ display: 'flex', gap: '8px' }}>
@@ -2190,12 +1925,12 @@ export default function AdvancedSettingsTab({
                   className="as-btn-save"
                   style={{
                     backgroundColor: selectablePrinters.length === 0 ? BRAND_LIGHT : BRAND,
-                    color: '#fff',
+                    color: '#ffffff',
                     border: 'none',
-                    borderRadius: '8px',
+                    borderRadius: '10px',
                     padding: '9px 16px',
                     fontSize: '12px',
-                    fontWeight: '950',
+                    fontWeight: '800',
                     cursor: selectablePrinters.length === 0 ? 'not-allowed' : 'pointer'
                   }}
                 >
@@ -2225,7 +1960,7 @@ export default function AdvancedSettingsTab({
             border: `2px solid ${toast.type === 'error' ? '#fca5a5' : '#6ee7b7'}`,
             padding: '11px 18px',
             borderRadius: '12px',
-            fontWeight: '900',
+            fontWeight: '800',
             fontSize: '12.5px',
             boxShadow: '0 10px 25px rgba(0,0,0,0.14)',
             zIndex: 10000
@@ -2243,9 +1978,9 @@ export default function AdvancedSettingsTab({
 
       {/* TAB 8: PRINTERS & RECEIPTS */}
       {activeTab === 'printers' && (
-        <div style={styles.sectionGroup}>
+        <div className="as-shell" style={styles.sectionGroup}>
           <div className="as-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-            <h3 style={{ ...styles.sectionTitle, margin: 0 }}>🖨️ {t('printersReceipts')}</h3>
+            <h3 style={{ ...styles.sectionTitle, margin: 0, color: '#0f172a' }}>🖨️ {t('printersReceipts')}</h3>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <div className="as-kbd-hint" aria-label="Keyboard navigation shortcuts">
@@ -2260,7 +1995,7 @@ export default function AdvancedSettingsTab({
                 type="button"
                 className="as-btn-save"
                 onClick={handleSaveClick}
-                style={{ backgroundColor: BRAND, color: '#fff', border: 'none', borderRadius: '8px', padding: '9px 16px', fontSize: '12px', fontWeight: '950', cursor: 'pointer' }}
+                style={{ backgroundColor: BRAND, color: '#ffffff', border: 'none', borderRadius: '10px', padding: '9px 16px', fontSize: '12px', fontWeight: '800', cursor: 'pointer' }}
               >
                 💾 {t('saveChanges')}
               </button>
@@ -2273,11 +2008,11 @@ export default function AdvancedSettingsTab({
             aria-label="Printers and receipts sections"
             style={{
               display: 'inline-flex',
-              gap: '2px',
-              padding: '3px',
-              border: '1.5px solid #f4e1d3',
-              borderRadius: '10px',
-              backgroundColor: '#fff',
+              gap: '4px',
+              padding: '4px',
+              border: '1.5px solid #e2e8f0',
+              borderRadius: '12px',
+              backgroundColor: '#ffffff',
               marginBottom: '20px'
             }}
           >
@@ -2307,13 +2042,13 @@ export default function AdvancedSettingsTab({
                 }}
                 style={{
                   border: 'none',
-                  borderRadius: '8px',
-                  padding: '7px 14px',
+                  borderRadius: '9px',
+                  padding: '8px 15px',
                   fontSize: '12px',
-                  fontWeight: '900',
+                  fontWeight: '800',
                   cursor: 'pointer',
                   backgroundColor: receiptSubTab === tb.id ? BRAND : 'transparent',
-                  color: receiptSubTab === tb.id ? '#fff' : '#2a1710'
+                  color: receiptSubTab === tb.id ? '#ffffff' : '#334155'
                 }}
               >
                 {tb.label}
@@ -2327,11 +2062,11 @@ export default function AdvancedSettingsTab({
                 <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', minWidth: 0 }}>
                   <span style={{ fontSize: '20px' }}>🖨️</span>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: '950', color: '#2a1710', fontSize: '13px', marginBottom: '3px' }}>{t('asPrintingThisDevice')}</div>
-                    <div style={{ fontSize: '11px', color: BRAND_DARK, fontWeight: '900', marginBottom: '4px' }}>
+                    <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '13.5px', marginBottom: '3px' }}>{t('asPrintingThisDevice')}</div>
+                    <div style={{ fontSize: '11.5px', color: BRAND_DARK, fontWeight: '800', marginBottom: '4px' }}>
                       ● {t('asDirectThermalSupported')} ({selectablePrinters.length} detected)
                     </div>
-                    <div style={{ fontSize: '11px', color: '#6b4a38', fontWeight: '700', lineHeight: 1.5 }}>
+                    <div style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600', lineHeight: 1.5 }}>
                       {t('asThermalConnectionsHint')}
                     </div>
                   </div>
@@ -2356,18 +2091,18 @@ export default function AdvancedSettingsTab({
                   style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '14px 18px', background: 'none', border: 'none', textAlign: 'left', cursor: 'pointer' }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                    <span style={{ width: '32px', height: '32px', flexShrink: 0, borderRadius: '8px', background: 'linear-gradient(135deg,#ffedd5,#fed7aa)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: BRAND_DARK }}>⚡</span>
+                    <span style={{ width: '32px', height: '32px', flexShrink: 0, borderRadius: '8px', background: 'linear-gradient(135deg,#ecfdf5,#d1fae5)', border: '1px solid #a7f3d0', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: BRAND_DARK }}>⚡</span>
                     <div>
-                      <div style={{ fontWeight: '950', fontSize: '13px', color: '#2a1710' }}>{t('asOneClickTitle')}</div>
-                      <div style={{ fontSize: '11px', color: '#6b4a38', fontWeight: '700' }}>
+                      <div style={{ fontWeight: '800', fontSize: '13px', color: '#0f172a' }}>{t('asOneClickTitle')}</div>
+                      <div style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600' }}>
                         {t('asOneClickDesc')}
                       </div>
                     </div>
                   </div>
-                  <span style={{ color: '#6b4a38', transform: oneClickOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s ease' }}>⌄</span>
+                  <span style={{ color: '#475569', transform: oneClickOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s ease' }}>⌄</span>
                 </button>
                 {oneClickOpen && (
-                  <div className="as-collapse-body as-msg" style={{ padding: '0 18px 16px 62px', fontSize: '11px', color: '#5a3a2a', fontWeight: '700', lineHeight: 1.6 }}>
+                  <div className="as-collapse-body as-msg" style={{ padding: '0 18px 16px 62px', fontSize: '11.5px', color: '#334155', fontWeight: '600', lineHeight: 1.6 }}>
                     {t('asOneClickStep1')}<br />
                     {t('asOneClickStep2')}<br />
                     {t('asOneClickStep3')}
@@ -2378,23 +2113,34 @@ export default function AdvancedSettingsTab({
               <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'stretch' }}>
                 {/* COUNTER PRINTER CARD */}
                 <div className="as-card as-fluid" style={{ ...card, flex: '1 1 360px', maxWidth: '480px' }}>
-                  <div style={{ fontSize: '14px', fontWeight: '950', color: '#2a1710' }}>🖨️ {t('asCounterPrinterTitle')}</div>
-                  <p style={{ fontSize: '11px', color: '#6b4a38', fontWeight: '700', margin: '4px 0 12px', lineHeight: 1.5 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
+                    <div style={{ fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>🖨️ {t('asCounterPrinterTitle')}</div>
+                    <button
+                      type="button"
+                      disabled={scanningPrinters}
+                      className="as-btn-outline"
+                      onClick={() => runPrinterScan(true)}
+                      style={{ ...outlineBtn, padding: '5px 10px', fontSize: '11px' }}
+                    >
+                      {scanningPrinters ? '⏳ Scanning...' : '🔍 Scan'}
+                    </button>
+                  </div>
+                  <p style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600', margin: '4px 0 12px', lineHeight: 1.5 }}>
                     {t('asCounterPrinterDesc')}
                   </p>
 
                   {!hasPrinter && (
-                    <div style={{ backgroundColor: '#fff8f3', border: '1px solid #f4e1d3', borderRadius: '8px', padding: '10px 12px', fontSize: '10.5px', color: '#6b4a38', fontWeight: '700', marginBottom: '12px', lineHeight: 1.5 }}>
+                    <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '10px 12px', fontSize: '11px', color: '#475569', fontWeight: '700', marginBottom: '12px', lineHeight: 1.5 }}>
                       ⓘ {t('asNoPrinterSavedNotice')}
                     </div>
                   )}
 
-                  {/* Search & Select Connected Printers (No hardcoded mock options) */}
+                  {/* Search & Select Connected Printers */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                    <label style={{ ...styles.label, margin: 0 }} htmlFor="as-detected-printer-select">
+                    <label style={{ ...styles.label, margin: 0, color: '#0f172a' }} htmlFor="as-detected-printer-select">
                       {t('asPrinterFieldLabel')}
                     </label>
-                    <span style={{ fontSize: '10px', fontWeight: '800', color: '#8a6a58' }}>
+                    <span style={{ fontSize: '10.5px', fontWeight: '700', color: '#64748b' }}>
                       {selectablePrinters.length === 0
                         ? 'None detected'
                         : `${selectablePrinters.length} available`}
@@ -2406,15 +2152,17 @@ export default function AdvancedSettingsTab({
                       type="text"
                       className="as-field"
                       aria-label="Search detected printers"
-                      placeholder="🔍 Search detected printers..."
+                      placeholder="🔍 Search connected printers..."
                       value={printerSearch}
                       onChange={(e) => setPrinterSearch(e.target.value)}
                       style={{
                         ...styles.input,
                         maxWidth: '100%',
                         marginBottom: '8px',
-                        padding: '7px 10px',
-                        fontSize: '12px'
+                        padding: '8px 11px',
+                        fontSize: '12px',
+                        borderRadius: '10px',
+                        border: '1.5px solid #cbd5e1'
                       }}
                     />
                   )}
@@ -2422,7 +2170,12 @@ export default function AdvancedSettingsTab({
                   <select
                     id="as-detected-printer-select"
                     className="as-field"
-                    style={{ ...styles.input, maxWidth: '100%' }}
+                    style={{
+                      ...styles.input,
+                      maxWidth: '100%',
+                      borderRadius: '10px',
+                      border: '1.5px solid #cbd5e1'
+                    }}
                     value={activePrinterName}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -2436,7 +2189,7 @@ export default function AdvancedSettingsTab({
                   >
                     <option value="">
                       {selectablePrinters.length === 0
-                        ? 'No connected printers found — connect or scan below'
+                        ? 'No connected printers detected'
                         : t('asSelectPrinterOpt') || '-- Select connected printer --'}
                     </option>
                     {filteredDetectedPrinters.map((p) => (
@@ -2467,7 +2220,7 @@ export default function AdvancedSettingsTab({
                             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               🖨️ {p.name}
                             </span>
-                            <span style={{ fontSize: '10px', fontWeight: '800', color: isSelected ? BRAND_DARK : '#8a6a58', flexShrink: 0 }}>
+                            <span style={{ fontSize: '10.5px', fontWeight: '700', color: isSelected ? BRAND_DARK : '#64748b', flexShrink: 0 }}>
                               {p.type}{p.address ? ` · ${p.address}` : ''} {isSelected ? '✓' : ''}
                             </span>
                           </button>
@@ -2476,15 +2229,8 @@ export default function AdvancedSettingsTab({
                     </div>
                   )}
 
-                  <div className="as-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '12px 0 8px' }}>
-                    <button type="button" className="as-btn-outline" style={outlineBtn} onClick={() => connectWith(connectUsb)}>🔌 {t('asConnectUsbBtn')}</button>
-                    <button type="button" className="as-btn-outline" style={outlineBtn} onClick={() => connectWith(connectSerial)}>📶 {t('asConnectSerialBtn')}</button>
-                    <button type="button" className="as-btn-outline" style={outlineBtn} onClick={() => connectWith(connectBluetooth)}>🔵 {t('asConnectBleBtn')}</button>
-                    <button type="button" className="as-btn-outline" style={outlineBtn} onClick={() => openNetworkModal('counter')}>🌐 {t('asAddNetworkPrinterBtn')}</button>
-                  </div>
-
                   {printerStatus.connected ? (
-                    <div style={{ fontSize: '11px', fontWeight: '800', color: BRAND_DARK, marginBottom: '8px' }}>
+                    <div style={{ fontSize: '11.5px', fontWeight: '800', color: BRAND_DARK, marginTop: '10px' }}>
                       ● {t('asConnectedPrefix')}: {printerStatus.name} ({printerStatus.type}){' '}
                       <button
                         type="button"
@@ -2494,29 +2240,25 @@ export default function AdvancedSettingsTab({
                           setPrinterStatus(getPrinterStatus());
                           runPrinterScan(false);
                         }}
-                        style={{ background: 'none', border: 'none', color: RED, fontWeight: '900', fontSize: '11px', cursor: 'pointer' }}
+                        style={{ background: 'none', border: 'none', color: RED, fontWeight: '800', fontSize: '11.5px', cursor: 'pointer' }}
                       >
                         {t('asDisconnectBtn')}
                       </button>
                     </div>
                   ) : hasPrinter ? (
-                    <div style={{ fontSize: '11px', fontWeight: '800', color: AMBER, marginBottom: '8px' }}>
+                    <div style={{ fontSize: '11.5px', fontWeight: '800', color: AMBER, marginTop: '10px' }}>
                       ⓘ {t('asSavedPrinterNotConnected').replace('{name}', activePrinterName)}
                     </div>
                   ) : null}
 
                   <Msg msg={printerMsg} />
 
-                  <div style={{ fontSize: '10px', color: '#8a6a58', fontWeight: '700', margin: '10px 0 14px', lineHeight: 1.5 }}>
-                    {t('asBrowserPrinterLimitHint')}
-                  </div>
-
-                  <div style={{ fontSize: '12px', fontWeight: '950', color: '#2a1710', marginBottom: '8px' }}>{t('asDocumentsHeading')}</div>
-                  <label className="as-radio" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: '800', marginBottom: '6px', cursor: 'pointer' }}>
+                  <div style={{ fontSize: '12.5px', fontWeight: '800', color: '#0f172a', margin: '14px 0 8px' }}>{t('asDocumentsHeading')}</div>
+                  <label className="as-radio" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: '700', color: '#0f172a', marginBottom: '6px', cursor: 'pointer' }}>
                     <input type="checkbox" checked={printReceipt} onChange={() => setPrinterInfo({ printReceipt: !printReceipt })} style={{ ...styles.checkbox, accentColor: BRAND }} />
                     {t('asPrintReceiptChk')}
                   </label>
-                  <label className="as-radio" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: '800', cursor: 'pointer' }}>
+                  <label className="as-radio" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: '700', color: '#0f172a', cursor: 'pointer' }}>
                     <input type="checkbox" checked={printKot} onChange={() => setPrinterInfo({ printKot: !printKot })} style={{ ...styles.checkbox, accentColor: BRAND }} />
                     {t('asPrintKotChk')}
                   </label>
@@ -2525,7 +2267,7 @@ export default function AdvancedSettingsTab({
                 {/* KITCHEN PRINTER CARD */}
                 <div className="as-card as-fluid" style={{ ...card, flex: '1 1 320px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', minHeight: '260px' }}>
                   <div style={{ fontSize: '28px', marginBottom: '8px' }}>👨‍🍳</div>
-                  <h4 style={{ margin: '0 0 6px', fontSize: '13px', fontWeight: '950', color: '#2a1710' }}>{t('asKitchenPrinterTitle')}</h4>
+                  <h4 style={{ margin: '0 0 6px', fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>{t('asKitchenPrinterTitle')}</h4>
                   {kitchenPrinterName ? (
                     <>
                       <div
@@ -2536,7 +2278,7 @@ export default function AdvancedSettingsTab({
                           borderRadius: '10px',
                           padding: '8px 14px',
                           fontSize: '12px',
-                          fontWeight: '900',
+                          fontWeight: '800',
                           marginBottom: '12px'
                         }}
                       >
@@ -2559,8 +2301,8 @@ export default function AdvancedSettingsTab({
                     </>
                   ) : (
                     <>
-                      <div style={{ fontSize: '11px', color: '#6b4a38', fontWeight: '700' }}>{t('asNoKitchenPrinterMsg')}</div>
-                      <div style={{ fontSize: '11px', color: '#8a6a58', fontWeight: '700', marginBottom: '14px' }}>
+                      <div style={{ fontSize: '12px', color: '#475569', fontWeight: '600' }}>{t('asNoKitchenPrinterMsg')}</div>
+                      <div style={{ fontSize: '11.5px', color: '#64748b', fontWeight: '600', marginBottom: '14px' }}>
                         {t('asKitchenPrinterOptionalHint')}
                       </div>
                       <button type="button" className="as-btn-outline" style={outlineBtn} onClick={openKitchenModal}>
@@ -2575,9 +2317,9 @@ export default function AdvancedSettingsTab({
 
           {receiptSubTab === 'receipt' && (
             <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
-              <div className="as-card as-fluid" style={{ ...card, flex: '1 1 520px', maxWidth: '720px', backgroundColor: '#fff' }}>
-                <div style={{ fontSize: '10px', fontWeight: '950', color: '#6b4a38', marginBottom: '8px' }}>{t('asReceiptDensityLabel')}</div>
-                <div style={{ display: 'inline-flex', border: '1.5px solid #f4e1d3', borderRadius: '8px', overflow: 'hidden' }}>
+              <div className="as-card as-fluid" style={{ ...card, flex: '1 1 520px', maxWidth: '720px', backgroundColor: '#ffffff' }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', marginBottom: '8px', letterSpacing: '0.04em' }}>{t('asReceiptDensityLabel')}</div>
+                <div style={{ display: 'inline-flex', border: '1.5px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden' }}>
                   {[
                     { id: 'Compact', label: t('asDensityCompact') },
                     { id: 'Comfortable', label: t('asDensityComfortable') }
@@ -2589,25 +2331,25 @@ export default function AdvancedSettingsTab({
                       onClick={() => setReceiptConfig({ density: d.id })}
                       style={{
                         border: 'none',
-                        padding: '6px 14px',
+                        padding: '7px 14px',
                         fontSize: '12px',
-                        fontWeight: '900',
+                        fontWeight: '800',
                         cursor: 'pointer',
-                        backgroundColor: density === d.id ? BRAND : '#fff',
-                        color: density === d.id ? '#fff' : '#5a3a2a'
+                        backgroundColor: density === d.id ? BRAND : '#ffffff',
+                        color: density === d.id ? '#ffffff' : '#334155'
                       }}
                     >
                       {d.label}
                     </button>
                   ))}
                 </div>
-                <div style={{ fontSize: '10px', color: '#8a6a58', fontWeight: '700', margin: '6px 0 18px' }}>
+                <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '600', margin: '6px 0 18px' }}>
                   {t('asDensityHint')}
                 </div>
 
                 {receiptSections.map((section) => (
                   <div key={section.title} style={{ marginBottom: '18px' }}>
-                    <div style={{ fontSize: '10px', fontWeight: '950', color: '#6b4a38', marginBottom: '10px' }}>{section.title}</div>
+                    <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', marginBottom: '10px', letterSpacing: '0.04em' }}>{section.title}</div>
                     <div className="as-two-col">
                       {section.fields.map((f) => (
                         <ToggleCard
@@ -2627,8 +2369,8 @@ export default function AdvancedSettingsTab({
 
               <div className="as-card as-preview-card" style={{ ...card, textAlign: 'center' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                  <h4 style={{ margin: 0, fontSize: '12px', fontWeight: '950', color: '#2a1710' }}>{t('asLivePreviewTitle')}</h4>
-                  <div style={{ display: 'inline-flex', gap: '2px', padding: '2px', backgroundColor: '#fdeee3', borderRadius: '8px' }}>
+                  <h4 style={{ margin: 0, fontSize: '13px', fontWeight: '800', color: '#0f172a' }}>{t('asLivePreviewTitle')}</h4>
+                  <div style={{ display: 'inline-flex', gap: '2px', padding: '3px', backgroundColor: '#f1f5f9', borderRadius: '9px' }}>
                     {['58mm', '80mm'].map((p) => (
                       <button
                         key={p}
@@ -2637,13 +2379,13 @@ export default function AdvancedSettingsTab({
                         onClick={() => setReceiptConfig({ paperSize: p })}
                         style={{
                           border: 'none',
-                          borderRadius: '6px',
+                          borderRadius: '7px',
                           padding: '4px 10px',
                           fontSize: '11px',
-                          fontWeight: '900',
+                          fontWeight: '800',
                           cursor: 'pointer',
                           backgroundColor: paperSize === p ? BRAND : 'transparent',
-                          color: paperSize === p ? '#fff' : '#5a3a2a'
+                          color: paperSize === p ? '#ffffff' : '#334155'
                         }}
                       >
                         {p.replace('mm', ' mm')}
@@ -2652,19 +2394,19 @@ export default function AdvancedSettingsTab({
                   </div>
                 </div>
 
-                <div style={{ backgroundColor: '#fff8f3', borderRadius: '10px', padding: '14px', display: 'flex', justifyContent: 'center' }}>
+                <div style={{ backgroundColor: '#f1f5f9', borderRadius: '12px', padding: '14px', display: 'flex', justifyContent: 'center' }}>
                   <div
                     style={{
                       width: previewWidth + 24 + 'px',
                       maxWidth: '100%',
                       boxSizing: 'border-box',
-                      backgroundColor: '#fff',
+                      backgroundColor: '#ffffff',
                       boxShadow: '0 2px 8px rgba(15,23,42,.12)',
                       padding: '12px',
                       fontFamily: 'monospace',
                       fontSize: compact ? '9px' : '10.5px',
                       lineHeight: compact ? 1.35 : 1.7,
-                      color: '#000',
+                      color: '#000000',
                       textAlign: 'left',
                       overflowWrap: 'anywhere',
                       transition: 'width .2s ease'
@@ -2735,12 +2477,12 @@ export default function AdvancedSettingsTab({
                   type="button"
                   className="as-btn-outline"
                   onClick={handleTestPrint}
-                  style={{ ...outlineBtn, width: '100%', marginTop: '14px', padding: '9px' }}
+                  style={{ ...outlineBtn, width: '100%', marginTop: '14px', padding: '10px' }}
                 >
                   🖨️ {t('asTestPrintBtn')}
                 </button>
                 {!printerStatus.connected && (
-                  <div style={{ fontSize: '10px', color: '#8a6a58', fontWeight: '700', marginTop: '6px' }}>
+                  <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600', marginTop: '6px' }}>
                     {t('asTestPrintConsoleHint')}
                   </div>
                 )}
@@ -2756,22 +2498,22 @@ export default function AdvancedSettingsTab({
                   const receipt = getRule(g.id, 'receipt', g.receiptDefault);
                   const kot = getRule(g.id, 'kot', g.kotDefault);
                   const warn = !hasPrinter && (
-                    <div style={{ fontSize: '10px', fontWeight: '800', color: AMBER, margin: '8px 0 0' }}>
+                    <div style={{ fontSize: '10.5px', fontWeight: '800', color: AMBER, margin: '8px 0 0' }}>
                       ⓘ {t('asNoPrinterAutoPrintWarn')}
                     </div>
                   );
                   return (
                     <div key={g.id} className="as-card" style={card}>
-                      <h4 style={{ margin: '0 0 14px', fontSize: '13px', fontWeight: '950', color: '#2a1710' }}>{g.title}</h4>
+                      <h4 style={{ margin: '0 0 14px', fontSize: '13.5px', fontWeight: '800', color: '#0f172a' }}>{g.title}</h4>
 
-                      <div style={{ fontSize: '12px', fontWeight: '900', color: '#2a1710', marginBottom: '8px' }}>{t('asWhenReceiptPrintQ')}</div>
+                      <div style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a', marginBottom: '8px' }}>{t('asWhenReceiptPrintQ')}</div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <Radio name={g.id + 'Receipt'} checked={receipt === 'auto'} onChange={() => setRule(g.id, 'receipt', 'auto')} label={t('asAutoAfterPayment')} />
                         <Radio name={g.id + 'Receipt'} checked={receipt === 'demand'} onChange={() => setRule(g.id, 'receipt', 'demand')} label={t('asOnDemandOpt')} />
                       </div>
                       {warn}
 
-                      <div style={{ fontSize: '12px', fontWeight: '900', color: '#2a1710', margin: '18px 0 8px' }}>{t('asWhenKotPrintQ')}</div>
+                      <div style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a', margin: '18px 0 8px' }}>{t('asWhenKotPrintQ')}</div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <Radio name={g.id + 'Kot'} checked={kot === 'auto'} onChange={() => setRule(g.id, 'kot', 'auto')} label={g.kotAutoLabel} />
                         <Radio name={g.id + 'Kot'} checked={kot === 'demand'} onChange={() => setRule(g.id, 'kot', 'demand')} label={t('asOnDemandOpt')} />
@@ -2779,7 +2521,7 @@ export default function AdvancedSettingsTab({
                       {warn}
 
                       {g.id === 'table' && (
-                        <div style={{ marginTop: '14px', backgroundColor: '#fff8f3', border: '1px solid #f4e1d3', borderRadius: '8px', padding: '10px 12px', fontSize: '10.5px', color: '#6b4a38', fontWeight: '700', lineHeight: 1.5 }}>
+                        <div style={{ marginTop: '14px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '10px 12px', fontSize: '11px', color: '#475569', fontWeight: '600', lineHeight: 1.5 }}>
                           ⓘ {t('asTableKotNote')}
                         </div>
                       )}
@@ -2787,7 +2529,7 @@ export default function AdvancedSettingsTab({
                   );
                 })}
               </div>
-              <div style={{ fontSize: '11px', color: '#6b4a38', fontWeight: '700', marginTop: '14px' }}>
+              <div style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600', marginTop: '14px' }}>
                 {t('asOnDemandFooterHint')}
               </div>
             </>
@@ -2805,7 +2547,6 @@ export default function AdvancedSettingsTab({
         />
       )}
 
-      {networkModalNode}
       {kitchenModalNode}
       {toastNode}
     </>
