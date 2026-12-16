@@ -1,5 +1,6 @@
 // FILE: src/components/SettingsModule.jsx
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import AdvancedSettingsTab from './AdvancedSettingsTab';
 import { useLanguage } from './LanguageContext';
 
@@ -8,66 +9,96 @@ const API_BASE_URL = (
   import.meta.env?.VITE_API_URL ||
   'http://localhost:8080'
 ).replace(/\/$/, '');
+
 /* =====================================================================
-   UI STYLESHEET  (flame palette · animated border on hover · responsive)
-   orange #f97316 · amber #fb923c · deep orange #ea580c · red-orange #ef4444
-   Inline styles can't do :hover / :focus / media queries, so they live here.
-   Nothing in this block touches logic.
+   UI STYLESHEET  (Unified Emerald + Slate palette · responsive · a11y)
    ===================================================================== */
 
 const UI_CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap');
+
 @property --sm-angle{syntax:'<angle>';initial-value:0deg;inherits:false}
 @keyframes sm-spin{to{--sm-angle:360deg}}
 @keyframes sm-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 
-/* ---------- animated border: a bright highlight circles the border on hover ---------- */
+.sm-root, .sm-portal-root {
+  font-family:'Manrope',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  color:#0f172a;
+  color-scheme:light;
+}
+
+/* ---------- animated emerald border highlight on hover ---------- */
 .sm-card{position:relative;transition:box-shadow .25s ease,border-color .25s ease,transform .2s ease}
 .sm-card::before{
   content:'';position:absolute;inset:-2px;border-radius:inherit;padding:2px;pointer-events:none;z-index:2;
   background:conic-gradient(from var(--sm-angle),
-    rgba(254,215,170,0) 0%,rgba(254,215,170,0) 40%,
-    #fed7aa 58%,#ffffff 68%,#fb923c 78%,#ef4444 88%,rgba(254,215,170,0) 100%);
+    rgba(167,243,208,0) 0%,rgba(167,243,208,0) 40%,
+    #a7f3d0 58%,#ffffff 68%,#10b981 78%,#059669 88%,rgba(167,243,208,0) 100%);
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
   -webkit-mask-composite:xor;
   mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
   mask-composite:exclude;
   opacity:0;transition:opacity .35s ease;animation:sm-spin 3.4s linear infinite}
 .sm-card:hover::before,.sm-card:focus-within::before{opacity:1}
-.sm-card:hover{border-color:#fbd5b5 !important;box-shadow:0 0 0 1px rgba(253,186,116,.25),0 14px 30px -16px rgba(249,115,22,.5) !important}
+.sm-card:hover{border-color:#a7f3d0 !important;box-shadow:0 0 0 1px rgba(16,185,129,.20),0 14px 30px -16px rgba(5,150,105,.32) !important}
 .sm-lift:hover{transform:translateY(-2px)}
 
 /* ---------- buttons ---------- */
-.sm-btn-primary{background-image:linear-gradient(110deg,#fb923c 0%,#f97316 35%,#fdba74 50%,#f97316 65%,#ef4444 100%);background-size:300% 100%;background-position:100% 0;
+.sm-btn-primary{background-image:linear-gradient(110deg,#10b981 0%,#059669 35%,#34d399 50%,#059669 65%,#047857 100%);background-size:300% 100%;background-position:100% 0;
   transition:background-position .6s ease,box-shadow .2s ease,transform .1s ease}
-.sm-btn-primary:not(:disabled):hover{background-position:0 0;box-shadow:0 8px 20px -6px rgba(249,115,22,.6)}
+.sm-btn-primary:not(:disabled):hover{background-position:0 0;box-shadow:0 8px 20px -6px rgba(5,150,105,.5)}
 .sm-btn-primary:not(:disabled):active{transform:translateY(1px);box-shadow:none}
 .sm-btn-primary:disabled{opacity:.65;cursor:not-allowed}
 
 .sm-btn-ghost{transition:background-color .2s ease,border-color .2s ease,color .2s ease,box-shadow .2s ease,transform .1s ease}
-.sm-btn-ghost:hover{background-color:#fff7ed !important;border-color:#fb923c !important;color:#c2410c !important;box-shadow:0 4px 12px -4px rgba(249,115,22,.35)}
+.sm-btn-ghost:hover{background-color:#ecfdf5 !important;border-color:#6ee7b7 !important;color:#047857 !important;box-shadow:0 4px 12px -4px rgba(5,150,105,.25)}
 .sm-btn-ghost:active{transform:translateY(1px);box-shadow:none}
 
 .sm-btn-link{transition:background-color .15s ease,color .15s ease;padding:4px 8px !important;border-radius:6px !important}
-.sm-btn-link:hover{background:#fff1e6 !important}
+.sm-btn-link:hover{background:#f1f5f9 !important}
 
 .sm-icon-btn{transition:background-color .15s ease,transform .15s ease;border-radius:8px !important;padding:4px 6px !important}
-.sm-icon-btn:hover{background:#fff1e6 !important;transform:scale(1.12)}
+.sm-icon-btn:hover{background:#f1f5f9 !important;transform:scale(1.1)}
 
 .sm-sidebar-btn{transition:background-color .2s ease,border-color .2s ease,color .2s ease,transform .2s ease,box-shadow .2s ease}
-.sm-sidebar-btn:not(.is-active):hover{background-color:#fff7ed !important;border-color:#fed7aa !important;color:#c2410c !important;transform:translateX(3px)}
-.sm-sidebar-btn.is-active{background-image:linear-gradient(135deg,#fff7ed,#ffedd5);box-shadow:0 8px 18px -12px rgba(249,115,22,.7)}
+.sm-sidebar-btn:not(.is-active):hover{background-color:#f0fdf4 !important;border-color:#a7f3d0 !important;color:#047857 !important;transform:translateX(3px)}
+.sm-sidebar-btn.is-active{background-image:linear-gradient(135deg,#ecfdf5,#d1fae5);box-shadow:0 8px 18px -12px rgba(5,150,105,.5)}
 
-.sm-btn-primary:focus-visible,.sm-btn-ghost:focus-visible,.sm-btn-link:focus-visible,.sm-icon-btn:focus-visible,.sm-sidebar-btn:focus-visible{
-  outline:2px solid #fb923c;outline-offset:2px}
+/* ---------- keyboard focus rings (main + portaled modals) ---------- */
+.sm-root button:focus-visible,
+.sm-root input:focus-visible,
+.sm-root select:focus-visible,
+.sm-root textarea:focus-visible,
+.sm-portal-root button:focus-visible,
+.sm-portal-root input:focus-visible,
+.sm-portal-root select:focus-visible {
+  outline:3px solid #2563eb !important;
+  outline-offset:2px;
+}
 
-/* ---------- form fields (every input/select inside the module) ---------- */
-.sm-root input:not([type=checkbox]):not([type=radio]),.sm-root select{transition:border-color .2s ease,box-shadow .2s ease,background-color .2s ease}
-.sm-root input:not([type=checkbox]):not([type=radio]):not(:disabled):hover,.sm-root select:hover{border-color:#fb923c !important}
-.sm-root input:not([type=checkbox]):not([type=radio]):focus,.sm-root select:focus{border-color:#f97316 !important;box-shadow:0 0 0 3px rgba(251,146,60,.25);outline:none}
+/* ---------- keyboard shortcut bar ---------- */
+.sm-kbd-hint{
+  display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+  font-size:11.5px;font-weight:700;color:#475569;
+  background:#ffffff;padding:6px 12px;border-radius:10px;border:1.5px solid #e2e8f0}
+.sm-kbd-hint kbd{
+  background:#f1f5f9;border:1px solid #cbd5e1;border-radius:5px;
+  padding:1px 6px;font-family:inherit;font-size:10.5px;font-weight:800;color:#0f172a}
+
+/* ---------- form fields ---------- */
+.sm-root input:not([type=checkbox]):not([type=radio]),.sm-root select{
+  transition:border-color .2s ease,box-shadow .2s ease,background-color .2s ease;
+  color:#0f172a !important;
+  background-color:#ffffff;
+}
+.sm-root input:disabled{background-color:#f1f5f9 !important;color:#64748b !important}
+.sm-root input::placeholder{color:#64748b !important;opacity:1 !important}
+.sm-root input:not([type=checkbox]):not([type=radio]):not(:disabled):hover,.sm-root select:hover{border-color:#6ee7b7 !important}
+.sm-root input:not([type=checkbox]):not([type=radio]):focus,.sm-root select:focus{border-color:#059669 !important;box-shadow:0 0 0 3px rgba(16,185,129,.22);outline:none}
 
 /* ---------- table ---------- */
 .sm-tr{transition:background-color .15s ease}
-.sm-tr:hover{background-color:#fff8f3}
+.sm-tr:hover{background-color:#f8fafc}
 
 /* ---------- misc ---------- */
 .sm-alert{animation:sm-in .25s ease}
@@ -97,7 +128,6 @@ const UI_CSS = `
   .sm-wrap > input,.sm-wrap > select{flex:1 1 100% !important}
 }
 
-/* ---------- accessibility ---------- */
 @media (prefers-reduced-motion:reduce){
   .sm-card::before{animation:none !important}
   .sm-card,.sm-btn-primary,.sm-btn-ghost,.sm-btn-link,.sm-icon-btn,.sm-sidebar-btn,.sm-tr,.sm-alert{transition:none !important;animation:none !important}
@@ -107,6 +137,36 @@ const UI_CSS = `
 function UiStyles() {
   return <style>{UI_CSS}</style>;
 }
+
+const modalOverlayStyle = {
+  position: 'fixed',
+  inset: 0,
+  width: '100%',
+  height: '100%',
+  backgroundColor: 'rgba(15, 23, 42, 0.6)',
+  backdropFilter: 'blur(5px)',
+  WebkitBackdropFilter: 'blur(5px)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: '16px',
+  boxSizing: 'border-box',
+  zIndex: 9999
+};
+
+const modalCardStyle = {
+  width: 'min(440px, 100%)',
+  maxHeight: '90vh',
+  overflowY: 'auto',
+  backgroundColor: '#ffffff',
+  color: '#0f172a',
+  borderRadius: '18px',
+  border: '1.5px solid #cbd5e1',
+  padding: '24px',
+  boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.28)',
+  boxSizing: 'border-box',
+  textAlign: 'left'
+};
 
 export default function SettingsModule() {
   const { setLanguage, t, translateDbValue } = useLanguage();
@@ -118,6 +178,10 @@ export default function SettingsModule() {
   const [message, setMessage] = useState({ text: '', type: '' });
   const [isEditingHours, setIsEditingHours] = useState(false);
   const [hoveredCard, setHoveredCard] = useState(null);
+
+  // In-app modals (zero Chrome alert/confirm pop-ups)
+  const [confirmDialog, setConfirmDialog] = useState(null); // { title, message, confirmLabel, onConfirm }
+  const [qrPreviewModal, setQrPreviewModal] = useState(null); // { areaName, table }
 
   const [fullProfile, setFullProfile] = useState({});
   const [usersList, setUsersList] = useState([]);
@@ -137,6 +201,12 @@ export default function SettingsModule() {
   const [taxFormData, setTaxFormData] = useState({
     name: '', rate: '', cgst: '', sgst: '', hsnCode: '', itcEligible: false, active: true
   });
+
+  // Keyboard navigation refs
+  const sidebarRefs = useRef([]);
+  const confirmModalRef = useRef(null);
+  const qrModalRef = useRef(null);
+  const lastFocusedRef = useRef(null);
 
   const [formData, setFormData] = useState({
     restaurantId: '', userId: '', email: '', businessName: '', ownerName: '', phoneNumber: '', whatsappNumber: '',
@@ -200,10 +270,36 @@ export default function SettingsModule() {
     printerInfo: { printerName: '', printReceiptDoc: true, printKotDoc: false }
   });
 
+  const showMsg = useCallback((text, type = 'success') => {
+    setMessage({ text, type });
+    window.setTimeout(() => setMessage({ text: '', type: '' }), 4200);
+  }, []);
+
+  const rememberFocus = () => {
+    lastFocusedRef.current = document.activeElement;
+  };
+
+  const restoreFocus = () => {
+    if (lastFocusedRef.current && typeof lastFocusedRef.current.focus === 'function') {
+      const target = lastFocusedRef.current;
+      window.setTimeout(() => target.focus(), 0);
+    }
+  };
+
+  const closeConfirmDialog = useCallback(() => {
+    setConfirmDialog(null);
+    restoreFocus();
+  }, []);
+
+  const closeQrModal = useCallback(() => {
+    setQrPreviewModal(null);
+    restoreFocus();
+  }, []);
+
   useEffect(() => {
     const loggedInEmail = localStorage.getItem('userEmail');
     if (!loggedInEmail) {
-      alert(t('tbNoLoggedInUserAlert'));
+      showMsg(t('tbNoLoggedInUserAlert'), 'error');
       setLoading(false);
       return;
     }
@@ -211,6 +307,42 @@ export default function SettingsModule() {
     fetchProfile(loggedInEmail);
     fetchUsers(loggedInEmail);
   }, []);
+
+  // Trap keyboard focus inside open portaled modal
+  useEffect(() => {
+    const activeModalNode = confirmDialog
+      ? confirmModalRef.current
+      : qrPreviewModal
+        ? qrModalRef.current
+        : null;
+
+    if (!activeModalNode) return;
+
+    const focusable = activeModalNode.querySelectorAll(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    );
+    if (focusable.length > 0) {
+      window.setTimeout(() => focusable[0].focus(), 0);
+    }
+
+    const trapTab = (e) => {
+      if (e.key !== 'Tab' || focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    activeModalNode.addEventListener('keydown', trapTab);
+    return () => activeModalNode.removeEventListener('keydown', trapTab);
+  }, [confirmDialog, qrPreviewModal]);
 
   const fetchProfile = async (email) => {
     setLoading(true);
@@ -236,8 +368,6 @@ export default function SettingsModule() {
       if (typeof parsedPrinter === 'string') { try { parsedPrinter = JSON.parse(parsedPrinter); } catch (e) {} }
 
       setFormData(prev => {
-        // English is the default. The server value is ignored on load; only a
-        // language the user explicitly picked on this device (localStorage) overrides it.
         const cachedLang = localStorage.getItem('preferredLanguage');
         const resolvedLang = cachedLang || 'English';
         setLanguage(resolvedLang);
@@ -268,12 +398,15 @@ export default function SettingsModule() {
     fetch(`${API_BASE_URL}/api/v1/staff?email=${email}`)
       .then(res => res.json())
       .then(data => { if (Array.isArray(data)) setUsersList(data); })
-      .catch(err => console.log("Users fetch error:", err));
+      .catch(err => console.log('Users fetch error:', err));
   };
 
   const handleSaveUser = (e) => {
     e.preventDefault();
-    if (!newUserForm.name.trim()) return alert(t('smEnterUserNameAlert'));
+    if (!newUserForm.name.trim()) {
+      showMsg(t('smEnterUserNameAlert'), 'error');
+      return;
+    }
     const userEmail = formData.email || localStorage.getItem('userEmail') || '';
 
     if (editingUserId) {
@@ -291,19 +424,30 @@ export default function SettingsModule() {
           setNewUserForm({ name: '', userId: '', role: 'Captain', phone: '' });
           fetchUsers(userEmail);
           showMsg(t('smUserUpdatedToast'), 'success');
-        } else { alert(t('smUserUpdateFailAlert')); }
-      }).catch(err => alert('Error: ' + err.message));
+        } else {
+          showMsg(t('smUserUpdateFailAlert'), 'error');
+        }
+      }).catch(err => showMsg(`${t('smErrorPrefix')}: ${err.message}`, 'error'));
     } else {
       fetch(`${API_BASE_URL}/api/v1/staff`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newUserForm.name.trim(), userIdCode: newUserForm.userId.trim() || 'U01', role: newUserForm.role.toUpperCase(), phone: newUserForm.phone.trim(), status: 'Active', restaurantEmail: userEmail })
+        body: JSON.stringify({
+          name: newUserForm.name.trim(),
+          userIdCode: newUserForm.userId.trim() || 'U01',
+          role: newUserForm.role.toUpperCase(),
+          phone: newUserForm.phone.trim(),
+          status: 'Active',
+          restaurantEmail: userEmail
+        })
       }).then(res => {
         if (res.ok) {
           setNewUserForm({ name: '', userId: '', role: 'Captain', phone: '' });
           fetchUsers(userEmail);
           showMsg(t('smUserCreatedToast'), 'success');
-        } else { alert(t('smUserAddFailAlert')); }
-      }).catch(err => alert('Error: ' + err.message));
+        } else {
+          showMsg(t('smUserAddFailAlert'), 'error');
+        }
+      }).catch(err => showMsg(`${t('smErrorPrefix')}: ${err.message}`, 'error'));
     }
   };
 
@@ -320,24 +464,42 @@ export default function SettingsModule() {
     fetch(`${API_BASE_URL}/api/v1/staff/${userId}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
     }).then(res => {
-      if (res.ok) { fetchUsers(userEmail); showMsg(t('smUserStatusUpdatedToast').replace('{status}', translateDbValue(nextStatus)), 'success'); }
-      else { alert(t('smUserStatusFailAlert')); }
-    }).catch(err => alert('Error: ' + err.message));
+      if (res.ok) {
+        fetchUsers(userEmail);
+        showMsg(t('smUserStatusUpdatedToast').replace('{status}', translateDbValue(nextStatus)), 'success');
+      } else {
+        showMsg(t('smUserStatusFailAlert'), 'error');
+      }
+    }).catch(err => showMsg(`${t('smErrorPrefix')}: ${err.message}`, 'error'));
   };
 
-  const handleDeleteUser = (userId) => {
-    if (!window.confirm(t('smDeleteUserConfirm'))) return;
-    const userEmail = formData.email || localStorage.getItem('userEmail') || '';
-    fetch(`${API_BASE_URL}/api/v1/staff/${userId}`, { method: 'DELETE' })
-      .then(res => { if (res.ok) fetchUsers(userEmail); })
-      .catch(err => alert('Error: ' + err.message));
+  const requestDeleteUser = (userId, userName) => {
+    rememberFocus();
+    setConfirmDialog({
+      title: t('smDeleteUserTitle') || 'Delete User',
+      message: `${t('smDeleteUserConfirm')}${userName ? ` (${userName})` : ''}`,
+      confirmLabel: t('tbDeleteBtn') || 'Delete',
+      onConfirm: () => {
+        closeConfirmDialog();
+        const userEmail = formData.email || localStorage.getItem('userEmail') || '';
+        fetch(`${API_BASE_URL}/api/v1/staff/${userId}`, { method: 'DELETE' })
+          .then(res => {
+            if (res.ok) {
+              fetchUsers(userEmail);
+              showMsg('User removed successfully.', 'success');
+            } else {
+              showMsg('Failed to delete user.', 'error');
+            }
+          })
+          .catch(err => showMsg(`${t('smErrorPrefix')}: ${err.message}`, 'error'));
+      }
+    });
   };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     if (name === 'preferredLanguage') {
       setLanguage(value);
-      // Remember the choice on this device so it survives a refresh.
       localStorage.setItem('preferredLanguage', value);
     }
     setFormData(prev => ({ ...prev, [name]: value }));
@@ -370,6 +532,7 @@ export default function SettingsModule() {
     }));
     setNewAreaNameInput('');
     setShowAddAreaBox(false);
+    showMsg(`Area "${newArea.name}" added. Click Save Changes to persist.`, 'success');
   };
 
   const handleSaveNewTable = (e, areaId) => {
@@ -377,7 +540,7 @@ export default function SettingsModule() {
     if (!newTableForm.name.trim()) return;
     const newTable = {
       id: 'table-' + Date.now(), name: newTableForm.name.trim().toUpperCase(),
-      pax: parseInt(newTableForm.pax) || 4, qrEnabled: true, status: 'Available', captain: 'Unassigned'
+      pax: parseInt(newTableForm.pax, 10) || 4, qrEnabled: true, status: 'Available', captain: 'Unassigned'
     };
     setFormData(prev => ({
       ...prev, areasAndTables: {
@@ -387,6 +550,7 @@ export default function SettingsModule() {
     }));
     setNewTableForm({ name: '', pax: 4 });
     setActiveAreaForTableBox(null);
+    showMsg(`Table "${newTable.name}" added.`, 'success');
   };
 
   const handleToggleTableQr = (areaId, tableId) => {
@@ -400,16 +564,25 @@ export default function SettingsModule() {
     }));
   };
 
-  const handleDeleteTable = (areaId, tableId) => {
-    if (!window.confirm(t('tbDeleteTableConfirm'))) return;
-    setFormData(prev => ({
-      ...prev, areasAndTables: {
-        ...prev.areasAndTables,
-        areas: (prev.areasAndTables?.areas || []).map(area => area.id === areaId ? {
-          ...area, tables: (area.tables || []).filter(tb => tb.id !== tableId)
-        } : area)
+  const requestDeleteTable = (areaId, tableObj) => {
+    rememberFocus();
+    setConfirmDialog({
+      title: t('tbDeleteTableBtn') || 'Delete Table',
+      message: `${t('tbDeleteTableConfirm')} (${tableObj.name})`,
+      confirmLabel: t('tbDeleteBtn') || 'Delete',
+      onConfirm: () => {
+        closeConfirmDialog();
+        setFormData(prev => ({
+          ...prev, areasAndTables: {
+            ...prev.areasAndTables,
+            areas: (prev.areasAndTables?.areas || []).map(area => area.id === areaId ? {
+              ...area, tables: (area.tables || []).filter(tb => tb.id !== tableObj.id)
+            } : area)
+          }
+        }));
+        showMsg(`Table "${tableObj.name}" removed.`, 'success');
       }
-    }));
+    });
   };
 
   const handleSaveNewAgent = (e) => {
@@ -424,6 +597,7 @@ export default function SettingsModule() {
     }));
     setNewAgentForm({ name: '', phone: '', vehicleNo: '' });
     setShowAddAgentBox(false);
+    showMsg(`Delivery agent "${newAgent.name}" added.`, 'success');
   };
 
   const handleToggleAgentStatus = (agentId) => {
@@ -435,13 +609,22 @@ export default function SettingsModule() {
     }));
   };
 
-  const handleDeleteAgent = (agentId) => {
-    if (!window.confirm(t('smDeleteAgentConfirm'))) return;
-    setFormData(prev => ({
-      ...prev, deliveryConfig: {
-        ...prev.deliveryConfig, agents: (prev.deliveryConfig?.agents || []).filter(ag => ag.id !== agentId)
+  const requestDeleteAgent = (agentObj) => {
+    rememberFocus();
+    setConfirmDialog({
+      title: t('smDeleteAgentTitle') || 'Delete Delivery Agent',
+      message: `${t('smDeleteAgentConfirm')} (${agentObj.name})`,
+      confirmLabel: t('tbDeleteBtn') || 'Delete',
+      onConfirm: () => {
+        closeConfirmDialog();
+        setFormData(prev => ({
+          ...prev, deliveryConfig: {
+            ...prev.deliveryConfig, agents: (prev.deliveryConfig?.agents || []).filter(ag => ag.id !== agentObj.id)
+          }
+        }));
+        showMsg(`Delivery agent "${agentObj.name}" removed.`, 'success');
       }
-    }));
+    });
   };
 
   const handleTaxRateChange = (val) => {
@@ -466,7 +649,10 @@ export default function SettingsModule() {
 
   const handleSaveTaxGroup = (e) => {
     e.preventDefault();
-    if (!taxFormData.name.trim()) return alert(t('smEnterTaxGroupNameAlert'));
+    if (!taxFormData.name.trim()) {
+      showMsg(t('smEnterTaxGroupNameAlert'), 'error');
+      return;
+    }
     const rateNum = parseFloat(taxFormData.rate) || 0;
     const halfRate = rateNum / 2;
     const groupObj = {
@@ -481,6 +667,7 @@ export default function SettingsModule() {
     });
     setTaxFormMode('list');
     setEditingTaxId(null);
+    showMsg(editingTaxId ? 'Tax group updated.' : 'Tax group added.', 'success');
   };
 
   const handleToggleTaxGroupStatus = (tgId) => {
@@ -492,13 +679,22 @@ export default function SettingsModule() {
     }));
   };
 
-  const handleDeleteTaxGroup = (tgId) => {
-    if (!window.confirm(t('smDeleteTaxGroupConfirm'))) return;
-    setFormData(prev => ({
-      ...prev, billingConfig: {
-        ...prev.billingConfig, taxGroups: (prev.billingConfig?.taxGroups || []).filter(tg => tg.id !== tgId)
+  const requestDeleteTaxGroup = (tgObj) => {
+    rememberFocus();
+    setConfirmDialog({
+      title: 'Delete Tax Group',
+      message: `${t('smDeleteTaxGroupConfirm')} (${tgObj.name})`,
+      confirmLabel: t('tbDeleteBtn') || 'Delete',
+      onConfirm: () => {
+        closeConfirmDialog();
+        setFormData(prev => ({
+          ...prev, billingConfig: {
+            ...prev.billingConfig, taxGroups: (prev.billingConfig?.taxGroups || []).filter(tg => tg.id !== tgObj.id)
+          }
+        }));
+        showMsg(`Tax group "${tgObj.name}" removed.`, 'success');
       }
-    }));
+    });
   };
 
   const handleHourChange = (day, field, value) => {
@@ -523,8 +719,8 @@ export default function SettingsModule() {
     } catch (e) { return '3h'; }
   };
 
-  const handleSave = async (e) => {
-    e.preventDefault();
+  const handleSave = useCallback(async (e) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
     setSaving(true);
     setMessage({ text: '', type: '' });
     try {
@@ -579,9 +775,68 @@ export default function SettingsModule() {
       console.error('Error saving profile:', err);
       showMsg(`❌ ${t('smErrorPrefix')}: ${err.message}`, 'error');
     } finally { setSaving(false); }
-  };
+  }, [formData, fullProfile, showMsg, t]);
 
-  // ===== SYSTEM TAB: auto-approval + counter ordering (saved per branch on the server) =====
+  // Global keyboard shortcuts: Escape closes modals/inline forms, Alt+S saves changes
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (confirmDialog) {
+          e.preventDefault();
+          closeConfirmDialog();
+          return;
+        }
+        if (qrPreviewModal) {
+          e.preventDefault();
+          closeQrModal();
+          return;
+        }
+        if (showAddAreaBox) {
+          e.preventDefault();
+          setShowAddAreaBox(false);
+          return;
+        }
+        if (activeAreaForTableBox) {
+          e.preventDefault();
+          setActiveAreaForTableBox(null);
+          return;
+        }
+        if (showAddAgentBox) {
+          e.preventDefault();
+          setShowAddAgentBox(false);
+          return;
+        }
+        if (taxFormMode !== 'list') {
+          e.preventDefault();
+          setTaxFormMode('list');
+          return;
+        }
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !confirmDialog && !qrPreviewModal) {
+        if (e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          if (!saving) handleSave();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    confirmDialog,
+    qrPreviewModal,
+    showAddAreaBox,
+    activeAreaForTableBox,
+    showAddAgentBox,
+    taxFormMode,
+    saving,
+    closeConfirmDialog,
+    closeQrModal,
+    handleSave
+  ]);
+
+  // ===== SYSTEM TAB: auto-approval + counter ordering =====
   const systemSettings = useMemo(() => {
     const parse = (v) => {
       if (!v) return undefined;
@@ -611,11 +866,6 @@ export default function SettingsModule() {
   const handleSaveAutoApprove = (payload) => saveSystemField('autoApproval', payload);
   const handleSaveCounter = (payload) => saveSystemField('counterOrdering', payload);
 
-  const showMsg = (text, type) => {
-    setMessage({ text, type });
-    setTimeout(() => setMessage({ text: '', type: '' }), 4000);
-  };
-
   const sidebarItems = [
     { id: 'business', label: t('businessInfo'), icon: '🏢' },
     { id: 'profile', label: t('profile'), icon: '👤' },
@@ -634,6 +884,168 @@ export default function SettingsModule() {
 
   const toggles = formData.receiptConfig?.toggles || {};
 
+  // Portaled In-App Confirmation Modal (replaces window.confirm)
+  const confirmModalNode = confirmDialog
+    ? createPortal(
+        <div
+          className="sm-portal-root"
+          style={modalOverlayStyle}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sm-confirm-title"
+          onClick={closeConfirmDialog}
+        >
+          <div
+            ref={confirmModalRef}
+            style={modalCardStyle}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 id="sm-confirm-title" style={{ margin: 0, fontSize: '17px', fontWeight: '800', color: '#0f172a' }}>
+                🗑️ {confirmDialog.title}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close confirmation dialog"
+                onClick={closeConfirmDialog}
+                style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '50%', width: '30px', height: '30px', fontWeight: '800', color: '#0f172a', cursor: 'pointer' }}
+              >
+                ✕
+              </button>
+            </div>
+            <p style={{ margin: '0 0 20px 0', fontSize: '14px', fontWeight: '600', color: '#334155', lineHeight: 1.5 }}>
+              {confirmDialog.message}
+            </p>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={closeConfirmDialog}
+                className="sm-btn-ghost"
+                style={styles.cancelFormBtn}
+              >
+                {t('cancelBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={confirmDialog.onConfirm}
+                style={{
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  border: 'none',
+                  padding: '10px 18px',
+                  borderRadius: '10px',
+                  fontWeight: '800',
+                  fontSize: '13px',
+                  cursor: 'pointer'
+                }}
+              >
+                {confirmDialog.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )
+    : null;
+
+  // Portaled Table QR Details Modal (replaces browser alert on View QR)
+  const qrModalNode = qrPreviewModal
+    ? createPortal(
+        <div
+          className="sm-portal-root"
+          style={modalOverlayStyle}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sm-qr-modal-title"
+          onClick={closeQrModal}
+        >
+          <div
+            ref={qrModalRef}
+            style={modalCardStyle}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <h3 id="sm-qr-modal-title" style={{ margin: 0, fontSize: '17px', fontWeight: '800', color: '#0f172a' }}>
+                📱 Table QR — {qrPreviewModal.table.name}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close QR dialog"
+                onClick={closeQrModal}
+                style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '50%', width: '30px', height: '30px', fontWeight: '800', color: '#0f172a', cursor: 'pointer' }}
+              >
+                ✕
+              </button>
+            </div>
+            <div
+              style={{
+                backgroundColor: '#f8fafc',
+                border: '1.5px solid #e2e8f0',
+                borderRadius: '12px',
+                padding: '16px',
+                marginBottom: '16px',
+                fontSize: '13px',
+                fontWeight: '600',
+                color: '#334155',
+                lineHeight: 1.6
+              }}
+            >
+              <div><strong style={{ color: '#0f172a' }}>Area:</strong> {qrPreviewModal.areaName}</div>
+              <div><strong style={{ color: '#0f172a' }}>Table:</strong> {qrPreviewModal.table.name} ({qrPreviewModal.table.pax} {t('tbPaxShort')})</div>
+              <div>
+                <strong style={{ color: '#0f172a' }}>QR Ordering:</strong>{' '}
+                <span style={{ color: qrPreviewModal.table.qrEnabled ? '#059669' : '#dc2626', fontWeight: '800' }}>
+                  {qrPreviewModal.table.qrEnabled ? 'Enabled' : 'Disabled'}
+                </span>
+              </div>
+              <div style={{ marginTop: '8px', fontSize: '12px', color: '#475569' }}>
+                {t('smViewQrAlert').replace('{name}', qrPreviewModal.table.name)}
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={closeQrModal}
+                className="sm-btn-primary"
+                style={styles.saveBtn}
+              >
+                {t('closeBtn') || 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )
+    : null;
+
+  // Portaled Floating Toast Notification
+  const toastNode = message.text
+    ? createPortal(
+        <div
+          className="sm-portal-root sm-alert"
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            backgroundColor: message.type === 'error' ? '#fef2f2' : '#ecfdf5',
+            color: message.type === 'error' ? '#991b1b' : '#065f46',
+            border: `2px solid ${message.type === 'error' ? '#fca5a5' : '#6ee7b7'}`,
+            padding: '12px 20px',
+            borderRadius: '12px',
+            fontWeight: '800',
+            fontSize: '13px',
+            boxShadow: '0 10px 25px rgba(0, 0, 0, 0.14)',
+            zIndex: 10000
+          }}
+        >
+          {message.text}
+        </div>,
+        document.body
+      )
+    : null;
+
   return (
     <div className="sm-root" style={styles.container}>
       <UiStyles />
@@ -643,24 +1055,48 @@ export default function SettingsModule() {
           <h2 style={styles.title}>{t('settingsTitle')}</h2>
           <span style={styles.subtitle}>{t('settingsSubtitle')} ({t('smAccountLabel')}: {formData.email})</span>
         </div>
-        <div className="sm-header-actions" style={{display: 'flex', alignItems: 'center', gap: '16px'}}>
+        <div className="sm-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <div className="sm-kbd-hint" aria-label="Keyboard navigation shortcuts">
+            <span>⌨️ <kbd>Tab</kbd> Navigate</span>
+            <span><kbd>↑</kbd><kbd>↓</kbd> Tabs</span>
+            <span><kbd>Alt</kbd>+<kbd>S</kbd> Save</span>
+            <span><kbd>Esc</kbd> Close</span>
+          </div>
           <span style={styles.statusBadge}>🟢 {t('liveSynced')}</span>
-          <button onClick={handleSave} className="sm-btn-primary" style={styles.saveBtn} disabled={saving}>
+          <button type="button" onClick={handleSave} className="sm-btn-primary" style={styles.saveBtn} disabled={saving}>
             {saving ? t('savingToDb') : `💾 ${t('saveChanges')}`}
           </button>
         </div>
       </div>
 
-      {message.text && (
-        <div className="sm-alert" role="status" style={{...styles.alert, backgroundColor: message.type === 'error' ? '#fef2f2' : '#f0fdf4', color: message.type === 'error' ? '#991b1b' : '#166534', borderColor: message.type === 'error' ? '#f87171' : '#4ade80'}}>
-          {message.text}
-        </div>
-      )}
-
       <div className="sm-layout" style={styles.layout}>
-        <div className="sm-sidebar" style={styles.sidebar}>
-          {sidebarItems.map(item => (
-            <button key={item.id} onClick={() => setActiveTab(item.id)} className={`sm-sidebar-btn${activeTab === item.id ? ' is-active' : ''}`} style={{...styles.sidebarBtn, ...(activeTab === item.id ? styles.activeSidebarBtn : {})}}>
+        <div className="sm-sidebar" role="tablist" aria-label="Settings sections" style={styles.sidebar}>
+          {sidebarItems.map((item, idx) => (
+            <button
+              key={item.id}
+              ref={(el) => {
+                sidebarRefs.current[idx] = el;
+              }}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === item.id}
+              onClick={() => setActiveTab(item.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  const nextIdx = (idx + 1) % sidebarItems.length;
+                  setActiveTab(sidebarItems[nextIdx].id);
+                  sidebarRefs.current[nextIdx]?.focus();
+                } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  const prevIdx = (idx - 1 + sidebarItems.length) % sidebarItems.length;
+                  setActiveTab(sidebarItems[prevIdx].id);
+                  sidebarRefs.current[prevIdx]?.focus();
+                }
+              }}
+              className={`sm-sidebar-btn${activeTab === item.id ? ' is-active' : ''}`}
+              style={{ ...styles.sidebarBtn, ...(activeTab === item.id ? styles.activeSidebarBtn : {}) }}
+            >
               <span>{item.icon}</span> {item.label}
             </button>
           ))}
@@ -676,7 +1112,7 @@ export default function SettingsModule() {
                 <div style={styles.grid2}>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('businessNameRequired')}</label><input type="text" name="businessName" value={formData.businessName || ''} onChange={handleChange} style={styles.input} required /></div>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smOwnerNameReq')}</label><input type="text" name="ownerName" value={formData.ownerName || ''} onChange={handleChange} style={styles.input} required /></div>
-                  <div style={styles.fieldGroup}><label style={styles.label}>{t('emailLoginId')}</label><input type="email" name="email" value={formData.email || ''} style={{...styles.input, backgroundColor: '#fdeee3'}} disabled /></div>
+                  <div style={styles.fieldGroup}><label style={styles.label}>{t('emailLoginId')}</label><input type="email" name="email" value={formData.email || ''} style={{ ...styles.input, backgroundColor: '#f1f5f9' }} disabled /></div>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('whatsappNumberRequired')}</label><input type="text" name="whatsappNumber" value={formData.whatsappNumber || ''} onChange={handleChange} style={styles.input} required /></div>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smMobileNumReq')}</label><input type="text" name="phoneNumber" value={formData.phoneNumber || ''} onChange={handleChange} style={styles.input} required /></div>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smWebsiteLabel')}</label><input type="text" name="website" value={formData.website || ''} onChange={handleChange} placeholder="https://" style={styles.input} /></div>
@@ -684,7 +1120,7 @@ export default function SettingsModule() {
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smLicenseNumReq')}</label><input type="text" name="businessLicenseNumber" value={formData.businessLicenseNumber || ''} onChange={handleChange} style={styles.input} /></div>
                 </div>
 
-                <h3 style={{...styles.sectionTitle, marginTop: '28px'}}>🏷️ {t('smDisplayNamesCodesTitle')}</h3>
+                <h3 style={{ ...styles.sectionTitle, marginTop: '28px' }}>🏷️ {t('smDisplayNamesCodesTitle')}</h3>
                 <div style={styles.grid2}>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smOnlineRestNameReq')}</label><input type="text" name="onlineRestaurantName" value={formData.onlineRestaurantName || ''} onChange={handleChange} placeholder={t('smPhOnlineRestName')} style={styles.input} /></div>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smBranchDispNameReq')}</label><input type="text" name="branchDisplayName" value={formData.branchDisplayName || ''} onChange={handleChange} placeholder={t('smPhBranchDispName')} style={styles.input} /></div>
@@ -692,7 +1128,7 @@ export default function SettingsModule() {
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smBranchShortCodeReq')}</label><input type="text" name="branchShortCode" value={formData.branchShortCode || ''} onChange={handleChange} maxLength="2" placeholder={t('smPhBranchShortCode')} style={styles.input} /></div>
                 </div>
 
-                <h3 style={{...styles.sectionTitle, marginTop: '28px'}}>📍 {t('smAddressLocationTitle')}</h3>
+                <h3 style={{ ...styles.sectionTitle, marginTop: '28px' }}>📍 {t('smAddressLocationTitle')}</h3>
                 <div style={styles.grid2}>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smAddrLine1')}</label><input type="text" name="addressLine1" value={formData.addressLine1 || ''} onChange={handleChange} style={styles.input} /></div>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smAddrLine2')}</label><input type="text" name="addressLine2" value={formData.addressLine2 || ''} onChange={handleChange} style={styles.input} /></div>
@@ -712,7 +1148,7 @@ export default function SettingsModule() {
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('ownerAdminName')}</label><input type="text" name="ownerName" value={formData.ownerName || ''} onChange={handleChange} style={styles.input} required /></div>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('firstName')}</label><input type="text" name="firstName" value={formData.firstName || ''} onChange={handleChange} style={styles.input} /></div>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('lastName')}</label><input type="text" name="lastName" value={formData.lastName || ''} onChange={handleChange} style={styles.input} /></div>
-                  <div style={styles.fieldGroup}><label style={styles.label}>{t('emailLoginId')}</label><input type="email" name="email" value={formData.email || ''} style={{...styles.input, backgroundColor: '#fdeee3'}} disabled /></div>
+                  <div style={styles.fieldGroup}><label style={styles.label}>{t('emailLoginId')}</label><input type="email" name="email" value={formData.email || ''} style={{ ...styles.input, backgroundColor: '#f1f5f9' }} disabled /></div>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('mobileNumber')}</label><input type="text" name="phoneNumber" value={formData.phoneNumber || ''} onChange={handleChange} style={styles.input} /></div>
                   <div style={styles.fieldGroup}>
                     <label style={styles.label}>{t('preferredLanguage')}</label>
@@ -732,51 +1168,53 @@ export default function SettingsModule() {
             {activeTab === 'hours' && (
               <div style={styles.sectionGroup}>
                 <div className="sm-banner" style={styles.serviceHoursBanner}>
-                  <div style={{display: 'flex', alignItems: 'center', gap: '12px'}}>
-                    <span style={{fontSize: '22px'}}>⏰</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <span style={{ fontSize: '22px' }}>⏰</span>
                     <div>
-                      <div style={{fontWeight: '950', color: '#c2410c', fontSize: '15px'}}>{t('smOnlineHoursTitle')}</div>
-                      <div style={{fontSize: '12px', color: '#7c2d12', marginTop: '3px', fontWeight: '800'}}>{t('smOnlineHoursDesc')}</div>
+                      <div style={{ fontWeight: '800', color: '#065f46', fontSize: '15px' }}>{t('smOnlineHoursTitle')}</div>
+                      <div style={{ fontSize: '12px', color: '#047857', marginTop: '3px', fontWeight: '700' }}>{t('smOnlineHoursDesc')}</div>
                     </div>
                   </div>
-                  <button type="button" onClick={() => setIsEditingHours(!isEditingHours)} className="sm-btn-ghost" style={styles.editHoursBtn}>✏️ {isEditingHours ? t('smLockHoursBtn') : t('smEditHoursBtn')}</button>
+                  <button type="button" onClick={() => setIsEditingHours(!isEditingHours)} className="sm-btn-ghost" style={styles.editHoursBtn}>
+                    ✏️ {isEditingHours ? t('smLockHoursBtn') : t('smEditHoursBtn')}
+                  </button>
                 </div>
 
-                <div style={{display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '10px'}}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '10px' }}>
                   {daysOfWeek.map(day => {
                     const dayData = formData.serviceHours?.[day] || { open: true, holiday: false, shift1Start: '09:00', shift1End: '14:00', shift2Start: '17:00', shift2End: '22:00' };
                     const breakDuration = calculateBreakDuration(dayData.shift1End, dayData.shift2Start);
                     const isHovered = hoveredCard === day;
 
                     return (
-                      <div key={day} className="sm-card" style={{...styles.dayCard, ...(isHovered ? styles.dayCardHover : {})}} onMouseEnter={() => setHoveredCard(day)} onMouseLeave={() => setHoveredCard(null)}>
+                      <div key={day} className="sm-card" style={{ ...styles.dayCard, ...(isHovered ? styles.dayCardHover : {}) }} onMouseEnter={() => setHoveredCard(day)} onMouseLeave={() => setHoveredCard(null)}>
                         <div className="sm-day-head" style={styles.dayCardHeader}>
-                          <div style={{display: 'flex', alignItems: 'center', gap: '14px'}}>
-                            <span style={{fontWeight: '950', fontSize: '16px', color: '#2a1710', width: '110px'}}>{t(`smDay${day}`) || day}</span>
-                            <span style={{backgroundColor: dayData.holiday ? '#fef2f2' : '#ecfdf5', color: dayData.holiday ? '#dc2626' : '#059669', padding: '4px 12px', borderRadius: '8px', fontSize: '11px', fontWeight: '950', border: '1px solid currentColor'}}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                            <span style={{ fontWeight: '800', fontSize: '16px', color: '#0f172a', width: '110px' }}>{t(`smDay${day}`) || day}</span>
+                            <span style={{ backgroundColor: dayData.holiday ? '#fef2f2' : '#ecfdf5', color: dayData.holiday ? '#dc2626' : '#059669', padding: '4px 12px', borderRadius: '8px', fontSize: '11px', fontWeight: '800', border: '1px solid currentColor' }}>
                               {dayData.holiday ? t('smHolidayLabel') : t('smOpenLabel')}
                             </span>
                           </div>
-                          <div style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-                            <span style={{fontSize: '12px', fontWeight: '900', color: '#2a1710'}}>{t('smHolidayLabel')}</span>
-                            <input type="checkbox" checked={dayData.holiday || false} onChange={e => handleHourChange(day, 'holiday', e.target.checked)} style={{width: '18px', height: '18px', cursor: 'pointer', accentColor: '#f97316'}} />
-                          </div>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                            <span style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a' }}>{t('smHolidayLabel')}</span>
+                            <input type="checkbox" checked={dayData.holiday || false} onChange={e => handleHourChange(day, 'holiday', e.target.checked)} style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#059669' }} />
+                          </label>
                         </div>
 
                         {!dayData.holiday && (
-                          <div style={{display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '14px'}}>
-                            <div className="sm-time-row" style={{display: 'flex', gap: '14px', alignItems: 'center'}}>
-                              <input type="text" className="sm-time-input" value={dayData.shift1Start || ''} onChange={e => handleHourChange(day, 'shift1Start', e.target.value)} disabled={!isEditingHours} style={styles.timeInput} />
-                              <span style={{fontWeight: '900', color: '#5a3a2a'}}>{t('pmToWord')}</span>
-                              <input type="text" className="sm-time-input" value={dayData.shift1End || ''} onChange={e => handleHourChange(day, 'shift1End', e.target.value)} disabled={!isEditingHours} style={styles.timeInput} />
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '14px' }}>
+                            <div className="sm-time-row" style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
+                              <input type="text" className="sm-time-input" aria-label={`${day} shift 1 start`} value={dayData.shift1Start || ''} onChange={e => handleHourChange(day, 'shift1Start', e.target.value)} disabled={!isEditingHours} style={styles.timeInput} />
+                              <span style={{ fontWeight: '800', color: '#475569' }}>{t('pmToWord')}</span>
+                              <input type="text" className="sm-time-input" aria-label={`${day} shift 1 end`} value={dayData.shift1End || ''} onChange={e => handleHourChange(day, 'shift1End', e.target.value)} disabled={!isEditingHours} style={styles.timeInput} />
                             </div>
-                            <div style={{textAlign: 'center', fontSize: '12px', fontWeight: '950', color: '#b45309', backgroundColor: '#fef3c7', padding: '8px', borderRadius: '8px', border: '1.5px dashed #f59e0b'}}>
+                            <div style={{ textAlign: 'center', fontSize: '12px', fontWeight: '800', color: '#b45309', backgroundColor: '#fffbeb', padding: '8px', borderRadius: '8px', border: '1.5px dashed #f59e0b' }}>
                               {t('smBreakPrefix')} {dayData.shift1End || '14:00'}–{dayData.shift2Start || '17:00'} ({breakDuration})
                             </div>
-                            <div className="sm-time-row" style={{display: 'flex', gap: '14px', alignItems: 'center'}}>
-                              <input type="text" className="sm-time-input" value={dayData.shift2Start || ''} onChange={e => handleHourChange(day, 'shift2Start', e.target.value)} disabled={!isEditingHours} style={styles.timeInput} />
-                              <span style={{fontWeight: '900', color: '#5a3a2a'}}>{t('pmToWord')}</span>
-                              <input type="text" className="sm-time-input" value={dayData.shift2End || ''} onChange={e => handleHourChange(day, 'shift2End', e.target.value)} disabled={!isEditingHours} style={styles.timeInput} />
+                            <div className="sm-time-row" style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
+                              <input type="text" className="sm-time-input" aria-label={`${day} shift 2 start`} value={dayData.shift2Start || ''} onChange={e => handleHourChange(day, 'shift2Start', e.target.value)} disabled={!isEditingHours} style={styles.timeInput} />
+                              <span style={{ fontWeight: '800', color: '#475569' }}>{t('pmToWord')}</span>
+                              <input type="text" className="sm-time-input" aria-label={`${day} shift 2 end`} value={dayData.shift2End || ''} onChange={e => handleHourChange(day, 'shift2End', e.target.value)} disabled={!isEditingHours} style={styles.timeInput} />
                             </div>
                           </div>
                         )}
@@ -791,21 +1229,21 @@ export default function SettingsModule() {
             {activeTab === 'tables' && (
               <div style={styles.sectionGroup}>
                 <div className="sm-banner" style={styles.serviceHoursBanner}>
-                  <div style={{display: 'flex', flexDirection: 'column', gap: '4px'}}>
-                    <div style={{fontWeight: '950', color: '#c2410c', fontSize: '15px'}}>{t('smAutoOpenQrTitle')}</div>
-                    <div style={{fontSize: '12px', color: '#7c2d12', fontWeight: '800'}}>{t('smAutoOpenQrDesc')}</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div style={{ fontWeight: '800', color: '#065f46', fontSize: '15px' }}>{t('smAutoOpenQrTitle')}</div>
+                    <div style={{ fontSize: '12px', color: '#047857', fontWeight: '700' }}>{t('smAutoOpenQrDesc')}</div>
                   </div>
-                  <input type="checkbox" checked={formData.areasAndTables?.autoOpenQrScan ?? true} onChange={e => handleAutoOpenToggle(e.target.checked)} style={{width: '22px', height: '22px', cursor: 'pointer', accentColor: '#ea580c'}} />
+                  <input type="checkbox" aria-label={t('smAutoOpenQrTitle')} checked={formData.areasAndTables?.autoOpenQrScan ?? true} onChange={e => handleAutoOpenToggle(e.target.checked)} style={{ width: '22px', height: '22px', cursor: 'pointer', accentColor: '#059669' }} />
                 </div>
 
-                <div style={{display: 'flex', justifyContent: 'flex-end', marginTop: '10px'}}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
                   <button type="button" onClick={() => setShowAddAreaBox(true)} className="sm-btn-primary" style={styles.addAreaBtn}>+ {t('smAddAreaBtn')}</button>
                 </div>
 
                 {showAddAreaBox && (
                   <div className="sm-card" style={styles.inlineCardForm}>
-                    <h4 style={{margin: '0 0 10px 0', fontSize: '15px', fontWeight: '950', color: '#2a1710'}}>{t('smAddNewAreaTitle')}</h4>
-                    <div className="sm-wrap" style={{display: 'flex', gap: '10px'}}>
+                    <h4 style={{ margin: '0 0 10px 0', fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{t('smAddNewAreaTitle')}</h4>
+                    <div className="sm-wrap" style={{ display: 'flex', gap: '10px' }}>
                       <input type="text" placeholder={t('smPhAreaName')} value={newAreaNameInput} onChange={e => setNewAreaNameInput(e.target.value)} style={styles.input} autoFocus />
                       <button type="button" onClick={handleSaveNewArea} className="sm-btn-primary" style={styles.saveInlineBtn}>{t('smSaveAreaBtn')}</button>
                       <button type="button" onClick={() => setShowAddAreaBox(false)} className="sm-btn-ghost" style={styles.cancelInlineBtn}>{t('cancelBtn')}</button>
@@ -815,24 +1253,24 @@ export default function SettingsModule() {
 
                 <div style={styles.noticeBanner}>{t('smQrNoticeBanner')}</div>
 
-                <div style={{display: 'flex', flexDirection: 'column', gap: '24px', marginTop: '10px'}}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', marginTop: '10px' }}>
                   {(formData.areasAndTables?.areas || []).map(area => (
                     <div key={area.id} className="sm-card" style={styles.areaContainer}>
                       <div className="sm-area-head" style={styles.areaHeader}>
-                        <div style={{display: 'flex', alignItems: 'center', gap: '12px'}}>
-                          <span style={{fontSize: '16px'}}>🪑</span>
-                          <span style={{fontWeight: '950', fontSize: '16px', color: '#2a1710'}}>{area.name}</span>
-                          <span style={{fontSize: '12px', color: '#8a6a58', fontWeight: '800'}}>({area.tables?.length || 0} {t('navTables').toLowerCase()})</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <span style={{ fontSize: '16px' }}>🪑</span>
+                          <span style={{ fontWeight: '800', fontSize: '16px', color: '#0f172a' }}>{area.name}</span>
+                          <span style={{ fontSize: '12px', color: '#475569', fontWeight: '700' }}>({area.tables?.length || 0} {t('navTables').toLowerCase()})</span>
                         </div>
                         <button type="button" onClick={() => setActiveAreaForTableBox(area.id)} className="sm-btn-primary" style={styles.addTableBtn}>+ {t('tbAddTableBtn')}</button>
                       </div>
 
                       {activeAreaForTableBox === area.id && (
-                        <div className="sm-card" style={{...styles.inlineCardForm, marginBottom: '16px'}}>
-                          <h4 style={{margin: '0 0 10px 0', fontSize: '14px', fontWeight: '950', color: '#2a1710'}}>{t('smAddTableInArea').replace('{area}', area.name)}</h4>
-                          <div className="sm-wrap" style={{display: 'flex', gap: '10px', flexWrap: 'wrap'}}>
-                            <input type="text" placeholder={t('smPhTableName')} value={newTableForm.name} onChange={e => setNewTableForm({...newTableForm, name: e.target.value})} style={{...styles.input, flex: 2}} autoFocus />
-                            <input type="number" placeholder={t('smPhPaxSeats')} value={newTableForm.pax} onChange={e => setNewTableForm({...newTableForm, pax: e.target.value})} style={{...styles.input, flex: 1}} />
+                        <div className="sm-card" style={{ ...styles.inlineCardForm, marginBottom: '16px' }}>
+                          <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>{t('smAddTableInArea').replace('{area}', area.name)}</h4>
+                          <div className="sm-wrap" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                            <input type="text" placeholder={t('smPhTableName')} value={newTableForm.name} onChange={e => setNewTableForm({ ...newTableForm, name: e.target.value })} style={{ ...styles.input, flex: 2 }} autoFocus />
+                            <input type="number" placeholder={t('smPhPaxSeats')} value={newTableForm.pax} onChange={e => setNewTableForm({ ...newTableForm, pax: e.target.value })} style={{ ...styles.input, flex: 1 }} />
                             <button type="button" onClick={e => handleSaveNewTable(e, area.id)} className="sm-btn-primary" style={styles.saveInlineBtn}>{t('smSaveTableBtn')}</button>
                             <button type="button" onClick={() => setActiveAreaForTableBox(null)} className="sm-btn-ghost" style={styles.cancelInlineBtn}>{t('cancelBtn')}</button>
                           </div>
@@ -842,22 +1280,34 @@ export default function SettingsModule() {
                       <div style={styles.tablesGrid}>
                         {(area.tables || []).map(tb => (
                           <div key={tb.id} className="sm-card sm-lift" style={styles.tableCard}>
-                            <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px'}}>
-                              <div style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-                                <span style={{fontWeight: '950', fontSize: '15px', color: '#2a1710'}}>{tb.name}</span>
-                                <span style={{backgroundColor: '#fff1e6', color: '#c2410c', padding: '2px 8px', borderRadius: '6px', fontSize: '10px', fontWeight: '900', border: '1px solid #fed7aa'}}># QR {tb.qrEnabled ? t('smQrOnShort') : t('smQrOffShort')}</span>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span style={{ fontWeight: '800', fontSize: '15px', color: '#0f172a' }}>{tb.name}</span>
+                                <span style={{ backgroundColor: '#ecfdf5', color: '#047857', padding: '2px 8px', borderRadius: '6px', fontSize: '10px', fontWeight: '800', border: '1px solid #a7f3d0' }}>
+                                  # QR {tb.qrEnabled ? t('smQrOnShort') : t('smQrOffShort')}
+                                </span>
                               </div>
-                              <button type="button" onClick={() => handleDeleteTable(area.id, tb.id)} className="sm-icon-btn" style={styles.iconBtn} title={t('tbDeleteTableBtn')}>🗑️</button>
+                              <button type="button" onClick={() => requestDeleteTable(area.id, tb)} className="sm-icon-btn" style={styles.iconBtn} title={t('tbDeleteTableBtn')} aria-label={`Delete table ${tb.name}`}>🗑️</button>
                             </div>
-                            <div style={{fontSize: '12px', color: '#6b4a38', fontWeight: '800', marginBottom: '14px'}}>
-                              {tb.pax} {t('tbPaxShort')} · <strong style={{color: tb.status === 'Occupied' ? '#dc2626' : '#059669'}}>{translateDbValue(tb.status || 'Available')}</strong>
+                            <div style={{ fontSize: '12px', color: '#475569', fontWeight: '700', marginBottom: '14px' }}>
+                              {tb.pax} {t('tbPaxShort')} · <strong style={{ color: tb.status === 'Occupied' ? '#dc2626' : '#059669' }}>{translateDbValue(tb.status || 'Available')}</strong>
                             </div>
-                            <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1.5px solid #fdeee3', paddingTop: '10px', gap: '8px', flexWrap: 'wrap'}}>
-                              <div style={{display: 'flex', alignItems: 'center', gap: '6px'}}>
-                                <input type="checkbox" checked={tb.qrEnabled ?? true} onChange={() => handleToggleTableQr(area.id, tb.id)} style={{width: '16px', height: '16px', cursor: 'pointer', accentColor: '#f97316'}} />
-                                <span style={{fontSize: '12px', fontWeight: '900', color: '#2a1710'}}>{t('smQrOrderingLabel')}</span>
-                              </div>
-                              <button type="button" onClick={() => alert(t('smViewQrAlert').replace('{name}', tb.name))} className="sm-btn-ghost" style={styles.viewQrBtn}>📱 {t('smViewQrBtn')}</button>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1.5px solid #f1f5f9', paddingTop: '10px', gap: '8px', flexWrap: 'wrap' }}>
+                              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                                <input type="checkbox" checked={tb.qrEnabled ?? true} onChange={() => handleToggleTableQr(area.id, tb.id)} style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#059669' }} />
+                                <span style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a' }}>{t('smQrOrderingLabel')}</span>
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  rememberFocus();
+                                  setQrPreviewModal({ areaName: area.name, table: tb });
+                                }}
+                                className="sm-btn-ghost"
+                                style={styles.viewQrBtn}
+                              >
+                                📱 {t('smViewQrBtn')}
+                              </button>
                             </div>
                           </div>
                         ))}
@@ -872,60 +1322,74 @@ export default function SettingsModule() {
             {activeTab === 'users' && (
               <div style={styles.sectionGroup}>
                 <h3 style={styles.sectionTitle}>👥 {t('smUsersFloorStaffTitle')}</h3>
-                <p style={{fontSize: '12px', color: '#8a6a58', fontWeight: '800', marginTop: '-8px', marginBottom: '16px'}}>
+                <p style={{ fontSize: '12.5px', color: '#475569', fontWeight: '600', marginTop: '-8px', marginBottom: '16px' }}>
                   {t('smUsersFloorStaffDesc')}
                 </p>
 
                 <div className="sm-card" style={styles.userAddCard}>
-                  <h4 style={{margin: '0 0 14px 0', fontSize: '14px', fontWeight: '950', color: '#2a1710'}}>{editingUserId ? `✏️ ${t('smEditUserCaptainTitle')}` : `👤 ${t('smAddUserTitle')}`}</h4>
+                  <h4 style={{ margin: '0 0 14px 0', fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>
+                    {editingUserId ? `✏️ ${t('smEditUserCaptainTitle')}` : `👤 ${t('smAddUserTitle')}`}
+                  </h4>
                   <div className="sm-user-grid">
-                    <div style={styles.fieldGroup}><label style={styles.label}>{t('smNameReq')}</label><input type="text" placeholder={t('smPhSampleName')} value={newUserForm.name} onChange={e => setNewUserForm({...newUserForm, name: e.target.value})} style={styles.input} /></div>
-                    <div style={styles.fieldGroup}><label style={styles.label}>{t('smUserIdReq')}</label><input type="text" placeholder="U01" value={newUserForm.userId} onChange={e => setNewUserForm({...newUserForm, userId: e.target.value})} style={styles.input} maxLength="5" /></div>
-                    <div style={styles.fieldGroup}><label style={styles.label}>{t('smPhoneNoLabel')}</label><input type="text" placeholder={t('posTenDigitMobile')} value={newUserForm.phone} onChange={e => setNewUserForm({...newUserForm, phone: e.target.value})} style={styles.input} /></div>
+                    <div style={styles.fieldGroup}><label style={styles.label}>{t('smNameReq')}</label><input type="text" placeholder={t('smPhSampleName')} value={newUserForm.name} onChange={e => setNewUserForm({ ...newUserForm, name: e.target.value })} style={styles.input} /></div>
+                    <div style={styles.fieldGroup}><label style={styles.label}>{t('smUserIdReq')}</label><input type="text" placeholder="U01" value={newUserForm.userId} onChange={e => setNewUserForm({ ...newUserForm, userId: e.target.value })} style={styles.input} maxLength="5" /></div>
+                    <div style={styles.fieldGroup}><label style={styles.label}>{t('smPhoneNoLabel')}</label><input type="text" placeholder={t('posTenDigitMobile')} value={newUserForm.phone} onChange={e => setNewUserForm({ ...newUserForm, phone: e.target.value })} style={styles.input} /></div>
                     <div style={styles.fieldGroup}>
                       <label style={styles.label}>{t('smRoleLabel')}</label>
-                      <select value={newUserForm.role} onChange={e => setNewUserForm({...newUserForm, role: e.target.value})} style={styles.input}>
+                      <select value={newUserForm.role} onChange={e => setNewUserForm({ ...newUserForm, role: e.target.value })} style={styles.input}>
                         <option value="Captain">{t('tbCaptainLabel')}</option>
                         <option value="Manager">{t('smRoleManager')}</option>
                         <option value="Admin">{t('adminRole')}</option>
                         <option value="Kitchen">{t('smRoleKitchen')}</option>
                       </select>
                     </div>
-                    <div style={{display: 'flex', gap: '6px'}}>
-                      <button type="button" onClick={handleSaveUser} className="sm-btn-primary" style={styles.addUserBtn}>{editingUserId ? t('tbUpdateCaptainBtn').split(' ')[0] : `+ ${t('posAddBtn')}`}</button>
-                      {editingUserId && (<button type="button" onClick={() => { setEditingUserId(null); setNewUserForm({ name: '', userId: '', role: 'Captain', phone: '' }); }} className="sm-btn-ghost" style={styles.cancelInlineBtn}>{t('cancelBtn')}</button>)}
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button type="button" onClick={handleSaveUser} className="sm-btn-primary" style={styles.addUserBtn}>
+                        {editingUserId ? t('tbUpdateCaptainBtn').split(' ')[0] : `+ ${t('posAddBtn')}`}
+                      </button>
+                      {editingUserId && (
+                        <button type="button" onClick={() => { setEditingUserId(null); setNewUserForm({ name: '', userId: '', role: 'Captain', phone: '' }); }} className="sm-btn-ghost" style={styles.cancelInlineBtn}>
+                          {t('cancelBtn')}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                <h4 style={{margin: '20px 0 12px 0', fontSize: '15px', fontWeight: '950', color: '#2a1710'}}>{t('users')} ({usersList.length})</h4>
+                <h4 style={{ margin: '20px 0 12px 0', fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{t('users')} ({usersList.length})</h4>
                 {usersList.length === 0 ? (
                   <div style={styles.emptyUsersBox}>{t('smNoUsersYet')}</div>
                 ) : (
-                  <div style={{display: 'flex', flexDirection: 'column', gap: '12px'}}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     {usersList.map(u => {
                       const uId = u.id || u._id;
                       const status = u.status || 'Active';
                       const isActive = status === 'Active';
                       return (
                         <div key={uId || u.name} className="sm-card sm-row-card" style={styles.userRowCard}>
-                          <div style={{display: 'flex', alignItems: 'center', gap: '14px'}}>
-                            <div style={styles.userAvatar}>{u.name.charAt(0).toUpperCase()}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                            <div style={styles.userAvatar}>{(u.name || '?').charAt(0).toUpperCase()}</div>
                             <div>
-                              <div style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-                                <span style={{fontWeight: '950', fontSize: '15px', color: '#2a1710'}}>{u.name}</span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span style={{ fontWeight: '800', fontSize: '15px', color: '#0f172a' }}>{u.name}</span>
                                 <span style={styles.userCodeBadge}>{u.userIdCode || 'U01'}</span>
                               </div>
-                              <div style={{fontSize: '12px', color: '#8a6a58', fontWeight: '800', marginTop: '3px'}}>
+                              <div style={{ fontSize: '12px', color: '#475569', fontWeight: '700', marginTop: '3px' }}>
                                 {translateDbValue(u.role || 'Captain')} {u.phone ? `· 📞 ${u.phone}` : ''}
                               </div>
                             </div>
                           </div>
-                          <div className="sm-wrap" style={{display: 'flex', alignItems: 'center', gap: '12px'}}>
-                            <span style={{backgroundColor: isActive ? '#dcfce7' : '#fee2e2', color: isActive ? '#15803d' : '#991b1b', padding: '4px 10px', borderRadius: '8px', fontSize: '11px', fontWeight: '950'}}>{isActive ? t('mnActiveStatus') : t('pmInactiveWord')}</span>
-                            <button type="button" onClick={() => { setEditingUserId(uId); setNewUserForm({ name: u.name || '', userId: u.userIdCode || '', role: u.role || 'Captain', phone: u.phone || '' }); }} className="sm-btn-link" style={styles.actionEditBtn}>{t('tbEditBtn')}</button>
-                            <button type="button" onClick={() => handleToggleUserStatus(uId)} className="sm-btn-ghost" style={styles.userToggleBtn}>{isActive ? t('smDeactivateBtn') : t('pmActivateBtn')}</button>
-                            <button type="button" onClick={() => handleDeleteUser(uId)} className="sm-icon-btn" style={styles.iconBtn} title={t('smDeleteUserTitle')}>🗑️</button>
+                          <div className="sm-wrap" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <span style={{ backgroundColor: isActive ? '#ecfdf5' : '#fef2f2', color: isActive ? '#065f46' : '#991b1b', border: `1px solid ${isActive ? '#a7f3d0' : '#fecaca'}`, padding: '4px 10px', borderRadius: '8px', fontSize: '11px', fontWeight: '800' }}>
+                              {isActive ? t('mnActiveStatus') : t('pmInactiveWord')}
+                            </span>
+                            <button type="button" onClick={() => { setEditingUserId(uId); setNewUserForm({ name: u.name || '', userId: u.userIdCode || '', role: u.role || 'Captain', phone: u.phone || '' }); }} className="sm-btn-link" style={styles.actionEditBtn}>
+                              {t('tbEditBtn')}
+                            </button>
+                            <button type="button" onClick={() => handleToggleUserStatus(uId)} className="sm-btn-ghost" style={styles.userToggleBtn}>
+                              {isActive ? t('smDeactivateBtn') : t('pmActivateBtn')}
+                            </button>
+                            <button type="button" onClick={() => requestDeleteUser(uId, u.name)} className="sm-icon-btn" style={styles.iconBtn} title={t('smDeleteUserTitle')} aria-label={`Delete ${u.name}`}>🗑️</button>
                           </div>
                         </div>
                       );
@@ -945,7 +1409,7 @@ export default function SettingsModule() {
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smPocPhoneLabel')}</label><input type="text" value={formData.deliveryConfig?.contactNumber || ''} onChange={e => handleDeliveryChange('contactNumber', e.target.value)} placeholder="+91..." style={styles.input} /></div>
                 </div>
 
-                <h3 style={{...styles.sectionTitle, marginTop: '28px'}}>📦 {t('smDeliveryMethodTitle')}</h3>
+                <h3 style={{ ...styles.sectionTitle, marginTop: '28px' }}>📦 {t('smDeliveryMethodTitle')}</h3>
                 <div style={styles.grid2}>
                   <div style={styles.fieldGroup}>
                     <label style={styles.label}>{t('smDeliveryPartnerLabel')}</label>
@@ -966,40 +1430,44 @@ export default function SettingsModule() {
                   </div>
                 </div>
 
-                <div className="sm-area-head" style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '28px', borderBottom: '2px solid #fed7aa', paddingBottom: '8px'}}>
-                  <h3 style={{fontSize: '17px', fontWeight: '950', color: '#2a1710', margin: 0}}>👥 {t('smDeliveryAgentsHeading')} ({formData.deliveryConfig?.agents?.length || 0})</h3>
+                <div className="sm-area-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '28px', borderBottom: '2px solid #e2e8f0', paddingBottom: '8px' }}>
+                  <h3 style={{ fontSize: '17px', fontWeight: '800', color: '#0f172a', margin: 0 }}>👥 {t('smDeliveryAgentsHeading')} ({formData.deliveryConfig?.agents?.length || 0})</h3>
                   <button type="button" onClick={() => setShowAddAgentBox(true)} className="sm-btn-primary" style={styles.addAreaBtn}>+ {t('smAddAgentBtn')}</button>
                 </div>
 
                 {showAddAgentBox && (
                   <div className="sm-card" style={styles.inlineCardForm}>
-                    <h4 style={{margin: '0 0 10px 0', fontSize: '15px', fontWeight: '950', color: '#2a1710'}}>{t('smAddNewAgentTitle')}</h4>
-                    <div className="sm-wrap" style={{display: 'flex', gap: '10px', flexWrap: 'wrap'}}>
-                      <input type="text" placeholder={t('smPhAgentNameReq')} value={newAgentForm.name} onChange={e => setNewAgentForm({...newAgentForm, name: e.target.value})} style={{...styles.input, flex: 2}} autoFocus />
-                      <input type="text" placeholder={t('smPhAgentPhone')} value={newAgentForm.phone} onChange={e => setNewAgentForm({...newAgentForm, phone: e.target.value})} style={{...styles.input, flex: 1.5}} />
-                      <input type="text" placeholder={t('smPhVehicleNo')} value={newAgentForm.vehicleNo} onChange={e => setNewAgentForm({...newAgentForm, vehicleNo: e.target.value})} style={{...styles.input, flex: 1.5}} />
+                    <h4 style={{ margin: '0 0 10px 0', fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{t('smAddNewAgentTitle')}</h4>
+                    <div className="sm-wrap" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                      <input type="text" placeholder={t('smPhAgentNameReq')} value={newAgentForm.name} onChange={e => setNewAgentForm({ ...newAgentForm, name: e.target.value })} style={{ ...styles.input, flex: 2 }} autoFocus />
+                      <input type="text" placeholder={t('smPhAgentPhone')} value={newAgentForm.phone} onChange={e => setNewAgentForm({ ...newAgentForm, phone: e.target.value })} style={{ ...styles.input, flex: 1.5 }} />
+                      <input type="text" placeholder={t('smPhVehicleNo')} value={newAgentForm.vehicleNo} onChange={e => setNewAgentForm({ ...newAgentForm, vehicleNo: e.target.value })} style={{ ...styles.input, flex: 1.5 }} />
                       <button type="button" onClick={handleSaveNewAgent} className="sm-btn-primary" style={styles.saveInlineBtn}>{t('smSaveAgentBtn')}</button>
                       <button type="button" onClick={() => setShowAddAgentBox(false)} className="sm-btn-ghost" style={styles.cancelInlineBtn}>{t('cancelBtn')}</button>
                     </div>
                   </div>
                 )}
 
-                <div style={{display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '10px'}}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '10px' }}>
                   {(formData.deliveryConfig?.agents || []).map(agent => (
                     <div key={agent.id} className="sm-card sm-row-card" style={styles.agentCard}>
-                      <div style={{display: 'flex', alignItems: 'center', gap: '12px'}}>
-                        <div style={{width: '36px', height: '36px', flexShrink: 0, borderRadius: '50%', backgroundColor: '#ffedd5', color: '#c2410c', border: '1.5px solid #fed7aa', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '950', fontSize: '14px'}}>
-                          {agent.name.charAt(0).toUpperCase()}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <div style={{ width: '36px', height: '36px', flexShrink: 0, borderRadius: '50%', backgroundColor: '#ecfdf5', color: '#047857', border: '1.5px solid #a7f3d0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '14px' }}>
+                          {(agent.name || '?').charAt(0).toUpperCase()}
                         </div>
                         <div>
-                          <div style={{fontWeight: '950', fontSize: '15px', color: '#2a1710'}}>{agent.name}</div>
-                          <div style={{fontSize: '12px', color: '#8a6a58', fontWeight: '800', marginTop: '2px'}}>📞 {agent.phone} · 🚗 {agent.vehicleNo || t('smNoVehicleNo')}</div>
+                          <div style={{ fontWeight: '800', fontSize: '15px', color: '#0f172a' }}>{agent.name}</div>
+                          <div style={{ fontSize: '12px', color: '#475569', fontWeight: '700', marginTop: '2px' }}>📞 {agent.phone} · 🚗 {agent.vehicleNo || t('smNoVehicleNo')}</div>
                         </div>
                       </div>
-                      <div className="sm-wrap" style={{display: 'flex', alignItems: 'center', gap: '14px'}}>
-                        <span style={{backgroundColor: agent.status === 'Available' ? '#dcfce7' : '#fee2e2', color: agent.status === 'Available' ? '#15803d' : '#991b1b', padding: '4px 10px', borderRadius: '8px', fontSize: '11px', fontWeight: '950'}}>{translateDbValue(agent.status || 'Available')}</span>
-                        <button type="button" onClick={() => handleToggleAgentStatus(agent.id)} className="sm-btn-ghost" style={styles.agentToggleBtn}>{agent.status === 'Available' ? t('smSetUnavailableBtn') : t('smSetAvailableBtn')}</button>
-                        <button type="button" onClick={() => handleDeleteAgent(agent.id)} className="sm-icon-btn" style={{background: 'none', border: 'none', cursor: 'pointer', fontSize: '16px'}} title={t('smDeleteAgentTitle')}>🗑️</button>
+                      <div className="sm-wrap" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                        <span style={{ backgroundColor: agent.status === 'Available' ? '#ecfdf5' : '#fef2f2', color: agent.status === 'Available' ? '#065f46' : '#991b1b', border: `1px solid ${agent.status === 'Available' ? '#a7f3d0' : '#fecaca'}`, padding: '4px 10px', borderRadius: '8px', fontSize: '11px', fontWeight: '800' }}>
+                          {translateDbValue(agent.status || 'Available')}
+                        </span>
+                        <button type="button" onClick={() => handleToggleAgentStatus(agent.id)} className="sm-btn-ghost" style={styles.agentToggleBtn}>
+                          {agent.status === 'Available' ? t('smSetUnavailableBtn') : t('smSetAvailableBtn')}
+                        </button>
+                        <button type="button" onClick={() => requestDeleteAgent(agent)} className="sm-icon-btn" style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '16px' }} title={t('smDeleteAgentTitle')} aria-label={`Delete agent ${agent.name}`}>🗑️</button>
                       </div>
                     </div>
                   ))}
@@ -1012,16 +1480,16 @@ export default function SettingsModule() {
               <div style={styles.sectionGroup}>
                 {taxFormMode === 'list' ? (
                   <>
-                    <div className="sm-area-head" style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px'}}>
+                    <div className="sm-area-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                       <div>
-                        <h3 style={{fontSize: '17px', fontWeight: '950', color: '#2a1710', margin: 0}}>{t('smTaxGroupsTitle')}</h3>
-                        <p style={{fontSize: '12px', color: '#8a6a58', fontWeight: '800', margin: '4px 0 0 0'}}>{t('smTaxGroupsDesc')}</p>
+                        <h3 style={{ fontSize: '17px', fontWeight: '800', color: '#0f172a', margin: 0 }}>{t('smTaxGroupsTitle')}</h3>
+                        <p style={{ fontSize: '12.5px', color: '#475569', fontWeight: '600', margin: '4px 0 0 0' }}>{t('smTaxGroupsDesc')}</p>
                       </div>
                       <button type="button" onClick={handleOpenAddTaxForm} className="sm-btn-primary" style={styles.addTaxGroupBtn}>+ {t('smNewTaxGroupBtn')}</button>
                     </div>
 
-                    <div style={{marginBottom: '20px', maxWidth: '360px'}}>
-                      <label style={{fontSize: '12px', fontWeight: '950', color: '#2a1710', display: 'block', marginBottom: '6px'}}>{t('smDefaultTaxGroupLabel')}</label>
+                    <div style={{ marginBottom: '20px', maxWidth: '360px' }}>
+                      <label style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '6px' }}>{t('smDefaultTaxGroupLabel')}</label>
                       <select value={formData.billingConfig?.defaultTaxGroup || 'Standard Restaurant (5%)'} onChange={e => handleBillingDefaultChange(e.target.value)} style={styles.input}>
                         <option value="No default">{t('smNoDefaultOpt')}</option>
                         {(formData.billingConfig?.taxGroups || []).map(tg => (
@@ -1040,25 +1508,27 @@ export default function SettingsModule() {
                             <th style={styles.th}>SGST</th>
                             <th style={styles.th}>{t('smHsnCodeCol')}</th>
                             <th style={styles.th}>{t('rpStatusCol')}</th>
-                            <th style={{...styles.th, textAlign: 'right'}}>{t('rpActionsCol')}</th>
+                            <th style={{ ...styles.th, textAlign: 'right' }}>{t('rpActionsCol')}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {(formData.billingConfig?.taxGroups || []).map(tg => (
                             <tr key={tg.id} className="sm-tr" style={styles.tableRow}>
-                              <td style={styles.td}><strong style={{color: '#2a1710'}}>{tg.name}</strong></td>
+                              <td style={styles.td}><strong style={{ color: '#0f172a' }}>{tg.name}</strong></td>
                               <td style={styles.td}>{tg.rate}%</td>
                               <td style={styles.td}>{tg.cgst}%</td>
                               <td style={styles.td}>{tg.sgst}%</td>
                               <td style={styles.td}>{tg.hsnCode}</td>
                               <td style={styles.td}>
-                                <span style={{backgroundColor: tg.status === 'Active' ? '#dcfce7' : '#fee2e2', color: tg.status === 'Active' ? '#15803d' : '#991b1b', padding: '4px 10px', borderRadius: '8px', fontSize: '11px', fontWeight: '950'}}>{tg.status === 'Active' ? t('mnActiveStatus') : t('pmInactiveWord')}</span>
+                                <span style={{ backgroundColor: tg.status === 'Active' ? '#ecfdf5' : '#fef2f2', color: tg.status === 'Active' ? '#065f46' : '#991b1b', border: `1px solid ${tg.status === 'Active' ? '#a7f3d0' : '#fecaca'}`, padding: '4px 10px', borderRadius: '8px', fontSize: '11px', fontWeight: '800' }}>
+                                  {tg.status === 'Active' ? t('mnActiveStatus') : t('pmInactiveWord')}
+                                </span>
                               </td>
-                              <td style={{...styles.td, textAlign: 'right'}}>
-                                <div style={{display: 'flex', gap: '6px', justifyContent: 'flex-end', alignItems: 'center'}}>
+                              <td style={{ ...styles.td, textAlign: 'right' }}>
+                                <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', alignItems: 'center' }}>
                                   <button type="button" onClick={() => handleOpenEditTaxForm(tg)} className="sm-btn-link" style={styles.actionEditBtn}>{t('tbEditBtn')}</button>
                                   <button type="button" onClick={() => handleToggleTaxGroupStatus(tg.id)} className="sm-btn-link" style={styles.actionDeactivateBtn}>{tg.status === 'Active' ? t('smDeactivateBtn') : t('pmActivateBtn')}</button>
-                                  <button type="button" onClick={() => handleDeleteTaxGroup(tg.id)} className="sm-btn-link" style={styles.actionDeleteBtn}>{t('tbDeleteBtn')}</button>
+                                  <button type="button" onClick={() => requestDeleteTaxGroup(tg)} className="sm-btn-link" style={styles.actionDeleteBtn}>{t('tbDeleteBtn')}</button>
                                 </div>
                               </td>
                             </tr>
@@ -1069,23 +1539,23 @@ export default function SettingsModule() {
                   </>
                 ) : (
                   <div className="sm-card" style={styles.screenCardForm}>
-                    <div className="sm-area-head" style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '2px solid #fed7aa', paddingBottom: '12px'}}>
+                    <div className="sm-area-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '2px solid #e2e8f0', paddingBottom: '12px' }}>
                       <div>
-                        <h3 style={{margin: '0 0 4px 0', fontSize: '18px', fontWeight: '950', color: '#2a1710'}}>{taxFormMode === 'add' ? t('smNewTaxGroupTitle') : t('smEditTaxGroupTitle')}</h3>
-                        <p style={{margin: 0, fontSize: '12px', color: '#8a6a58', fontWeight: '800'}}>{t('smCgstSgstAutoHint')}</p>
+                        <h3 style={{ margin: '0 0 4px 0', fontSize: '18px', fontWeight: '800', color: '#0f172a' }}>{taxFormMode === 'add' ? t('smNewTaxGroupTitle') : t('smEditTaxGroupTitle')}</h3>
+                        <p style={{ margin: 0, fontSize: '12px', color: '#475569', fontWeight: '600' }}>{t('smCgstSgstAutoHint')}</p>
                       </div>
-                      <button type="button" onClick={() => setTaxFormMode('list')} className="sm-icon-btn" style={{background: 'none', border: 'none', fontSize: '18px', fontWeight: '950', cursor: 'pointer', color: '#8a6a58'}}>✕</button>
+                      <button type="button" onClick={() => setTaxFormMode('list')} className="sm-icon-btn" aria-label="Close tax form" style={{ background: 'none', border: 'none', fontSize: '18px', fontWeight: '800', cursor: 'pointer', color: '#475569' }}>✕</button>
                     </div>
 
-                    <div style={{display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '600px'}}>
-                      <div style={styles.fieldGroup}><label style={styles.label}>{t('smGroupNameReq')}</label><input type="text" placeholder={t('smPhTaxGroupName')} value={taxFormData.name} onChange={e => setTaxFormData({...taxFormData, name: e.target.value})} style={styles.input} required /></div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '600px' }}>
+                      <div style={styles.fieldGroup}><label style={styles.label}>{t('smGroupNameReq')}</label><input type="text" placeholder={t('smPhTaxGroupName')} value={taxFormData.name} onChange={e => setTaxFormData({ ...taxFormData, name: e.target.value })} style={styles.input} required /></div>
                       <div style={styles.fieldGroup}><label style={styles.label}>{t('smTaxRatePctReq')}</label><input type="number" placeholder="e.g. 5, 12, 18" value={taxFormData.rate} onChange={e => handleTaxRateChange(e.target.value)} style={styles.input} required /></div>
                       <div style={styles.grid2}>
-                        <div style={styles.fieldGroup}><label style={styles.label}>CGST %</label><input type="text" value={taxFormData.cgst} onChange={e => setTaxFormData({...taxFormData, cgst: e.target.value})} style={{...styles.input, backgroundColor: '#fff8f3'}} /></div>
-                        <div style={styles.fieldGroup}><label style={styles.label}>SGST %</label><input type="text" value={taxFormData.sgst} onChange={e => setTaxFormData({...taxFormData, sgst: e.target.value})} style={{...styles.input, backgroundColor: '#fff8f3'}} /></div>
+                        <div style={styles.fieldGroup}><label style={styles.label}>CGST %</label><input type="text" value={taxFormData.cgst} onChange={e => setTaxFormData({ ...taxFormData, cgst: e.target.value })} style={{ ...styles.input, backgroundColor: '#f8fafc' }} /></div>
+                        <div style={styles.fieldGroup}><label style={styles.label}>SGST %</label><input type="text" value={taxFormData.sgst} onChange={e => setTaxFormData({ ...taxFormData, sgst: e.target.value })} style={{ ...styles.input, backgroundColor: '#f8fafc' }} /></div>
                       </div>
-                      <div style={styles.fieldGroup}><label style={styles.label}>{t('smHsnSacReq')}</label><input type="text" value={taxFormData.hsnCode} onChange={e => setTaxFormData({...taxFormData, hsnCode: e.target.value})} style={styles.input} required /></div>
-                      <div style={{display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '10px', flexWrap: 'wrap'}}>
+                      <div style={styles.fieldGroup}><label style={styles.label}>{t('smHsnSacReq')}</label><input type="text" value={taxFormData.hsnCode} onChange={e => setTaxFormData({ ...taxFormData, hsnCode: e.target.value })} style={styles.input} required /></div>
+                      <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '10px', flexWrap: 'wrap' }}>
                         <button type="button" onClick={() => setTaxFormMode('list')} className="sm-btn-ghost" style={styles.cancelFormBtn}>{t('cancelBtn')}</button>
                         <button type="button" onClick={handleSaveTaxGroup} className="sm-btn-primary" style={styles.saveFormBtn}>{t('smSaveTaxGroupBtn')}</button>
                       </div>
@@ -1116,85 +1586,88 @@ export default function SettingsModule() {
           </form>
         </div>
       </div>
+
+      {confirmModalNode}
+      {qrModalNode}
+      {toastNode}
     </div>
   );
 }
 
 /* =====================================================================
-   STYLES  (flame palette: orange #f97316 / amber #fb923c / deep #ea580c /
-   red-orange #ef4444 on warm cream surfaces, dark warm-brown ink #2a1710)
+   STYLES  (Unified Emerald + Cool Slate palette matching all modules)
    Keys are unchanged because AdvancedSettingsTab reuses several of them.
    ===================================================================== */
 
 const styles = {
-  container: { display: 'flex', flexDirection: 'column', flex: 1, padding: '24px', background: 'linear-gradient(160deg,#fff7ed 0%,#fff1e6 45%,#ffe8d6 100%)', overflowY: 'auto', boxSizing: 'border-box', textAlign: 'left' },
-  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', background: 'linear-gradient(180deg,#ffffff 0%,#fff9f5 100%)', padding: '16px 24px', borderRadius: '16px', border: '2px solid #f4e1d3', boxShadow: '0 6px 18px -8px rgba(249,115,22,0.18)' },
-  title: { margin: '0 0 4px 0', fontSize: '22px', fontWeight: '950', color: '#2a1710' },
-  subtitle: { fontSize: '12px', color: '#6b4a38', fontWeight: '800', wordBreak: 'break-word' },
-  statusBadge: { backgroundColor: '#dcfce7', color: '#15803d', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: '950', border: '1.5px solid #86efac', whiteSpace: 'nowrap' },
-  saveBtn: { backgroundColor: '#f97316', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '10px', fontWeight: '950', fontSize: '13px', cursor: 'pointer', boxShadow: '0 4px 12px rgba(249,115,22,0.30)' },
-  alert: { padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px', fontWeight: '900', border: '2px solid' },
+  container: { display: 'flex', flexDirection: 'column', flex: 1, padding: '24px', background: 'linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%)', overflowY: 'auto', boxSizing: 'border-box', textAlign: 'left', color: '#0f172a' },
+  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', background: '#ffffff', padding: '16px 24px', borderRadius: '16px', border: '1.5px solid #e2e8f0', boxShadow: '0 4px 16px -8px rgba(15, 23, 42, 0.08)' },
+  title: { margin: '0 0 4px 0', fontSize: '22px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.02em' },
+  subtitle: { fontSize: '12.5px', color: '#475569', fontWeight: '600', wordBreak: 'break-word' },
+  statusBadge: { backgroundColor: '#ecfdf5', color: '#065f46', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: '800', border: '1.5px solid #a7f3d0', whiteSpace: 'nowrap' },
+  saveBtn: { backgroundColor: '#059669', color: '#ffffff', border: 'none', padding: '10px 20px', borderRadius: '10px', fontWeight: '800', fontSize: '13px', cursor: 'pointer', boxShadow: '0 4px 12px rgba(5, 150, 105, 0.25)' },
+  alert: { padding: '12px 16px', borderRadius: '10px', marginBottom: '16px', fontSize: '13px', fontWeight: '800', border: '2px solid' },
   layout: { display: 'flex', gap: '24px', flex: 1, alignItems: 'flex-start' },
-  sidebar: { width: '260px', flexShrink: 0, background: 'linear-gradient(180deg,#ffffff 0%,#fff9f5 100%)', borderRadius: '16px', border: '2px solid #f4e1d3', padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px', boxShadow: '0 6px 18px -10px rgba(249,115,22,0.18)' },
-  sidebarBtn: { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 16px', backgroundColor: 'transparent', border: '2px solid transparent', borderRadius: '10px', fontWeight: '900', fontSize: '13px', color: '#3a2216', cursor: 'pointer', textAlign: 'left', width: '100%' },
-  activeSidebarBtn: { backgroundColor: '#fff7ed', color: '#c2410c', borderColor: '#f97316' },
-  contentPanel: { flex: 1, minWidth: 0, background: 'linear-gradient(180deg,#ffffff 0%,#fffaf6 100%)', borderRadius: '16px', border: '2px solid #f4e1d3', padding: '24px', minHeight: '600px', boxShadow: '0 6px 18px -10px rgba(249,115,22,0.18)' },
+  sidebar: { width: '260px', flexShrink: 0, background: '#ffffff', borderRadius: '16px', border: '1.5px solid #e2e8f0', padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px', boxShadow: '0 4px 16px -10px rgba(15, 23, 42, 0.08)' },
+  sidebarBtn: { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 16px', backgroundColor: 'transparent', border: '1.5px solid transparent', borderRadius: '10px', fontWeight: '800', fontSize: '13px', color: '#334155', cursor: 'pointer', textAlign: 'left', width: '100%' },
+  activeSidebarBtn: { backgroundColor: '#ecfdf5', color: '#065f46', borderColor: '#059669' },
+  contentPanel: { flex: 1, minWidth: 0, background: '#ffffff', borderRadius: '16px', border: '1.5px solid #e2e8f0', padding: '24px', minHeight: '600px', boxShadow: '0 4px 16px -10px rgba(15, 23, 42, 0.08)' },
   formContainer: { display: 'flex', flexDirection: 'column', gap: '20px' },
   sectionGroup: { display: 'flex', flexDirection: 'column', gap: '16px' },
-  sectionTitle: { fontSize: '17px', fontWeight: '950', color: '#2a1710', margin: '0 0 12px 0', borderBottom: '2px solid #fed7aa', paddingBottom: '8px' },
+  sectionTitle: { fontSize: '17px', fontWeight: '800', color: '#0f172a', margin: '0 0 12px 0', borderBottom: '2px solid #e2e8f0', paddingBottom: '8px' },
   grid2: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '16px' },
   grid3: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '16px' },
   fieldGroup: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 },
-  label: { fontSize: '12px', fontWeight: '950', color: '#2a1710' },
-  input: { padding: '10px 14px', borderRadius: '10px', border: '2px solid #e8c9b3', fontSize: '13px', fontWeight: '900', color: '#2a1710', outline: 'none', backgroundColor: '#fff', width: '100%', boxSizing: 'border-box' },
-  subTabBtn: { border: 'none', padding: '8px 16px', fontSize: '13px', fontWeight: '950', cursor: 'pointer', borderRadius: '8px' },
-  infoBox: { backgroundColor: '#fff8f3', border: '1.5px solid #f4e1d3', borderRadius: '14px', padding: '16px' },
-  refreshBtn: { marginTop: '10px', backgroundColor: '#fff', color: '#5a3a2a', border: '1.5px solid #e8c9b3', padding: '6px 12px', borderRadius: '8px', fontWeight: '900', fontSize: '11px', cursor: 'pointer' },
-  addAreaBtn: { backgroundColor: '#f97316', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '8px', fontWeight: '900', fontSize: '12px', cursor: 'pointer' },
-  toggleRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#fff', padding: '10px 14px', borderRadius: '10px', border: '1px solid #f4e1d3' },
-  toggleLabel: { fontSize: '13px', fontWeight: '900', color: '#2a1710' },
-  checkbox: { width: '16px', height: '16px', cursor: 'pointer', accentColor: '#f97316' },
-  ruleCard: { backgroundColor: '#fff8f3', border: '1.5px solid #f4e1d3', borderRadius: '16px', padding: '20px' },
-  ruleLabel: { fontSize: '12px', fontWeight: '950', color: '#2a1710', display: 'block', marginBottom: '8px' },
-  radioLabel: { fontSize: '12px', fontWeight: '800', color: '#5a3a2a', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' },
-  centerMsg: { padding: '40px', textAlign: 'center', fontWeight: '900', color: '#5a3a2a' },
-  serviceHoursBanner: { background: 'linear-gradient(135deg,#fff7ed,#ffedd5)', border: '2px solid #fdba74', borderRadius: '12px', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' },
-  editHoursBtn: { backgroundColor: '#fff', color: '#c2410c', border: '2px solid #fb923c', padding: '8px 16px', borderRadius: '10px', fontWeight: '950', fontSize: '12px', cursor: 'pointer' },
-  dayCard: { background: 'linear-gradient(180deg,#ffffff 0%,#fff8f3 100%)', border: '2px solid #f4e1d3', borderRadius: '14px', padding: '18px' },
-  dayCardHover: { borderColor: '#fdba74', boxShadow: '0 14px 30px -16px rgba(249,115,22,0.5)' },
+  label: { fontSize: '12px', fontWeight: '800', color: '#0f172a' },
+  input: { padding: '10px 14px', borderRadius: '10px', border: '1.5px solid #cbd5e1', fontSize: '13px', fontWeight: '700', color: '#0f172a', outline: 'none', backgroundColor: '#ffffff', width: '100%', boxSizing: 'border-box' },
+  subTabBtn: { border: 'none', padding: '8px 16px', fontSize: '13px', fontWeight: '800', cursor: 'pointer', borderRadius: '8px' },
+  infoBox: { backgroundColor: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '14px', padding: '16px' },
+  refreshBtn: { marginTop: '10px', backgroundColor: '#ffffff', color: '#0f172a', border: '1.5px solid #cbd5e1', padding: '6px 12px', borderRadius: '8px', fontWeight: '800', fontSize: '11px', cursor: 'pointer' },
+  addAreaBtn: { backgroundColor: '#059669', color: '#ffffff', border: 'none', padding: '8px 16px', borderRadius: '10px', fontWeight: '800', fontSize: '12px', cursor: 'pointer' },
+  toggleRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#ffffff', padding: '10px 14px', borderRadius: '10px', border: '1px solid #e2e8f0' },
+  toggleLabel: { fontSize: '13px', fontWeight: '800', color: '#0f172a' },
+  checkbox: { width: '16px', height: '16px', cursor: 'pointer', accentColor: '#059669' },
+  ruleCard: { backgroundColor: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '16px', padding: '20px' },
+  ruleLabel: { fontSize: '12px', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '8px' },
+  radioLabel: { fontSize: '12px', fontWeight: '700', color: '#334155', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' },
+  centerMsg: { padding: '40px', textAlign: 'center', fontWeight: '800', color: '#334155' },
+  serviceHoursBanner: { background: 'linear-gradient(135deg, #ecfdf5, #d1fae5)', border: '1.5px solid #6ee7b7', borderRadius: '14px', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' },
+  editHoursBtn: { backgroundColor: '#ffffff', color: '#047857', border: '1.5px solid #10b981', padding: '8px 16px', borderRadius: '10px', fontWeight: '800', fontSize: '12px', cursor: 'pointer' },
+  dayCard: { background: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '14px', padding: '18px' },
+  dayCardHover: { borderColor: '#6ee7b7', boxShadow: '0 10px 24px -14px rgba(5, 150, 105, 0.35)' },
   dayCardHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' },
-  timeInput: { padding: '8px 14px', borderRadius: '8px', border: '2px solid #e8c9b3', fontSize: '13px', fontWeight: '900', color: '#2a1710', backgroundColor: '#fff', width: '150px', outline: 'none', boxSizing: 'border-box' },
-  noticeBanner: { backgroundColor: '#fef2f2', border: '1.5px solid #fecaca', color: '#991b1b', padding: '12px 16px', borderRadius: '10px', fontSize: '12px', fontWeight: '800', lineHeight: 1.5 },
-  areaContainer: { background: 'linear-gradient(180deg,#ffffff 0%,#fff8f3 100%)', border: '2px solid #f4e1d3', borderRadius: '14px', padding: '16px' },
-  areaHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', borderBottom: '1.5px solid #fed7aa', paddingBottom: '10px', gap: '10px' },
-  addTableBtn: { backgroundColor: '#f97316', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: '900', fontSize: '11px', cursor: 'pointer' },
+  timeInput: { padding: '8px 14px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '13px', fontWeight: '700', color: '#0f172a', backgroundColor: '#ffffff', width: '150px', outline: 'none', boxSizing: 'border-box' },
+  noticeBanner: { backgroundColor: '#fef2f2', border: '1.5px solid #fecaca', color: '#991b1b', padding: '12px 16px', borderRadius: '10px', fontSize: '12px', fontWeight: '700', lineHeight: 1.5 },
+  areaContainer: { background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '14px', padding: '16px' },
+  areaHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', borderBottom: '1.5px solid #e2e8f0', paddingBottom: '10px', gap: '10px' },
+  addTableBtn: { backgroundColor: '#059669', color: '#ffffff', border: 'none', padding: '7px 13px', borderRadius: '8px', fontWeight: '800', fontSize: '11.5px', cursor: 'pointer' },
   tablesGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: '14px' },
-  tableCard: { backgroundColor: '#fff', border: '2px solid #f4e1d3', borderRadius: '12px', padding: '14px' },
+  tableCard: { backgroundColor: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '12px', padding: '14px' },
   iconBtn: { backgroundColor: 'transparent', border: 'none', cursor: 'pointer', fontSize: '14px' },
-  viewQrBtn: { backgroundColor: '#fff8f3', color: '#2a1710', border: '1.5px solid #e8c9b3', padding: '4px 10px', borderRadius: '6px', fontWeight: '900', fontSize: '11px', cursor: 'pointer' },
-  agentCard: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', background: 'linear-gradient(180deg,#ffffff 0%,#fff8f3 100%)', border: '2px solid #f4e1d3', borderRadius: '14px', padding: '16px' },
-  agentToggleBtn: { backgroundColor: '#fff', color: '#2a1710', border: '1.5px solid #e8c9b3', padding: '6px 14px', borderRadius: '8px', fontWeight: '950', fontSize: '11px', cursor: 'pointer' },
-  addTaxGroupBtn: { backgroundColor: '#ef4444', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '8px', fontWeight: '900', fontSize: '12px', cursor: 'pointer' },
-  tableWrapper: { width: '100%', overflowX: 'auto', border: '2px solid #f4e1d3', borderRadius: '12px', backgroundColor: '#fff' },
+  viewQrBtn: { backgroundColor: '#f8fafc', color: '#0f172a', border: '1.5px solid #cbd5e1', padding: '4px 10px', borderRadius: '8px', fontWeight: '800', fontSize: '11px', cursor: 'pointer' },
+  agentCard: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', background: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '14px', padding: '16px' },
+  agentToggleBtn: { backgroundColor: '#f8fafc', color: '#0f172a', border: '1.5px solid #cbd5e1', padding: '6px 14px', borderRadius: '8px', fontWeight: '800', fontSize: '11px', cursor: 'pointer' },
+  addTaxGroupBtn: { backgroundColor: '#059669', color: '#ffffff', border: 'none', padding: '9px 16px', borderRadius: '10px', fontWeight: '800', fontSize: '12px', cursor: 'pointer' },
+  tableWrapper: { width: '100%', overflowX: 'auto', border: '1.5px solid #e2e8f0', borderRadius: '12px', backgroundColor: '#ffffff' },
   table: { width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' },
-  tableHeaderRow: { backgroundColor: '#fff3e8', borderBottom: '2px solid #fed7aa' },
-  th: { padding: '12px 16px', fontWeight: '950', color: '#6b4a38', whiteSpace: 'nowrap' },
-  tableRow: { borderBottom: '1px solid #fdeee3' },
-  td: { padding: '14px 16px', fontWeight: '800', color: '#5a3a2a' },
-  actionEditBtn: { background: 'none', border: 'none', color: '#ea580c', fontWeight: '900', cursor: 'pointer' },
-  actionDeactivateBtn: { background: 'none', border: 'none', color: '#d97706', fontWeight: '900', cursor: 'pointer' },
-  actionDeleteBtn: { background: 'none', border: 'none', color: '#dc2626', fontWeight: '900', cursor: 'pointer' },
-  inlineCardForm: { backgroundColor: '#fff', border: '2px solid #fdba74', borderRadius: '12px', padding: '16px', marginBottom: '16px' },
-  saveInlineBtn: { backgroundColor: '#f97316', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '8px', fontWeight: '950', fontSize: '12px', cursor: 'pointer' },
-  cancelInlineBtn: { backgroundColor: '#fdeee3', color: '#5a3a2a', border: '1.5px solid #e8c9b3', padding: '8px 14px', borderRadius: '8px', fontWeight: '950', fontSize: '12px', cursor: 'pointer' },
-  screenCardForm: { backgroundColor: '#fff', border: '2.5px solid #f4e1d3', borderRadius: '16px', padding: '24px' },
-  saveFormBtn: { backgroundColor: '#ef4444', color: '#fff', border: 'none', padding: '11px 22px', borderRadius: '10px', fontWeight: '950', fontSize: '13px', cursor: 'pointer' },
-  cancelFormBtn: { backgroundColor: '#fff', color: '#5a3a2a', border: '2px solid #e8c9b3', padding: '11px 18px', borderRadius: '10px', fontWeight: '950', fontSize: '13px', cursor: 'pointer' },
-  userAddCard: { background: 'linear-gradient(180deg,#ffffff 0%,#fff8f3 100%)', border: '1.5px solid #f4e1d3', borderRadius: '16px', padding: '20px' },
-  addUserBtn: { backgroundColor: '#f97316', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '10px', fontWeight: '950', fontSize: '13px', cursor: 'pointer', height: '41px' },
-  emptyUsersBox: { textAlign: 'center', color: '#8a6a58', fontSize: '14px', fontWeight: '800', padding: '32px', backgroundColor: '#fff8f3', borderRadius: '14px', border: '2px dashed #e8c9b3' },
-  userRowCard: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', backgroundColor: '#fff', border: '1.5px solid #f4e1d3', borderRadius: '14px', padding: '14px 18px' },
-  userAvatar: { width: '38px', height: '38px', flexShrink: 0, borderRadius: '50%', backgroundColor: '#fff1e6', color: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '950', fontSize: '15px', border: '1.5px solid #fed7aa' },
-  userCodeBadge: { backgroundColor: '#fff1e6', color: '#c2410c', padding: '2px 8px', borderRadius: '6px', fontSize: '10px', fontWeight: '900', border: '1px solid #fed7aa' },
-  userToggleBtn: { backgroundColor: '#fff8f3', color: '#2a1710', border: '1.5px solid #e8c9b3', padding: '6px 12px', borderRadius: '8px', fontWeight: '900', fontSize: '11px', cursor: 'pointer' }
+  tableHeaderRow: { backgroundColor: '#f8fafc', borderBottom: '1.5px solid #cbd5e1' },
+  th: { padding: '12px 16px', fontWeight: '800', color: '#1e293b', whiteSpace: 'nowrap' },
+  tableRow: { borderBottom: '1px solid #e2e8f0' },
+  td: { padding: '14px 16px', fontWeight: '600', color: '#334155' },
+  actionEditBtn: { background: 'none', border: 'none', color: '#2563eb', fontWeight: '800', cursor: 'pointer' },
+  actionDeactivateBtn: { background: 'none', border: 'none', color: '#d97706', fontWeight: '800', cursor: 'pointer' },
+  actionDeleteBtn: { background: 'none', border: 'none', color: '#dc2626', fontWeight: '800', cursor: 'pointer' },
+  inlineCardForm: { backgroundColor: '#ffffff', border: '1.5px solid #6ee7b7', borderRadius: '12px', padding: '16px', marginBottom: '16px' },
+  saveInlineBtn: { backgroundColor: '#059669', color: '#ffffff', border: 'none', padding: '8px 16px', borderRadius: '8px', fontWeight: '800', fontSize: '12px', cursor: 'pointer' },
+  cancelInlineBtn: { backgroundColor: '#f1f5f9', color: '#0f172a', border: '1.5px solid #cbd5e1', padding: '8px 14px', borderRadius: '8px', fontWeight: '800', fontSize: '12px', cursor: 'pointer' },
+  screenCardForm: { backgroundColor: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '16px', padding: '24px' },
+  saveFormBtn: { backgroundColor: '#059669', color: '#ffffff', border: 'none', padding: '11px 22px', borderRadius: '10px', fontWeight: '800', fontSize: '13px', cursor: 'pointer' },
+  cancelFormBtn: { backgroundColor: '#f1f5f9', color: '#0f172a', border: '1.5px solid #cbd5e1', padding: '10px 18px', borderRadius: '10px', fontWeight: '800', fontSize: '13px', cursor: 'pointer' },
+  userAddCard: { background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '16px', padding: '20px' },
+  addUserBtn: { backgroundColor: '#059669', color: '#ffffff', border: 'none', padding: '10px 20px', borderRadius: '10px', fontWeight: '800', fontSize: '13px', cursor: 'pointer', height: '41px' },
+  emptyUsersBox: { textAlign: 'center', color: '#475569', fontSize: '14px', fontWeight: '700', padding: '32px', backgroundColor: '#f8fafc', borderRadius: '14px', border: '2px dashed #cbd5e1' },
+  userRowCard: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', backgroundColor: '#ffffff', border: '1.5px solid #e2e8f0', borderRadius: '14px', padding: '14px 18px' },
+  userAvatar: { width: '38px', height: '38px', flexShrink: 0, borderRadius: '50%', backgroundColor: '#ecfdf5', color: '#047857', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '15px', border: '1.5px solid #a7f3d0' },
+  userCodeBadge: { backgroundColor: '#ecfdf5', color: '#047857', padding: '2px 8px', borderRadius: '6px', fontSize: '10px', fontWeight: '800', border: '1px solid #a7f3d0' },
+  userToggleBtn: { backgroundColor: '#f8fafc', color: '#0f172a', border: '1.5px solid #cbd5e1', padding: '6px 12px', borderRadius: '8px', fontWeight: '800', fontSize: '11px', cursor: 'pointer' }
 };
