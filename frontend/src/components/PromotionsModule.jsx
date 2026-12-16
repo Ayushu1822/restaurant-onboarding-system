@@ -86,7 +86,7 @@ export default function PromotionsModule() {
 
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [showPromoModal, setShowPromoModal] = useState(false);
-  const [confirmDialog, setConfirmDialog] = useState(null); // { title, message, confirmLabel, onConfirm }
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   const [editingGroup, setEditingGroup] = useState(null);
   const [editingPromo, setEditingPromo] = useState(null);
@@ -194,7 +194,7 @@ export default function PromotionsModule() {
     restoreFocus();
   }, []);
 
-  // Trap keyboard Tab inside whichever modal is open & handle Escape / Alt shortcuts
+  // Trap keyboard Tab inside whichever modal is open
   useEffect(() => {
     const activeModalNode = confirmDialog
       ? confirmModalRef.current
@@ -397,7 +397,7 @@ export default function PromotionsModule() {
     }
   };
 
-  // In-app confirmation for Group deletion (no Chrome window.confirm)
+  // In-app confirmation for Group deletion
   const requestDeleteGroup = (groupObj, localizedName) => {
     const gId = getGroupId(groupObj);
     rememberFocus();
@@ -602,7 +602,7 @@ export default function PromotionsModule() {
     }
   };
 
-  // In-app confirmation & 404-safe Offer deletion (no Chrome window.confirm or 404 error toast)
+  // In-app confirmation & 404-safe Offer deletion
   const requestDeletePromo = (promoObj) => {
     const promoId = getPromoId(promoObj);
     rememberFocus();
@@ -613,7 +613,6 @@ export default function PromotionsModule() {
       onConfirm: async () => {
         closeConfirmDialog();
 
-        // Remove immediately from UI if local-only or missing DB ID
         if (!promoId || String(promoId).startsWith('promo_')) {
           setPromotions(prev => prev.filter(p => getPromoId(p) !== promoId));
           showToast(t('pmPromoDeletedToast'), 'error');
@@ -631,7 +630,6 @@ export default function PromotionsModule() {
             }
           );
 
-          // If endpoint ignores or rejects query param, retry clean path
           if (res.status === 404) {
             res = await fetch(`${API_BASE_URL}/api/v1/promotions/${encodedId}`, {
               method: 'DELETE',
@@ -639,7 +637,6 @@ export default function PromotionsModule() {
             });
           }
 
-          // Treat 404 cleanly (already removed or not found on server) so no 404 error pops up
           if (!res.ok && res.status !== 404) {
             throw new Error(await parseErrorResponse(res, 'Failed to delete promotion'));
           }
@@ -684,6 +681,24 @@ export default function PromotionsModule() {
             <h1 className="pm-title">{t('navPromotions')}</h1>
           </div>
           <p className="pm-sub">{t('pmSubtitle')}</p>
+        </div>
+
+        <div className="pm-kbd-hint" aria-label="Keyboard navigation shortcuts">
+          <span>
+            ⌨️ <kbd>Tab</kbd> Navigate
+          </span>
+          <span>
+            <kbd>Enter</kbd> Select
+          </span>
+          <span>
+            <kbd>Alt</kbd>+<kbd>1–2</kbd> Switch View
+          </span>
+          <span>
+            <kbd>Alt</kbd>+<kbd>N</kbd>/<kbd>G</kbd> New
+          </span>
+          <span>
+            <kbd>Esc</kbd> Close Modal
+          </span>
         </div>
 
         <div className="pm-top-actions">
@@ -1471,7 +1486,7 @@ export default function PromotionsModule() {
         </div>
       )}
 
-      {/* IN-APP DELETE CONFIRMATION MODAL (replaces Chrome window.confirm) */}
+      {/* IN-APP DELETE CONFIRMATION MODAL */}
       {confirmDialog && (
         <div
           className="pm-overlay"
@@ -1572,6 +1587,31 @@ export default function PromotionsModule() {
         .pm-folder-icon { font-size: 26px; }
         .pm-title { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
         .pm-sub { margin: 4px 0 0 0; font-size: 13px; color: #64748b; font-weight: 600; }
+
+        .pm-kbd-hint {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          align-items: center;
+          font-size: 12px;
+          font-weight: 700;
+          color: #64748b;
+          background: #ffffff;
+          padding: 8px 14px;
+          border-radius: 12px;
+          border: 1px solid #e2e8f0;
+        }
+        .pm-kbd-hint kbd {
+          background: #f1f5f9;
+          border: 1px solid #cbd5e1;
+          border-radius: 5px;
+          padding: 1px 6px;
+          font-family: inherit;
+          font-size: 11px;
+          font-weight: 800;
+          color: #0f172a;
+        }
+
         .pm-top-actions { display: flex; gap: 12px; }
 
         .pm-btn-outline {
@@ -1649,7 +1689,7 @@ export default function PromotionsModule() {
           cursor: pointer;
         }
 
-        /* Clean transparent search input (fixes black background) */
+        /* Clean transparent search input */
         .pm-search-box {
           display: flex;
           align-items: center;
