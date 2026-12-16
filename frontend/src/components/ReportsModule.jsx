@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -18,6 +18,7 @@ function getOrderBucket(o) {
     channel === 'WHATSAPP' ||
     channel === 'ZOMATO' ||
     channel === 'SWIGGY' ||
+    channel === 'OWNLY' ||
     disp.startsWith('WEB')
   ) {
     return 'WEB';
@@ -54,13 +55,159 @@ function getOrderLifecycle(o) {
   return 'ACTIVE';
 }
 
+// Accurate multi-field timestamp parser (returns null if no valid timestamp exists)
+function parseOrderTimestamp(order) {
+  const raw =
+    order?.timestamp ||
+    order?.createdAt ||
+    order?.created_at ||
+    order?.orderDate ||
+    order?.order_date ||
+    order?.updatedAt;
+
+  if (!raw) return null;
+
+  if (typeof raw === 'number') {
+    const ms = raw < 1e12 ? raw * 1000 : raw;
+    const d = new Date(ms);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  let ts = String(raw).trim();
+  const m = ts.match(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)$/i
+  );
+  if (m) {
+    let h = Number(m[4]) % 12;
+    if (m[7].toLowerCase() === 'pm') h += 12;
+    const parsed = new Date(
+      Number(m[3]),
+      Number(m[2]) - 1,
+      Number(m[1]),
+      h,
+      Number(m[5]),
+      Number(m[6] || 0)
+    );
+    if (!isNaN(parsed.getTime())) return parsed;
+  }
+
+  ts = ts.replace(/\.(\d{3})\d+/, '.$1');
+  const d = new Date(ts);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+// Build time-series buckets for the Area Graph based on the selected date range
+function buildRevenueSeries(filteredOrders, range) {
+  const now = new Date();
+  const buckets = [];
+
+  if (range === 'today' || range === 'yesterday') {
+    // 8 three-hour buckets covering the full 24h day
+    const labels = ['12 AM', '3 AM', '6 AM', '9 AM', '12 PM', '3 PM', '6 PM', '9 PM'];
+    for (let i = 0; i < 8; i++) {
+      buckets.push({ key: i, label: labels[i], revenue: 0, count: 0 });
+    }
+    filteredOrders.forEach((o) => {
+      const d = parseOrderTimestamp(o);
+      if (!d) return;
+      const idx = Math.min(7, Math.floor(d.getHours() / 3));
+      buckets[idx].revenue += Number(o.totalAmount) || 0;
+      buckets[idx].count += 1;
+    });
+    return buckets;
+  }
+
+  if (range === 'week') {
+    const map = {};
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      const label = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      const b = { key, label, revenue: 0, count: 0 };
+      buckets.push(b);
+      map[key] = b;
+    }
+    filteredOrders.forEach((o) => {
+      const d = parseOrderTimestamp(o);
+      if (!d) return;
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      if (map[key]) {
+        map[key].revenue += Number(o.totalAmount) || 0;
+        map[key].count += 1;
+      }
+    });
+    return buckets;
+  }
+
+  if (range === 'month') {
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    for (let day = 1; day <= daysInMonth; day++) {
+      buckets.push({ key: day, label: `${day}`, revenue: 0, count: 0 });
+    }
+    filteredOrders.forEach((o) => {
+      const d = parseOrderTimestamp(o);
+      if (!d) return;
+      const idx = d.getDate() - 1;
+      if (buckets[idx]) {
+        buckets[idx].revenue += Number(o.totalAmount) || 0;
+        buckets[idx].count += 1;
+      }
+    });
+    return buckets;
+  }
+
+  if (range === 'year') {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    months.forEach((m, i) => buckets.push({ key: i, label: m, revenue: 0, count: 0 }));
+    filteredOrders.forEach((o) => {
+      const d = parseOrderTimestamp(o);
+      if (!d) return;
+      const idx = d.getMonth();
+      buckets[idx].revenue += Number(o.totalAmount) || 0;
+      buckets[idx].count += 1;
+    });
+    return buckets;
+  }
+
+  // 'all' — group dynamically by day (if <= 31 unique days) or by month
+  const dated = filteredOrders
+    .map((o) => ({ o, d: parseOrderTimestamp(o) }))
+    .filter((x) => x.d !== null)
+    .sort((a, b) => a.d - b.d);
+
+  if (dated.length === 0) return [];
+
+  const spanDays = (dated[dated.length - 1].d - dated[0].d) / (1000 * 60 * 60 * 24);
+  const byMonth = spanDays > 31;
+  const map = new Map();
+
+  dated.forEach(({ o, d }) => {
+    const key = byMonth
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+      : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const label = byMonth
+      ? d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })
+      : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+    if (!map.has(key)) {
+      map.set(key, { key, label, revenue: 0, count: 0 });
+    }
+    const entry = map.get(key);
+    entry.revenue += Number(o.totalAmount) || 0;
+    entry.count += 1;
+  });
+
+  return Array.from(map.values());
+}
+
 export default function ReportsModule({ orders: parentOrders }) {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
   const [orders, setOrders] = useState(parentOrders || []);
   const [closedComplaints, setClosedComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Receipt Configuration state synced with Settings Module (Clean footer default)
+  // Receipt Configuration state synced with Settings Module
   const [receiptConfig, setReceiptConfig] = useState({
     restaurantName: 'LINGA FOODS',
     headerText: 'Linga Foods - Wonghikal',
@@ -86,22 +233,26 @@ export default function ReportsModule({ orders: parentOrders }) {
 
   // Filter States
   const [orderChannelFilter, setOrderChannelFilter] = useState('ALL');
-  const [selectedCaptainFilter, setSelectedCaptainFilter] = useState('ALL');
+  const [activeDateRange, setActiveDateRange] = useState('all');
 
   const [historyDateRange, setHistoryDateRange] = useState('all');
   const [historyChannelFilter, setHistoryChannelFilter] = useState('ALL');
 
   const [analyticsDateRange, setAnalyticsDateRange] = useState('today');
   const [analyticsCategoryFilter, setAnalyticsCategoryFilter] = useState('ALL');
-  const [analyticsStatusFilter, setAnalyticsStatusFilter] = useState('ALL'); // 'ALL' | 'COMPLETED' | 'ACTIVE'
-
-  const [captainDateRange, setCaptainDateRange] = useState('today');
+  const [analyticsStatusFilter, setAnalyticsStatusFilter] = useState('ALL');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCustomerHistory, setSelectedCustomerHistory] = useState(null);
-  const [selectedCaptainDetails, setSelectedCaptainDetails] = useState(null);
+  const [activeAreaIndex, setActiveAreaIndex] = useState(null);
 
-  const [hoveredCard, setHoveredCard] = useState(null);
+  // Refs for keyboard navigation & modal focus management
+  const activeSectionRef = useRef(null);
+  const historySectionRef = useRef(null);
+  const complaintsSectionRef = useRef(null);
+  const analyticsSectionRef = useRef(null);
+  const modalRef = useRef(null);
+  const lastFocusedRef = useRef(null);
 
   useEffect(() => {
     fetchData();
@@ -109,73 +260,123 @@ export default function ReportsModule({ orders: parentOrders }) {
     return () => clearInterval(interval);
   }, []);
 
+  // Global keyboard shortcuts: Escape closes modal, Alt+1..4 jumps between sections
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && selectedCustomerHistory) {
+        e.preventDefault();
+        closeCustomerModal();
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const targetMap = {
+          '1': activeSectionRef,
+          '2': historySectionRef,
+          '3': complaintsSectionRef,
+          '4': analyticsSectionRef
+        };
+        const ref = targetMap[e.key];
+        if (ref?.current) {
+          e.preventDefault();
+          ref.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          ref.current.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedCustomerHistory]);
+
+  // Trap focus inside Customer History Modal when open
+  useEffect(() => {
+    if (!selectedCustomerHistory || !modalRef.current) return;
+
+    const focusable = modalRef.current.querySelectorAll(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    );
+    const firstEl = focusable[0];
+    const lastEl = focusable[focusable.length - 1];
+    if (firstEl) firstEl.focus();
+
+    const trapFocus = (e) => {
+      if (e.key !== 'Tab') return;
+      if (focusable.length === 0) return;
+
+      if (e.shiftKey) {
+        if (document.activeElement === firstEl) {
+          e.preventDefault();
+          lastEl.focus();
+        }
+      } else {
+        if (document.activeElement === lastEl) {
+          e.preventDefault();
+          firstEl.focus();
+        }
+      }
+    };
+
+    const node = modalRef.current;
+    node.addEventListener('keydown', trapFocus);
+    return () => node.removeEventListener('keydown', trapFocus);
+  }, [selectedCustomerHistory]);
+
+  const openCustomerModal = (customerKey, displayLabel) => {
+    lastFocusedRef.current = document.activeElement;
+    setSelectedCustomerHistory({ key: customerKey, label: displayLabel });
+  };
+
+  const closeCustomerModal = () => {
+    setSelectedCustomerHistory(null);
+    if (lastFocusedRef.current && typeof lastFocusedRef.current.focus === 'function') {
+      setTimeout(() => lastFocusedRef.current?.focus(), 0);
+    }
+  };
+
   const fetchData = () => {
     const loggedInEmail = localStorage.getItem('userEmail') || 'novio@gmail.com';
 
-    // Fetch Restaurant Profile to sync receiptConfig
     fetch(`${API_BASE_URL}/api/v1/restaurants/email/${loggedInEmail}`)
-      .then(res => res.json())
-      .then(data => {
+      .then((res) => res.json())
+      .then((data) => {
         if (data && data.receiptConfig) {
-          const parsedCfg = typeof data.receiptConfig === 'string' ? JSON.parse(data.receiptConfig) : data.receiptConfig;
-          setReceiptConfig(prev => ({ ...prev, ...parsedCfg }));
+          const parsedCfg =
+            typeof data.receiptConfig === 'string'
+              ? JSON.parse(data.receiptConfig)
+              : data.receiptConfig;
+          setReceiptConfig((prev) => ({ ...prev, ...parsedCfg }));
         }
       })
-      .catch(err => console.log('Profile fetch error:', err));
+      .catch((err) => console.log('Profile fetch error:', err));
 
     fetch(`${API_BASE_URL}/api/v1/orders?email=${loggedInEmail}`)
-      .then(res => res.json())
-      .then(data => {
+      .then((res) => res.json())
+      .then((data) => {
         if (Array.isArray(data)) setOrders(data);
         setLoading(false);
       })
-      .catch(err => {
+      .catch((err) => {
         console.error('Error fetching reports orders:', err);
         setLoading(false);
       });
 
     fetch(`${API_BASE_URL}/api/v1/complaints?email=${loggedInEmail}`)
-      .then(res => res.json())
-      .then(data => {
+      .then((res) => res.json())
+      .then((data) => {
         if (Array.isArray(data)) {
-          setClosedComplaints(data.filter(c => c.status && c.status.toLowerCase() === 'closed'));
+          setClosedComplaints(
+            data.filter((c) => c.status && c.status.toLowerCase() === 'closed')
+          );
         }
       })
-      .catch(err => console.error('Error fetching complaints for reports:', err));
+      .catch((err) => console.error('Error fetching complaints for reports:', err));
   };
-
-  const getSafeTimestamp = (order, index) => {
-    if (order.timestamp) {
-      let ts = String(order.timestamp);
-      const m = ts.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)$/i);
-      if (m) {
-        let h = Number(m[4]) % 12;
-        if (m[7].toLowerCase() === 'pm') h += 12;
-        const parsed = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), h, Number(m[5]), Number(m[6] || 0));
-        if (!isNaN(parsed.getTime())) return parsed;
-      }
-      ts = ts.replace(/\.(\d{3})\d+/, '.$1');
-      const d = new Date(ts);
-      if (!isNaN(d.getTime())) return d;
-    }
-    const fallbackDate = new Date();
-    fallbackDate.setHours(fallbackDate.getHours() - index);
-    return fallbackDate;
-  };
-
-  const extractCaptain = (customerName) => {
-    const cName = customerName || '';
-    if (cName.includes('(') && cName.includes(')')) {
-      const match = cName.match(/\(([^)]+)\)/);
-      if (match) return match[1].trim();
-    }
-    return null;
-  };
-
-  const allCaptains = ['ALL', ...new Set(orders.map(o => extractCaptain(o.customerName)).filter(Boolean))];
 
   const checkDateMatch = (orderDate, range) => {
     if (range === 'all') return true;
+    if (!orderDate) return false;
+
     const now = new Date();
     if (range === 'today') {
       return orderDate.toDateString() === now.toDateString();
@@ -186,41 +387,58 @@ export default function ReportsModule({ orders: parentOrders }) {
     } else if (range === 'week') {
       const oneWeekAgo = new Date(now);
       oneWeekAgo.setDate(now.getDate() - 7);
+      oneWeekAgo.setHours(0, 0, 0, 0);
       return orderDate >= oneWeekAgo && orderDate <= now;
     } else if (range === 'month') {
-      return orderDate.getMonth() === now.getMonth() && orderDate.getFullYear() === now.getFullYear();
+      return (
+        orderDate.getMonth() === now.getMonth() &&
+        orderDate.getFullYear() === now.getFullYear()
+      );
     } else if (range === 'year') {
       return orderDate.getFullYear() === now.getFullYear();
     }
     return true;
   };
 
+  // Accurate customer grouping key (uses phone when present, avoids lumping anonymous Walk-ins)
+  const getCustomerHistoryKey = (o) => {
+    const phone = String(o?.customerPhone || o?.phone || '').replace(/\D/g, '');
+    if (phone.length >= 7) return `phone:${phone}`;
+    const cleanName = String(o?.customerName || '').trim();
+    const lower = cleanName.toLowerCase();
+    if (!cleanName || lower === 'walk-in' || lower === 'walk-in guest' || lower === 'guest') {
+      return `order:${o.displayId || o.orderId || 'single'}`;
+    }
+    return `name:${lower}`;
+  };
+
   // SECTION 1: Active Orders (excludes Completed & Rejected)
   const activeBreakdownOrders = orders.filter((o) => {
     if (getOrderLifecycle(o) !== 'ACTIVE') return false;
 
+    const orderDate = parseOrderTimestamp(o);
+    if (!checkDateMatch(orderDate, activeDateRange)) return false;
+
     const bucket = getOrderBucket(o);
     const matchesChannel = orderChannelFilter === 'ALL' || bucket === orderChannelFilter;
-
-    const orderCaptain = extractCaptain(o.customerName);
-    const matchesCaptain = selectedCaptainFilter === 'ALL' || orderCaptain === selectedCaptainFilter;
 
     let matchesSearch = true;
     if (searchQuery.trim() !== '') {
       const q = searchQuery.toLowerCase();
       const cName = (o.customerName || '').toLowerCase();
       const oId = (o.displayId || o.orderId || '').toLowerCase();
-      matchesSearch = cName.includes(q) || oId.includes(q);
+      const phone = String(o.customerPhone || o.phone || '').toLowerCase();
+      matchesSearch = cName.includes(q) || oId.includes(q) || phone.includes(q);
     }
 
-    return matchesChannel && matchesCaptain && matchesSearch;
+    return matchesChannel && matchesSearch;
   });
 
   // SECTION 2: Past Completed Orders
-  const completedHistoryOrders = orders.filter((o, idx) => {
+  const completedHistoryOrders = orders.filter((o) => {
     if (getOrderLifecycle(o) !== 'COMPLETED') return false;
 
-    const orderDate = getSafeTimestamp(o, idx);
+    const orderDate = parseOrderTimestamp(o);
     const matchesDate = checkDateMatch(orderDate, historyDateRange);
 
     const bucket = getOrderBucket(o);
@@ -229,14 +447,14 @@ export default function ReportsModule({ orders: parentOrders }) {
     return matchesDate && matchesChannel;
   });
 
-  // SECTION 5: Revenue Distribution & Analytics (excludes Rejected)
-  const analyticsOrders = orders.filter((o, idx) => {
+  // SECTION 4: Revenue Distribution & Analytics (excludes Rejected)
+  const analyticsOrders = orders.filter((o) => {
     const lifecycle = getOrderLifecycle(o);
     if (lifecycle === 'REJECTED') return false;
     if (analyticsStatusFilter === 'COMPLETED' && lifecycle !== 'COMPLETED') return false;
     if (analyticsStatusFilter === 'ACTIVE' && lifecycle !== 'ACTIVE') return false;
 
-    const orderDate = getSafeTimestamp(o, idx);
+    const orderDate = parseOrderTimestamp(o);
     if (!checkDateMatch(orderDate, analyticsDateRange)) return false;
 
     const bucket = getOrderBucket(o);
@@ -251,7 +469,7 @@ export default function ReportsModule({ orders: parentOrders }) {
   let tableRev = 0, counterRev = 0, webRev = 0;
   let tableCount = 0, counterCount = 0, webCount = 0;
 
-  analyticsOrders.forEach(o => {
+  analyticsOrders.forEach((o) => {
     const rev = Number(o.totalAmount) || 0;
     const bucket = getOrderBucket(o);
     if (bucket === 'TABLE') {
@@ -272,46 +490,57 @@ export default function ReportsModule({ orders: parentOrders }) {
 
   const p1 = tablePct;
   const p2 = tablePct + counterPct;
-  const dynamicPieBackground = totalRevenue > 0
-    ? `conic-gradient(#059669 0% ${p1}%, #2563eb ${p1}% ${p2}%, #d97706 ${p2}% 100%)`
-    : '#e2e8f0';
+  const dynamicPieBackground =
+    totalRevenue > 0
+      ? `conic-gradient(#059669 0% ${p1}%, #2563eb ${p1}% ${p2}%, #d97706 ${p2}% 100%)`
+      : '#e2e8f0';
 
-  const captainMap = {};
-  orders.forEach((o, idx) => {
-    if (getOrderLifecycle(o) === 'REJECTED') return;
-    const capName = extractCaptain(o.customerName);
-    if (capName) {
-      const orderDate = getSafeTimestamp(o, idx);
-      if (checkDateMatch(orderDate, captainDateRange)) {
-        if (!captainMap[capName]) {
-          captainMap[capName] = { orderCount: 0, revenue: 0, orders: [] };
-        }
-        captainMap[capName].orderCount += 1;
-        captainMap[capName].revenue += Number(o.totalAmount || 0);
-        captainMap[capName].orders.push(o);
-      }
-    }
+  // Area Chart Series & SVG Geometry
+  const areaSeries = buildRevenueSeries(analyticsOrders, analyticsDateRange);
+  const maxAreaRev = Math.max(...areaSeries.map((pt) => pt.revenue), 1);
+  const svgW = 760;
+  const svgH = 240;
+  const pad = { top: 24, right: 24, bottom: 38, left: 62 };
+  const plotW = svgW - pad.left - pad.right;
+  const plotH = svgH - pad.top - pad.bottom;
+
+  const areaPoints = areaSeries.map((pt, i) => {
+    const ratio = areaSeries.length > 1 ? i / (areaSeries.length - 1) : 0.5;
+    const x = pad.left + ratio * plotW;
+    const y = pad.top + plotH - (pt.revenue / maxAreaRev) * plotH;
+    return { ...pt, x, y };
   });
 
-  const sortedCaptainKeys = Object.keys(captainMap).sort((a, b) => {
-    if (a.toLowerCase().includes('unassigned') || a.toLowerCase().includes('counter')) return 1;
-    if (b.toLowerCase().includes('unassigned') || b.toLowerCase().includes('counter')) return -1;
-    return a.localeCompare(b);
+  const linePath =
+    areaPoints.length > 0
+      ? areaPoints
+          .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+          .join(' ')
+      : '';
+
+  const areaPath =
+    areaPoints.length > 1
+      ? `${linePath} L ${areaPoints[areaPoints.length - 1].x.toFixed(1)} ${(pad.top + plotH).toFixed(1)} L ${areaPoints[0].x.toFixed(1)} ${(pad.top + plotH).toFixed(1)} Z`
+      : '';
+
+  const labelStep = areaPoints.length > 12 ? Math.ceil(areaPoints.length / 8) : 1;
+
+  // Customer History Lookup Map
+  const customerHistoryMap = {};
+  orders.forEach((o) => {
+    const key = getCustomerHistoryKey(o);
+    if (!customerHistoryMap[key]) customerHistoryMap[key] = [];
+    customerHistoryMap[key].push(o);
   });
 
-  const formatCaptainDisplay = (capName) => {
-    if (!capName) return t('tbUnassignedLabel');
-    if (capName.toLowerCase() === 'unassigned') return t('tbUnassignedLabel');
-    return capName;
-  };
-
-  // Thermal Receipt Printer Utility
-  const printSingleReceipt = (o, index) => {
-    let dateStr = o.timestamp;
-    if (!dateStr) {
-      const orderDateObj = getSafeTimestamp(o, index);
-      dateStr = orderDateObj.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-    }
+  // Thermal Receipt Printer Utility (Captain line removed)
+  const printSingleReceipt = (o) => {
+    const parsedDate = parseOrderTimestamp(o);
+    const dateStr =
+      o.timestamp ||
+      (parsedDate
+        ? parsedDate.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+        : new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }));
 
     const items = o.items || o.orderItems || [];
     const toggles = receiptConfig.toggles || {};
@@ -322,16 +551,19 @@ export default function ReportsModule({ orders: parentOrders }) {
       return;
     }
 
-    const itemsHtml = items.map(it => {
-      const rawName = it.itemName || it.name || t('defaultFoodItem');
-      const itemLabel = getLocalizedField(it, 'itemName') || getLocalizedField(it, 'name') || rawName;
-      return `
+    const itemsHtml = items
+      .map((it) => {
+        const rawName = it.itemName || it.name || t('defaultFoodItem');
+        const itemLabel =
+          getLocalizedField(it, 'itemName') || getLocalizedField(it, 'name') || rawName;
+        return `
         <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
           <span>${it.quantity || it.qty || 1}x ${itemLabel}</span>
           <span>₹${((Number(it.unitPrice || it.price) || 0) * (Number(it.quantity || it.qty) || 1)).toFixed(2)}</span>
         </div>
       `;
-    }).join('');
+      })
+      .join('');
 
     printWindow.document.write(`
       <html>
@@ -356,15 +588,14 @@ export default function ReportsModule({ orders: parentOrders }) {
           ${toggles.invoiceNo ? `<div><strong>${t('receiptOrderId')}:</strong> ${o.displayId || o.orderId || 'N/A'}</div>` : ''}
           ${toggles.dateAndTime ? `<div><strong>${t('receiptDate')}:</strong> ${dateStr}</div>` : ''}
           <div><strong>${t('receiptCustomer')}:</strong> ${o.customerName || t('kdsWalkIn')}</div>
-          <div><strong>${t('tbCaptainLabel')}:</strong> ${formatCaptainDisplay(extractCaptain(o.customerName))}</div>
           <div><strong>${t('rpChannelCol')}:</strong> ${translateDbValue(o.channel || 'COUNTER')}</div>
           <div><strong>${t('rpStatusCol')}:</strong> ${translateDbValue(o.status || 'Completed')}</div>
           <div class="line"></div>
           <div class="bold" style="margin-bottom: 6px;">${t('receiptItemsHeading')}:</div>
           ${itemsHtml}
           <div class="line"></div>
-          <div class="flex"><span>${t('subtotal')}:</span><span>₹${(o.subtotal || o.totalAmount || 0).toFixed(2)}</span></div>
-          ${toggles.totalTax ? `<div class="flex"><span>${t('posTaxLabel')}:</span><span>₹${(o.totalTax || 0).toFixed(2)}</span></div>` : ''}
+          <div class="flex"><span>${t('subtotal')}:</span><span>₹${(Number(o.subtotal || o.totalAmount) || 0).toFixed(2)}</span></div>
+          ${toggles.totalTax ? `<div class="flex"><span>${t('posTaxLabel')}:</span><span>₹${(Number(o.totalTax) || 0).toFixed(2)}</span></div>` : ''}
           <div class="flex bold" style="font-size: 13px; margin-top: 6px;"><span>${t('total')}:</span><span>₹${o.totalAmount || 0}</span></div>
           <div class="line"></div>
           <div class="center" style="font-size: 10px; white-space: pre-line; margin-top: 6px;">${receiptConfig.footerNote}</div>
@@ -380,24 +611,81 @@ export default function ReportsModule({ orders: parentOrders }) {
     printWindow.document.close();
   };
 
-  // Excel (.xls) Export Utility
+  // Excel (.xls) Export Utility for Orders
   const exportToExcelXLS = (dataList, filename) => {
     if (!dataList || dataList.length === 0) {
       alert(t('rpNoExportDataAlert'));
       return;
     }
 
-    const rowsHtml = dataList.map(o => `
+    const rowsHtml = dataList
+      .map((o) => {
+        const parsedDate = parseOrderTimestamp(o);
+        const tsDisplay =
+          o.timestamp ||
+          (parsedDate ? parsedDate.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '');
+        return `
       <tr>
         <td style="border: 1px solid #cbd5e1; padding: 8px; mso-number-format:'\\@';">${o.displayId || o.orderId || ''}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px;">${o.customerName || t('kdsWalkIn')}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px;">${translateDbValue(o.channel || 'COUNTER')}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px;">${translateDbValue(o.status || '')}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px; mso-number-format:'Currency';">₹${o.totalAmount || 0}</td>
-        <td style="border: 1px solid #cbd5e1; padding: 8px;">${o.timestamp || new Date().toISOString()}</td>
+        <td style="border: 1px solid #cbd5e1; padding: 8px;">${tsDisplay}</td>
       </tr>
-    `).join('');
+    `;
+      })
+      .join('');
 
+    downloadExcelHtml(
+      rowsHtml,
+      `
+        <th>${t('receiptOrderId')}</th>
+        <th>${t('rpCustomerNameCol')}</th>
+        <th>${t('rpChannelCol')}</th>
+        <th>${t('rpStatusCol')}</th>
+        <th>${t('rpTotalAmountCol')}</th>
+        <th>${t('rpTimestampCol')}</th>
+      `,
+      filename
+    );
+  };
+
+  // Dedicated Excel (.xls) Export Utility for Closed Complaints
+  const exportComplaintsToExcelXLS = (dataList, filename) => {
+    if (!dataList || dataList.length === 0) {
+      alert(t('rpNoExportDataAlert'));
+      return;
+    }
+
+    const rowsHtml = dataList
+      .map(
+        (c) => `
+      <tr>
+        <td style="border: 1px solid #cbd5e1; padding: 8px; mso-number-format:'\\@';">${c.complaintId || ''}</td>
+        <td style="border: 1px solid #cbd5e1; padding: 8px; mso-number-format:'\\@';">${c.orderId || ''}</td>
+        <td style="border: 1px solid #cbd5e1; padding: 8px;">${c.customerName || t('rpGuestWord')}</td>
+        <td style="border: 1px solid #cbd5e1; padding: 8px;">${c.complaintType || ''}</td>
+        <td style="border: 1px solid #cbd5e1; padding: 8px;">${t('rpClosedLabel')}</td>
+      </tr>
+    `
+      )
+      .join('');
+
+    downloadExcelHtml(
+      rowsHtml,
+      `
+        <th>${t('rpComplaintIdCol')}</th>
+        <th>${t('receiptOrderId')}</th>
+        <th>${t('receiptCustomer')}</th>
+        <th>${t('rpTypeCol')}</th>
+        <th>${t('rpStatusCol')}</th>
+      `,
+      filename
+    );
+  };
+
+  const downloadExcelHtml = (rowsHtml, headerColsHtml, filename) => {
     const htmlTemplate = `
       <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
         <head>
@@ -412,19 +700,8 @@ export default function ReportsModule({ orders: parentOrders }) {
           <h2>${receiptConfig.restaurantName} - ${t('rpReportExportSuffix')}</h2>
           <p>${t('rpGeneratedOnLabel')}: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
           <table>
-            <thead>
-              <tr>
-                <th>${t('receiptOrderId')}</th>
-                <th>${t('rpCustomerNameCol')}</th>
-                <th>${t('rpChannelCol')}</th>
-                <th>${t('rpStatusCol')}</th>
-                <th>${t('rpTotalAmountCol')}</th>
-                <th>${t('rpTimestampCol')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsHtml}
-            </tbody>
+            <thead><tr>${headerColsHtml}</tr></thead>
+            <tbody>${rowsHtml}</tbody>
           </table>
         </body>
       </html>
@@ -446,7 +723,9 @@ export default function ReportsModule({ orders: parentOrders }) {
     let printWin = window.open('', '_blank', 'width=800,height=600');
     if (!printWin) return;
 
-    const rowsHtml = activeBreakdownOrders.map((o) => `
+    const rowsHtml = activeBreakdownOrders
+      .map(
+        (o) => `
       <tr>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${o.displayId || o.orderId}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${o.customerName || t('kdsWalkIn')}</td>
@@ -454,7 +733,9 @@ export default function ReportsModule({ orders: parentOrders }) {
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${translateDbValue(o.status || 'New')}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd; font-weight: bold;">₹${o.totalAmount || 0}</td>
       </tr>
-    `).join('');
+    `
+      )
+      .join('');
 
     printWin.document.write(`
       <html>
@@ -472,23 +753,25 @@ export default function ReportsModule({ orders: parentOrders }) {
                 <th style="padding: 10px;">${t('total')}</th>
               </tr>
             </thead>
-            <tbody>
-              ${rowsHtml}
-            </tbody>
+            <tbody>${rowsHtml}</tbody>
           </table>
         </body>
       </html>
     `);
     printWin.document.close();
     printWin.focus();
-    setTimeout(() => { printWin.print(); }, 250);
+    setTimeout(() => {
+      printWin.print();
+    }, 250);
   };
 
   const printBulkHistory = () => {
     let printWin = window.open('', '_blank', 'width=800,height=600');
     if (!printWin) return;
 
-    const rowsHtml = completedHistoryOrders.map((o) => `
+    const rowsHtml = completedHistoryOrders
+      .map(
+        (o) => `
       <tr>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${o.displayId || o.orderId}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${o.customerName || t('kdsWalkIn')}</td>
@@ -496,7 +779,9 @@ export default function ReportsModule({ orders: parentOrders }) {
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${translateDbValue(o.status || 'Completed')}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd; font-weight: bold;">₹${o.totalAmount || 0}</td>
       </tr>
-    `).join('');
+    `
+      )
+      .join('');
 
     printWin.document.write(`
       <html>
@@ -514,66 +799,25 @@ export default function ReportsModule({ orders: parentOrders }) {
                 <th style="padding: 10px;">${t('total')}</th>
               </tr>
             </thead>
-            <tbody>
-              ${rowsHtml}
-            </tbody>
+            <tbody>${rowsHtml}</tbody>
           </table>
         </body>
       </html>
     `);
     printWin.document.close();
     printWin.focus();
-    setTimeout(() => { printWin.print(); }, 250);
-  };
-
-  // Captain Ledger Print
-  const printCaptainLedger = (captainName, capOrders) => {
-    let printWin = window.open('', '_blank', 'width=800,height=600');
-    if (!printWin) return;
-
-    const rowsHtml = capOrders.map((o) => `
-      <tr>
-        <td style="padding: 10px; border-bottom: 1px solid #ddd;">${o.displayId || o.orderId}</td>
-        <td style="padding: 10px; border-bottom: 1px solid #ddd;">${o.customerName || t('kdsWalkIn')}</td>
-        <td style="padding: 10px; border-bottom: 1px solid #ddd;">${translateDbValue(o.channel || 'COUNTER')}</td>
-        <td style="padding: 10px; border-bottom: 1px solid #ddd;">${translateDbValue(o.status || 'Completed')}</td>
-        <td style="padding: 10px; border-bottom: 1px solid #ddd; font-weight: bold;">₹${o.totalAmount || 0}</td>
-      </tr>
-    `).join('');
-
-    printWin.document.write(`
-      <html>
-        <head><title>${t('rpCaptainReportPrefix')}: ${captainName}</title></head>
-        <body style="font-family: 'Inter', sans-serif; padding: 30px; color: #1e293b;">
-          <h2 style="margin-bottom: 5px;">${t('rpCaptainReportPrefix')}: ${captainName}</h2>
-          <p style="color: #64748b; font-size: 13px; margin-bottom: 20px;">${t('rpGeneratedOnLabel')}: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
-          <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 14px;">
-            <thead>
-              <tr style="background: #f1f5f9; border-bottom: 2px solid #cbd5e1;">
-                <th style="padding: 10px;">${t('receiptOrderId')}</th>
-                <th style="padding: 10px;">${t('receiptCustomer')}</th>
-                <th style="padding: 10px;">${t('rpChannelCol')}</th>
-                <th style="padding: 10px;">${t('rpStatusCol')}</th>
-                <th style="padding: 10px;">${t('total')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsHtml}
-            </tbody>
-          </table>
-        </body>
-      </html>
-    `);
-    printWin.document.close();
-    printWin.focus();
-    setTimeout(() => { printWin.print(); }, 250);
+    setTimeout(() => {
+      printWin.print();
+    }, 250);
   };
 
   // Complaints Print
   const printComplaintsReport = () => {
     let printWin = window.open('', '_blank', 'width=800,height=600');
     if (!printWin) return;
-    const rowsHtml = closedComplaints.map(c => `
+    const rowsHtml = closedComplaints
+      .map(
+        (c) => `
       <tr>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${c.complaintId}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${c.orderId}</td>
@@ -581,7 +825,9 @@ export default function ReportsModule({ orders: parentOrders }) {
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${c.complaintType}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd; color: #10b981; font-weight: bold;">${t('rpClosedLabel')}</td>
       </tr>
-    `).join('');
+    `
+      )
+      .join('');
 
     printWin.document.write(`
       <html>
@@ -605,7 +851,9 @@ export default function ReportsModule({ orders: parentOrders }) {
     `);
     printWin.document.close();
     printWin.focus();
-    setTimeout(() => { printWin.print(); }, 250);
+    setTimeout(() => {
+      printWin.print();
+    }, 250);
   };
 
   // Revenue Report Print
@@ -634,15 +882,10 @@ export default function ReportsModule({ orders: parentOrders }) {
     `);
     printWin.document.close();
     printWin.focus();
-    setTimeout(() => { printWin.print(); }, 250);
+    setTimeout(() => {
+      printWin.print();
+    }, 250);
   };
-
-  const customerHistoryMap = {};
-  orders.forEach(o => {
-    const name = o.customerName || t('kdsWalkInGuest');
-    if (!customerHistoryMap[name]) customerHistoryMap[name] = [];
-    customerHistoryMap[name].push(o);
-  });
 
   return (
     <div className="rp">
@@ -652,49 +895,87 @@ export default function ReportsModule({ orders: parentOrders }) {
       <div className="rp-header">
         <div>
           <h2 className="rp-title">{t('rpHubTitle')}</h2>
-          <p className="rp-subtitle">
-            {t('rpHubSubtitle')}
-          </p>
+          <p className="rp-subtitle">{t('rpHubSubtitle')}</p>
+        </div>
+        <div className="rp-kbd-hint" aria-label="Keyboard navigation shortcuts">
+          <span>⌨️ <kbd>Tab</kbd> Navigate</span>
+          <span><kbd>Enter</kbd> Select</span>
+          <span><kbd>Alt</kbd>+<kbd>1–4</kbd> Jump Section</span>
+          <span><kbd>Esc</kbd> Close Modal</span>
         </div>
       </div>
 
       <div className="printable-report-area rp-stack">
-
         {/* SECTION 1: ACTIVE ORDERS REPORT */}
-        <div className="rp-section">
+        <section
+          ref={activeSectionRef}
+          tabIndex={-1}
+          aria-labelledby="rp-sec-active"
+          className="rp-section"
+        >
           <div className="rp-section-head">
             <div>
-              <h3 className="rp-section-title">📋 {t('rpActiveOrdersTitle')}</h3>
+              <h3 id="rp-sec-active" className="rp-section-title">
+                📋 {t('rpActiveOrdersTitle')}
+              </h3>
               <p className="rp-section-desc">{t('rpActiveOrdersDesc')}</p>
             </div>
             <div className="rp-tools">
-              <button onClick={() => exportToExcelXLS(activeBreakdownOrders, 'Active_Orders')} className="rp-pill-btn" style={{ background: '#059669' }}>📊 {t('rpExportExcelBtn')}</button>
-              <button onClick={printSimpleActiveOrders} className="rp-pill-btn">🖨️ {t('rpSimplePrintBtn')}</button>
+              <button
+                type="button"
+                onClick={() => exportToExcelXLS(activeBreakdownOrders, 'Active_Orders')}
+                className="rp-pill-btn rp-pill-green"
+              >
+                📊 {t('rpExportExcelBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={printSimpleActiveOrders}
+                className="rp-pill-btn"
+              >
+                🖨️ {t('rpSimplePrintBtn')}
+              </button>
             </div>
           </div>
 
           <div className="rp-filters">
             <input
               type="text"
+              aria-label={t('rpSearchCustomerOrderPlaceholder')}
               placeholder={`🔍 ${t('rpSearchCustomerOrderPlaceholder')}`}
               value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
+              onChange={(e) => setSearchQuery(e.target.value)}
               className="rp-search"
             />
-            <select value={orderChannelFilter} onChange={e => setOrderChannelFilter(e.target.value)} className="rp-select">
+            <select
+              aria-label="Filter active orders by channel"
+              value={orderChannelFilter}
+              onChange={(e) => setOrderChannelFilter(e.target.value)}
+              className="rp-select"
+            >
               <option value="ALL">{t('rpAllChannelsOpt')}</option>
               <option value="TABLE">{t('rpTableOrdersOpt')}</option>
               <option value="COUNTER">{t('rpCounterPosOpt')}</option>
               <option value="WEB">Web Orders</option>
             </select>
-            <select value={selectedCaptainFilter} onChange={e => setSelectedCaptainFilter(e.target.value)} className="rp-select">
-              {allCaptains.map((cap, cIdx) => (
-                <option key={cIdx} value={cap}>{cap === 'ALL' ? t('rpAllCaptainsOpt') : formatCaptainDisplay(cap)}</option>
-              ))}
+            <select
+              aria-label="Filter active orders by date"
+              value={activeDateRange}
+              onChange={(e) => setActiveDateRange(e.target.value)}
+              className="rp-select"
+            >
+              <option value="all">{t('rpAllTimeDefaultOpt')}</option>
+              <option value="today">{t('rpRangeToday')}</option>
+              <option value="yesterday">{t('rpRangeYesterday')}</option>
+              <option value="week">{t('rpRangeWeek')}</option>
+              <option value="month">{t('rpRangeMonth')}</option>
+              <option value="year">{t('rpRangeYear')}</option>
             </select>
           </div>
 
-          {activeBreakdownOrders.length === 0 ? (
+          {loading ? (
+            <div className="rp-empty">Loading orders...</div>
+          ) : activeBreakdownOrders.length === 0 ? (
             <div className="rp-empty">{t('rpNoActiveOrdersFilter')}</div>
           ) : (
             <div className="rp-table-wrap">
@@ -704,52 +985,94 @@ export default function ReportsModule({ orders: parentOrders }) {
                     <th>{t('receiptOrderId')}</th>
                     <th>{t('receiptCustomer')}</th>
                     <th>{t('rpChannelTypeCol')}</th>
-                    <th>{t('tbCaptainLabel')}</th>
                     <th>{t('rpStatusCol')}</th>
                     <th>{t('rpTotalAmountCol')}</th>
                     <th>{t('rpActionsCol')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {activeBreakdownOrders.map((o, idx) => (
-                    <tr key={idx}>
-                      <td><strong className="rp-strong">{o.displayId || o.orderId}</strong></td>
-                      <td>{o.customerName || t('kdsWalkIn')}</td>
-                      <td><span className="rp-badge">{translateDbValue(o.channel || 'COUNTER')}</span></td>
-                      <td className="rp-captain-cell">{formatCaptainDisplay(extractCaptain(o.customerName))}</td>
-                      <td>
-                        <span className={`rp-status ${(o.status || 'New').toLowerCase() === 'ready' ? 'is-ready' : ''}`}>
-                          {translateDbValue(o.status || 'New')}
-                        </span>
-                      </td>
-                      <td className="rp-amount">₹{o.totalAmount || 0}</td>
-                      <td style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                        <button onClick={() => printSingleReceipt(o, idx)} className="rp-receipt-btn" title={t('rpPrintReceiptTitle')}>🖨️ {t('rpReceiptShortBtn')}</button>
-                        <button onClick={() => setSelectedCustomerHistory(o.customerName || t('kdsWalkInGuest'))} className="rp-history-btn">🔍 {t('rpHistoryBtn')}</button>
-                      </td>
-                    </tr>
-                  ))}
+                  {activeBreakdownOrders.map((o, idx) => {
+                    const custKey = getCustomerHistoryKey(o);
+                    const custLabel = o.customerName || t('kdsWalkInGuest');
+                    return (
+                      <tr key={o.orderId || o.displayId || idx}>
+                        <td>
+                          <strong className="rp-strong">{o.displayId || o.orderId}</strong>
+                        </td>
+                        <td>{o.customerName || t('kdsWalkIn')}</td>
+                        <td>
+                          <span className="rp-badge">
+                            {translateDbValue(o.channel || 'COUNTER')}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`rp-status ${(o.status || 'New').toLowerCase() === 'ready' ? 'is-ready' : ''}`}
+                          >
+                            {translateDbValue(o.status || 'New')}
+                          </span>
+                        </td>
+                        <td className="rp-amount">₹{o.totalAmount || 0}</td>
+                        <td>
+                          <div className="rp-actions-cell">
+                            <button
+                              type="button"
+                              onClick={() => printSingleReceipt(o)}
+                              className="rp-receipt-btn"
+                              title={t('rpPrintReceiptTitle')}
+                            >
+                              🖨️ {t('rpReceiptShortBtn')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openCustomerModal(custKey, custLabel)}
+                              className="rp-history-btn"
+                            >
+                              🔍 {t('rpHistoryBtn')}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
-        </div>
+        </section>
 
         {/* SECTION 2: PAST ORDERS HISTORY & RECEIPTS */}
-        <div className="rp-section">
+        <section
+          ref={historySectionRef}
+          tabIndex={-1}
+          aria-labelledby="rp-sec-history"
+          className="rp-section"
+        >
           <div className="rp-section-head">
             <div>
-              <h3 className="rp-section-title">📦 {t('rpPastOrdersTitle')}</h3>
+              <h3 id="rp-sec-history" className="rp-section-title">
+                📦 {t('rpPastOrdersTitle')}
+              </h3>
               <p className="rp-section-desc">{t('rpPastOrdersDesc')}</p>
             </div>
             <div className="rp-tools">
-              <select value={historyChannelFilter} onChange={e => setHistoryChannelFilter(e.target.value)} className="rp-select">
+              <select
+                aria-label="Filter past orders by channel"
+                value={historyChannelFilter}
+                onChange={(e) => setHistoryChannelFilter(e.target.value)}
+                className="rp-select"
+              >
                 <option value="ALL">{t('rpAllChannelsOpt')}</option>
                 <option value="TABLE">{t('rpTableOrdersOpt')}</option>
                 <option value="COUNTER">{t('rpCounterPosOpt')}</option>
                 <option value="WEB">Web Orders</option>
               </select>
-              <select value={historyDateRange} onChange={e => setHistoryDateRange(e.target.value)} className="rp-select">
+              <select
+                aria-label="Filter past orders by date"
+                value={historyDateRange}
+                onChange={(e) => setHistoryDateRange(e.target.value)}
+                className="rp-select"
+              >
                 <option value="all">{t('rpAllTimeDefaultOpt')}</option>
                 <option value="today">{t('rpRangeToday')}</option>
                 <option value="yesterday">{t('rpRangeYesterday')}</option>
@@ -757,8 +1080,18 @@ export default function ReportsModule({ orders: parentOrders }) {
                 <option value="month">{t('rpRangeMonth')}</option>
                 <option value="year">{t('rpRangeYear')}</option>
               </select>
-              <button onClick={() => exportToExcelXLS(completedHistoryOrders, 'Completed_Orders_History')} className="rp-pill-btn" style={{ background: '#059669' }}>📊 {t('rpExportExcelBtn')}</button>
-              <button onClick={printBulkHistory} className="rp-pill-btn">🖨️ {t('rpPrintWholeLedgerBtn')}</button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportToExcelXLS(completedHistoryOrders, 'Completed_Orders_History')
+                }
+                className="rp-pill-btn rp-pill-green"
+              >
+                📊 {t('rpExportExcelBtn')}
+              </button>
+              <button type="button" onClick={printBulkHistory} className="rp-pill-btn">
+                🖨️ {t('rpPrintWholeLedgerBtn')}
+              </button>
             </div>
           </div>
 
@@ -767,84 +1100,60 @@ export default function ReportsModule({ orders: parentOrders }) {
           ) : (
             <div className="rp-list rp-list-400">
               {completedHistoryOrders.map((o, idx) => (
-                <div
-                  key={idx}
-                  className="rp-hist-row"
-                  onMouseEnter={() => setHoveredCard(`hist-${idx}`)}
-                  onMouseLeave={() => setHoveredCard(null)}
-                >
+                <div key={o.orderId || o.displayId || idx} className="rp-hist-row">
                   <div className="rp-row-left">
                     <span className="rp-hist-id">{o.displayId || o.orderId}</span>
                     <span className="rp-badge">{translateDbValue(o.channel || 'COUNTER')}</span>
-                    <span className="rp-hist-customer">👤 {o.customerName || t('kdsWalkIn')}</span>
-                    <span className="rp-hist-status">{t('kdsStatusLabel')} {translateDbValue(o.status)}</span>
+                    <span className="rp-hist-customer">
+                      👤 {o.customerName || t('kdsWalkIn')}
+                    </span>
+                    <span className="rp-hist-status">
+                      {t('kdsStatusLabel')} {translateDbValue(o.status)}
+                    </span>
                   </div>
                   <div className="rp-row-right">
                     <span className="rp-hist-amount">₹{o.totalAmount || 0}</span>
-                    <button onClick={() => printSingleReceipt(o, idx)} className="rp-receipt-btn">🖨️ {t('rpReceiptShortBtn')}</button>
+                    <button
+                      type="button"
+                      onClick={() => printSingleReceipt(o)}
+                      className="rp-receipt-btn"
+                    >
+                      🖨️ {t('rpReceiptShortBtn')}
+                    </button>
                   </div>
                 </div>
               ))}
             </div>
           )}
-        </div>
+        </section>
 
-        {/* SECTION 3: CAPTAINS PERFORMANCE REPORT */}
-        <div className="rp-section">
+        {/* SECTION 3: PAST COMPLAINTS ARCHIVE */}
+        <section
+          ref={complaintsSectionRef}
+          tabIndex={-1}
+          aria-labelledby="rp-sec-complaints"
+          className="rp-section"
+        >
           <div className="rp-section-head">
             <div>
-              <h3 className="rp-section-title">🧑‍✈️ {t('rpCaptainsPerfTitle')}</h3>
-              <p className="rp-section-desc">{t('rpCaptainsPerfDesc')}</p>
-            </div>
-            <div className="rp-tools">
-              <select value={captainDateRange} onChange={e => setCaptainDateRange(e.target.value)} className="rp-select">
-                <option value="today">{t('rpRangeToday')}</option>
-                <option value="yesterday">{t('rpRangeYesterday')}</option>
-                <option value="week">{t('rpRangeWeek')}</option>
-                <option value="month">{t('rpRangeMonth')}</option>
-                <option value="year">{t('rpRangeYear')}</option>
-                <option value="all">{t('rpRangeAllTime')}</option>
-              </select>
-            </div>
-          </div>
-
-          {sortedCaptainKeys.length === 0 ? (
-            <div className="rp-empty">{t('rpNoCaptainAssignments')}</div>
-          ) : (
-            <div className="rp-cap-grid">
-              {sortedCaptainKeys.map((capName, cIdx) => {
-                const capDisplay = formatCaptainDisplay(capName);
-                return (
-                  <div
-                    key={cIdx}
-                    onClick={() => setSelectedCaptainDetails({ name: capDisplay, orders: captainMap[capName].orders })}
-                    className="rp-cap-card"
-                    onMouseEnter={() => setHoveredCard(`cap-${cIdx}`)}
-                    onMouseLeave={() => setHoveredCard(null)}
-                  >
-                    <div className="rp-cap-top">
-                      <span className="rp-cap-name">🧑‍✈️ {capDisplay}</span>
-                      <span className="rp-cap-inspect">{t('rpInspectWord')} ›</span>
-                    </div>
-                    <div className="rp-cap-line">{t('rpOrdersManagedLabel')}: <strong className="rp-blue">{captainMap[capName].orderCount}</strong></div>
-                    <div className="rp-cap-line">{t('rpRevenueGeneratedLabel')}: <strong className="rp-green">₹{captainMap[capName].revenue}</strong></div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* SECTION 4: PAST COMPLAINTS ARCHIVE */}
-        <div className="rp-section">
-          <div className="rp-section-head">
-            <div>
-              <h3 className="rp-section-title">✅ {t('rpClosedComplaintsTitle')}</h3>
+              <h3 id="rp-sec-complaints" className="rp-section-title">
+                ✅ {t('rpClosedComplaintsTitle')}
+              </h3>
               <p className="rp-section-desc">{t('rpClosedComplaintsDesc')}</p>
             </div>
             <div className="rp-tools">
-              <button onClick={() => exportToExcelXLS(closedComplaints, 'Resolved_Complaints')} className="rp-pill-btn" style={{ background: '#059669' }}>📊 {t('rpExportExcelBtn')}</button>
-              <button onClick={printComplaintsReport} className="rp-pill-btn">🖨️ {t('rpPrintComplaintsBtn')}</button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportComplaintsToExcelXLS(closedComplaints, 'Resolved_Complaints')
+                }
+                className="rp-pill-btn rp-pill-green"
+              >
+                📊 {t('rpExportExcelBtn')}
+              </button>
+              <button type="button" onClick={printComplaintsReport} className="rp-pill-btn">
+                🖨️ {t('rpPrintComplaintsBtn')}
+              </button>
             </div>
           </div>
 
@@ -853,11 +1162,13 @@ export default function ReportsModule({ orders: parentOrders }) {
           ) : (
             <div className="rp-list rp-list-350">
               {closedComplaints.map((c, idx) => (
-                <div key={idx} className="rp-complaint-row">
+                <div key={c.complaintId || idx} className="rp-complaint-row">
                   <div className="rp-row-left">
                     <span className="rp-hist-id">{c.complaintId}</span>
                     <span className="rp-badge">{c.orderId}</span>
-                    <span className="rp-hist-customer">👤 {c.customerName || t('rpGuestWord')}</span>
+                    <span className="rp-hist-customer">
+                      👤 {c.customerName || t('rpGuestWord')}
+                    </span>
                     <span className="rp-complaint-type">{c.complaintType}</span>
                   </div>
                   <span className="rp-closed">● {t('rpClosedLabel')}</span>
@@ -865,28 +1176,53 @@ export default function ReportsModule({ orders: parentOrders }) {
               ))}
             </div>
           )}
-        </div>
+        </section>
 
-        {/* SECTION 5: REVENUE DISTRIBUTION & ANALYTICS */}
-        <div className="rp-section">
+        {/* SECTION 4: REVENUE DISTRIBUTION & ANALYTICS */}
+        <section
+          ref={analyticsSectionRef}
+          tabIndex={-1}
+          aria-labelledby="rp-sec-analytics"
+          className="rp-section"
+        >
           <div className="rp-section-head">
             <div>
-              <h3 className="rp-section-title">📊 {t('rpRevenueAnalyticsTitle')}</h3>
+              <h3 id="rp-sec-analytics" className="rp-section-title">
+                📊 {t('rpRevenueAnalyticsTitle')}
+              </h3>
               <p className="rp-section-desc">{t('rpRevenueAnalyticsDesc')}</p>
             </div>
             <div className="rp-tools">
-              <select value={analyticsStatusFilter} onChange={e => setAnalyticsStatusFilter(e.target.value)} className="rp-select">
+              <select
+                aria-label="Filter analytics by status"
+                value={analyticsStatusFilter}
+                onChange={(e) => setAnalyticsStatusFilter(e.target.value)}
+                className="rp-select"
+              >
                 <option value="ALL">All Orders</option>
                 <option value="COMPLETED">Completed Orders</option>
                 <option value="ACTIVE">Active Orders</option>
               </select>
-              <select value={analyticsCategoryFilter} onChange={e => setAnalyticsCategoryFilter(e.target.value)} className="rp-select">
+              <select
+                aria-label="Filter analytics by category"
+                value={analyticsCategoryFilter}
+                onChange={(e) => setAnalyticsCategoryFilter(e.target.value)}
+                className="rp-select"
+              >
                 <option value="ALL">{t('rpAllCategoriesOpt')}</option>
                 <option value="TABLE">{t('rpTableOrdersOpt')}</option>
                 <option value="COUNTER">{t('rpCounterPosOpt')}</option>
                 <option value="WEB">Web Orders</option>
               </select>
-              <select value={analyticsDateRange} onChange={e => setAnalyticsDateRange(e.target.value)} className="rp-select">
+              <select
+                aria-label="Filter analytics by date range"
+                value={analyticsDateRange}
+                onChange={(e) => {
+                  setAnalyticsDateRange(e.target.value);
+                  setActiveAreaIndex(null);
+                }}
+                className="rp-select"
+              >
                 <option value="today">{t('rpRangeToday')}</option>
                 <option value="yesterday">{t('rpRangeYesterday')}</option>
                 <option value="week">{t('rpRangeWeek')}</option>
@@ -894,8 +1230,16 @@ export default function ReportsModule({ orders: parentOrders }) {
                 <option value="year">{t('rpRangeYear')}</option>
                 <option value="all">{t('rpRangeAllTime')}</option>
               </select>
-              <button onClick={() => exportToExcelXLS(analyticsOrders, 'Revenue_Analytics')} className="rp-pill-btn" style={{ background: '#059669' }}>📊 {t('rpExportExcelBtn')}</button>
-              <button onClick={printRevenueReport} className="rp-pill-btn">🖨️ {t('rpPrintAnalyticsBtn')}</button>
+              <button
+                type="button"
+                onClick={() => exportToExcelXLS(analyticsOrders, 'Revenue_Analytics')}
+                className="rp-pill-btn rp-pill-green"
+              >
+                📊 {t('rpExportExcelBtn')}
+              </button>
+              <button type="button" onClick={printRevenueReport} className="rp-pill-btn">
+                🖨️ {t('rpPrintAnalyticsBtn')}
+              </button>
             </div>
           </div>
 
@@ -923,84 +1267,199 @@ export default function ReportsModule({ orders: parentOrders }) {
             ) : (
               <>
                 <div className="rp-pie" style={{ background: dynamicPieBackground }}>
-                  <div className="rp-pie-center">
-                    ₹{totalRevenue.toFixed(0)}
-                  </div>
+                  <div className="rp-pie-center">₹{totalRevenue.toFixed(0)}</div>
                 </div>
                 <div className="rp-legend">
-                  <span className="rp-legend-item is-dine">■ {t('rpLegendDineIn')} ({tableCount} · {tablePct.toFixed(1)}%)</span>
-                  <span className="rp-legend-item is-counter">■ {t('rpLegendCounter')} ({counterCount} · {counterPct.toFixed(1)}%)</span>
-                  <span className="rp-legend-item is-online">■ Web Orders ({webCount} · {webPct.toFixed(1)}%)</span>
+                  <span className="rp-legend-item is-dine">
+                    ■ {t('rpLegendDineIn')} ({tableCount} · {tablePct.toFixed(1)}%)
+                  </span>
+                  <span className="rp-legend-item is-counter">
+                    ■ {t('rpLegendCounter')} ({counterCount} · {counterPct.toFixed(1)}%)
+                  </span>
+                  <span className="rp-legend-item is-online">
+                    ■ Web Orders ({webCount} · {webPct.toFixed(1)}%)
+                  </span>
                 </div>
               </>
             )}
           </div>
-        </div>
 
-      </div>
+          {/* Revenue Trend Area Graph (Directly Below Pie Chart) */}
+          {analyticsOrders.length > 0 && areaPoints.length > 0 && (
+            <div className="rp-area-card">
+              <div className="rp-area-head">
+                <div>
+                  <h4 className="rp-area-title">📈 Revenue Trend (Area Graph)</h4>
+                  <p className="rp-area-sub">
+                    Hover or press <kbd>Tab</kbd> on any point to inspect exact revenue & orders
+                  </p>
+                </div>
+                {activeAreaIndex !== null && areaPoints[activeAreaIndex] && (
+                  <div className="rp-area-pill" role="status" aria-live="polite">
+                    <strong>{areaPoints[activeAreaIndex].label}:</strong> ₹
+                    {areaPoints[activeAreaIndex].revenue.toFixed(2)} (
+                    {areaPoints[activeAreaIndex].count} orders)
+                  </div>
+                )}
+              </div>
 
-      {/* CAPTAIN DETAILED ORDERS MODAL */}
-      {selectedCaptainDetails && (
-        <div className="rp-overlay" onClick={() => setSelectedCaptainDetails(null)}>
-          <div className="rp-modal rp-modal-lg" onClick={e => e.stopPropagation()}>
-            <div className="rp-modal-head">
-              <h3 className="rp-modal-title">
-                🧑‍✈️ {t('rpCaptainLedgerPrefix')}: {selectedCaptainDetails.name} ({selectedCaptainDetails.orders.length} {t('statOrders')})
-              </h3>
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <button onClick={() => exportToExcelXLS(selectedCaptainDetails.orders, `Captain_${selectedCaptainDetails.name}`)} className="rp-pill-btn" style={{ padding: '8px 12px', fontSize: '12px', background: '#059669' }}>📊 {t('rpExcelShort')}</button>
-                <button onClick={() => printCaptainLedger(selectedCaptainDetails.name, selectedCaptainDetails.orders)} className="rp-pill-btn" style={{ padding: '8px 12px', fontSize: '12px' }}>🖨️ {t('rpPrintShort')}</button>
-                <button onClick={() => setSelectedCaptainDetails(null)} className="rp-close-x">✕</button>
+              <div className="rp-area-svg-wrap">
+                <svg
+                  viewBox={`0 0 ${svgW} ${svgH}`}
+                  className="rp-area-svg"
+                  role="img"
+                  aria-label="Revenue trend area graph"
+                >
+                  <defs>
+                    <linearGradient id="rpAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#059669" stopOpacity="0.38" />
+                      <stop offset="100%" stopColor="#059669" stopOpacity="0.02" />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Horizontal Grid Lines & Y-Axis Labels */}
+                  {[0, 0.25, 0.5, 0.75, 1].map((frac, idx) => {
+                    const y = pad.top + plotH - frac * plotH;
+                    const val = Math.round(maxAreaRev * frac);
+                    return (
+                      <g key={idx}>
+                        <line
+                          x1={pad.left}
+                          x2={svgW - pad.right}
+                          y1={y}
+                          y2={y}
+                          stroke="#e2e8f0"
+                          strokeDasharray="4 4"
+                        />
+                        <text
+                          x={pad.left - 10}
+                          y={y + 4}
+                          textAnchor="end"
+                          fontSize="11"
+                          fontWeight="700"
+                          fill="#64748b"
+                        >
+                          ₹{val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Area Fill */}
+                  {areaPath && <path d={areaPath} fill="url(#rpAreaGrad)" />}
+
+                  {/* Top Trend Line */}
+                  {linePath && (
+                    <path
+                      d={linePath}
+                      fill="none"
+                      stroke="#059669"
+                      strokeWidth="3"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  )}
+
+                  {/* Interactive Data Points & X-Axis Labels */}
+                  {areaPoints.map((pt, idx) => {
+                    const isActive = activeAreaIndex === idx;
+                    const showXLabel =
+                      idx % labelStep === 0 || idx === areaPoints.length - 1;
+                    return (
+                      <g key={pt.key}>
+                        {showXLabel && (
+                          <text
+                            x={pt.x}
+                            y={svgH - 12}
+                            textAnchor="middle"
+                            fontSize="11"
+                            fontWeight="700"
+                            fill="#475569"
+                          >
+                            {pt.label}
+                          </text>
+                        )}
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={isActive ? 7 : 4.5}
+                          fill={isActive ? '#047857' : '#ffffff'}
+                          stroke="#059669"
+                          strokeWidth="2.5"
+                          tabIndex={0}
+                          role="button"
+                          aria-label={`${pt.label}: ₹${pt.revenue.toFixed(2)}, ${pt.count} orders`}
+                          className="rp-area-dot"
+                          onMouseEnter={() => setActiveAreaIndex(idx)}
+                          onMouseLeave={() => setActiveAreaIndex(null)}
+                          onFocus={() => setActiveAreaIndex(idx)}
+                          onBlur={() => setActiveAreaIndex(null)}
+                        />
+                      </g>
+                    );
+                  })}
+                </svg>
               </div>
             </div>
-
-            <div className="rp-modal-list rp-modal-list-420">
-              {selectedCaptainDetails.orders.map((ord, oIdx) => (
-                <div key={oIdx} className="rp-modal-row">
-                  <div>
-                    <div className="rp-mr-id">{ord.displayId || ord.orderId || t('orderWord')}</div>
-                    <div className="rp-mr-customer">
-                      👤 {ord.customerName || t('kdsWalkIn')} {ord.customerPhone ? `• 📞 ${ord.customerPhone}` : ''}
-                    </div>
-                    <div className="rp-mr-meta">
-                      {t('kdsStatusLabel')} <span className="rp-green">{translateDbValue(ord.status || 'Completed')}</span> · {t('rpChannelCol')}: {translateDbValue(ord.channel || 'COUNTER')}
-                    </div>
-                  </div>
-                  <div className="rp-mr-right">
-                    <div className="rp-mr-amount">₹{ord.totalAmount || 0}</div>
-                    <button onClick={() => printSingleReceipt(ord, oIdx)} className="rp-receipt-btn rp-mt">🖨️ {t('rpReceiptShortBtn')}</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <button onClick={() => setSelectedCaptainDetails(null)} className="rp-modal-close">{t('rpCloseCaptainLedgerBtn')}</button>
-          </div>
-        </div>
-      )}
+          )}
+        </section>
+      </div>
 
       {/* CUSTOMER HISTORY MODAL */}
       {selectedCustomerHistory && (
-        <div className="rp-overlay" onClick={() => setSelectedCustomerHistory(null)}>
-          <div className="rp-modal" onClick={e => e.stopPropagation()}>
+        <div
+          className="rp-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rp-customer-modal-title"
+          onClick={closeCustomerModal}
+        >
+          <div
+            ref={modalRef}
+            className="rp-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="rp-modal-head">
-              <h3 className="rp-modal-title">👤 {t('rpCustomerHistoryPrefix')}: {selectedCustomerHistory}</h3>
-              <button onClick={() => setSelectedCustomerHistory(null)} className="rp-close-x">✕</button>
+              <h3 id="rp-customer-modal-title" className="rp-modal-title">
+                👤 {t('rpCustomerHistoryPrefix')}: {selectedCustomerHistory.label}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close customer history modal"
+                onClick={closeCustomerModal}
+                className="rp-close-x"
+              >
+                ✕
+              </button>
             </div>
             <div className="rp-modal-list rp-modal-list-300">
-              {(customerHistoryMap[selectedCustomerHistory] || []).map((pastOrder, pIdx) => (
-                <div key={pIdx} className="rp-modal-row">
-                  <div>
-                    <div className="rp-mr-id">{pastOrder.displayId || t('orderWord')}</div>
-                    <div className="rp-mr-status">{translateDbValue(pastOrder.status)}</div>
+              {(customerHistoryMap[selectedCustomerHistory.key] || []).map(
+                (pastOrder, pIdx) => (
+                  <div key={pastOrder.orderId || pIdx} className="rp-modal-row">
+                    <div>
+                      <div className="rp-mr-id">
+                        {pastOrder.displayId || pastOrder.orderId || t('orderWord')}
+                      </div>
+                      <div className="rp-mr-status">
+                        {translateDbValue(pastOrder.status)}
+                      </div>
+                    </div>
+                    <div className="rp-mr-right">
+                      <div className="rp-mr-amount is-small">
+                        ₹{pastOrder.totalAmount}
+                      </div>
+                    </div>
                   </div>
-                  <div className="rp-mr-right">
-                    <div className="rp-mr-amount is-small">₹{pastOrder.totalAmount}</div>
-                  </div>
-                </div>
-              ))}
+                )
+              )}
             </div>
-            <button onClick={() => setSelectedCustomerHistory(null)} className="rp-modal-close">{t('closeBtn')}</button>
+            <button
+              type="button"
+              onClick={closeCustomerModal}
+              className="rp-modal-close"
+            >
+              {t('closeBtn')}
+            </button>
           </div>
         </div>
       )}
@@ -1041,6 +1500,16 @@ const css = `
 }
 .rp *, .rp *::before, .rp *::after { box-sizing: border-box; }
 
+/* Clear keyboard focus rings across every interactive element */
+.rp button:focus-visible,
+.rp select:focus-visible,
+.rp input:focus-visible,
+.rp section:focus-visible,
+.rp .rp-area-dot:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
 .rp-header {
   display: flex;
   justify-content: space-between;
@@ -1057,6 +1526,31 @@ const css = `
   color: var(--ink);
 }
 .rp-subtitle { margin: 8px 0 0 0; color: var(--ink-faint); font-size: 15px; font-weight: 600; }
+
+.rp-kbd-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-faint);
+  background: #ffffff;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.rp-kbd-hint kbd,
+.rp-area-sub kbd {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink);
+}
 
 .rp-stack { display: flex; flex-direction: column; gap: 30px; }
 
@@ -1095,6 +1589,7 @@ const css = `
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
   transition: transform 0.2s ease, filter 0.2s ease;
 }
+.rp-pill-green { background: #059669; }
 .rp-pill-btn:hover { transform: translateY(-2px); filter: brightness(1.1); }
 
 .rp-receipt-btn {
@@ -1111,7 +1606,6 @@ const css = `
   transition: transform 0.2s ease, filter 0.2s ease;
 }
 .rp-receipt-btn:hover { transform: translateY(-2px); filter: brightness(1.07); }
-.rp-receipt-btn.rp-mt { margin-top: 10px; }
 
 .rp-history-btn {
   font-family: inherit;
@@ -1139,7 +1633,6 @@ const css = `
   font-weight: 700;
   color: var(--ink);
   background: #f8fafc;
-  outline: none;
 }
 .rp-search:focus { border-color: var(--blue); background: #fff; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15); }
 
@@ -1151,21 +1644,20 @@ const css = `
   font-size: 14px;
   font-weight: 700;
   background: #f8fafc;
-  outline: none;
   cursor: pointer;
   color: var(--ink-soft);
 }
 .rp-select:hover { border-color: #b6c3d4; background: #fff; }
 
 .rp-table-wrap { overflow-x: auto; border-radius: 16px; border: 1px solid var(--line); }
-.rp-table { width: 100%; border-collapse: collapse; font-size: 15px; min-width: 760px; }
+.rp-table { width: 100%; border-collapse: collapse; font-size: 15px; min-width: 680px; }
 .rp-table thead tr { background: #f1f5f9; }
 .rp-table th { padding: 16px 18px; font-weight: 800; font-size: 14px; color: #475569; text-align: left; border-bottom: 2px solid var(--line); }
 .rp-table td { padding: 16px 18px; color: var(--ink-soft); font-weight: 700; border-bottom: 1px solid #eef2f7; }
 .rp-table tbody tr:hover { background: #eff6ff; }
+.rp-actions-cell { display: flex; gap: 8px; align-items: center; }
 
 .rp-strong { color: var(--ink); font-weight: 800; }
-.rp-captain-cell { color: var(--blue) !important; font-weight: 800 !important; }
 .rp-amount { color: var(--green) !important; font-weight: 800 !important; font-size: 16px; }
 
 .rp-status { display: inline-block; padding: 5px 10px; border-radius: 999px; font-size: 13px; font-weight: 800; color: #b45309; background: #fef3c7; }
@@ -1202,23 +1694,6 @@ const css = `
 .rp-complaint-type { background: #d1fae5; color: #065f46; padding: 5px 10px; border-radius: 8px; font-size: 13px; font-weight: 800; }
 .rp-closed { font-size: 13px; color: #10b981; font-weight: 800; }
 
-.rp-cap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 18px; }
-.rp-cap-card {
-  background: #f8fafc;
-  padding: 22px;
-  border-radius: 18px;
-  border: 1.5px solid var(--line);
-  cursor: pointer;
-  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
-}
-.rp-cap-card:hover { border-color: var(--blue); background: #eff6ff; transform: translateY(-4px); }
-.rp-cap-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.rp-cap-name { font-size: 18px; font-weight: 800; color: var(--ink); }
-.rp-cap-inspect { font-size: 14px; color: var(--blue); font-weight: 800; }
-.rp-cap-line { font-size: 15px; color: var(--ink-faint); font-weight: 700; margin-top: 5px; }
-.rp-blue { color: var(--blue); font-size: 17px; }
-.rp-green { color: var(--green); font-weight: 800; }
-
 .rp-metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 20px; margin-bottom: 26px; }
 .rp-metric {
   background: linear-gradient(145deg, #f8fafc, #eef2f7);
@@ -1248,7 +1723,7 @@ const css = `
   align-items: center;
   justify-content: center;
   margin-bottom: 22px;
-  box-shadow: 0 12px 30px rgba(0,0,0,0.1);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.1);
 }
 .rp-pie-center {
   width: 110px;
@@ -1266,6 +1741,37 @@ const css = `
 .rp-legend-item.is-dine { color: #059669; }
 .rp-legend-item.is-counter { color: #2563eb; }
 .rp-legend-item.is-online { color: #d97706; }
+
+/* Area Graph Card */
+.rp-area-card {
+  margin-top: 22px;
+  background: #f8fafc;
+  padding: 24px;
+  border-radius: 22px;
+  border: 1.5px solid var(--line);
+}
+.rp-area-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.rp-area-title { margin: 0; font-size: 17px; font-weight: 800; color: var(--ink); }
+.rp-area-sub { margin: 4px 0 0 0; font-size: 13px; font-weight: 600; color: var(--ink-faint); }
+.rp-area-pill {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1.5px solid #10b981;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+}
+.rp-area-svg-wrap { width: 100%; overflow-x: auto; }
+.rp-area-svg { width: 100%; min-width: 460px; height: auto; display: block; }
+.rp-area-dot { cursor: pointer; transition: r 0.15s ease, fill 0.15s ease; }
 
 .rp-empty { text-align: center; padding: 40px; color: #64748b; font-size: 15px; font-weight: 700; background: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 16px; }
 
@@ -1288,19 +1794,16 @@ const css = `
   padding: 26px;
   border-radius: 24px;
   border: 1px solid var(--line);
-  box-shadow: 0 25px 50px rgba(0,0,0,0.25);
+  box-shadow: 0 25px 50px rgba(0, 0, 0, 0.25);
 }
-.rp-modal-lg { width: min(700px, 100%); }
 .rp-modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 2px solid var(--line); }
 .rp-modal-title { margin: 0; color: var(--ink); font-weight: 800; font-size: 19px; }
 .rp-close-x { background: #f1f5f9; border: none; width: 34px; height: 34px; border-radius: 50%; font-size: 16px; font-weight: 800; color: #64748b; cursor: pointer; }
 .rp-modal-list { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; margin-bottom: 18px; }
-.rp-modal-list-420 { max-height: 400px; }
 .rp-modal-list-300 { max-height: 300px; }
 .rp-modal-row { background: #f8fafc; padding: 14px 18px; border-radius: 14px; border: 1.5px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .rp-mr-id { font-weight: 800; color: var(--ink); font-size: 16px; }
-.rp-mr-customer { font-size: 14px; color: var(--ink-soft); font-weight: 700; margin-top: 3px; }
-.rp-mr-meta { font-size: 13px; color: var(--ink-faint); font-weight: 600; margin-top: 2px; }
+.rp-mr-status { font-size: 13px; color: var(--ink-faint); font-weight: 700; margin-top: 3px; }
 .rp-mr-right { text-align: right; }
 .rp-mr-amount { font-weight: 800; color: var(--green); font-size: 18px; }
 .rp-modal-close { width: 100%; font-family: inherit; padding: 14px; background: var(--ink); color: #fff; border: none; border-radius: 12px; font-weight: 800; cursor: pointer; font-size: 15px; }
