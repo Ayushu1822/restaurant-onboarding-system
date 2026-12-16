@@ -96,7 +96,7 @@ function parseOrderTimestamp(order) {
   return isNaN(d.getTime()) ? null : d;
 }
 
-// Build time-series buckets for the Area Graph based on the selected date range
+// Build time-series buckets for the Area & Bar Graphs based on the selected date range
 function buildRevenueSeries(filteredOrders, range) {
   const now = new Date();
   const buckets = [];
@@ -244,6 +244,8 @@ export default function ReportsModule({ orders: parentOrders }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCustomerHistory, setSelectedCustomerHistory] = useState(null);
   const [activeAreaIndex, setActiveAreaIndex] = useState(null);
+  const [activeBarIndex, setActiveBarIndex] = useState(null);
+  const [activeTopItemIndex, setActiveTopItemIndex] = useState(null);
 
   // Refs for keyboard navigation & modal focus management
   const activeSectionRef = useRef(null);
@@ -494,17 +496,19 @@ export default function ReportsModule({ orders: parentOrders }) {
       ? `conic-gradient(#059669 0% ${p1}%, #2563eb ${p1}% ${p2}%, #d97706 ${p2}% 100%)`
       : '#e2e8f0';
 
-  // Area Chart Series & Compact SVG Geometry (matches Pie Chart card area)
-  const areaSeries = buildRevenueSeries(analyticsOrders, analyticsDateRange);
-  const maxAreaRev = Math.max(...areaSeries.map((pt) => pt.revenue), 1);
+  // Time-series data shared by Area Graph (Revenue) & Bar Graph (Order Volume)
+  const timeSeries = buildRevenueSeries(analyticsOrders, analyticsDateRange);
+  const maxAreaRev = Math.max(...timeSeries.map((pt) => pt.revenue), 1);
+  const maxBarCount = Math.max(...timeSeries.map((pt) => pt.count), 1);
+
   const svgW = 420;
   const svgH = 195;
   const pad = { top: 18, right: 16, bottom: 32, left: 48 };
   const plotW = svgW - pad.left - pad.right;
   const plotH = svgH - pad.top - pad.bottom;
 
-  const areaPoints = areaSeries.map((pt, i) => {
-    const ratio = areaSeries.length > 1 ? i / (areaSeries.length - 1) : 0.5;
+  const areaPoints = timeSeries.map((pt, i) => {
+    const ratio = timeSeries.length > 1 ? i / (timeSeries.length - 1) : 0.5;
     const x = pad.left + ratio * plotW;
     const y = pad.top + plotH - (pt.revenue / maxAreaRev) * plotH;
     return { ...pt, x, y };
@@ -522,7 +526,48 @@ export default function ReportsModule({ orders: parentOrders }) {
       ? `${linePath} L ${areaPoints[areaPoints.length - 1].x.toFixed(1)} ${(pad.top + plotH).toFixed(1)} L ${areaPoints[0].x.toFixed(1)} ${(pad.top + plotH).toFixed(1)} Z`
       : '';
 
-  const labelStep = areaPoints.length > 10 ? Math.ceil(areaPoints.length / 7) : 1;
+  const labelStep = timeSeries.length > 10 ? Math.ceil(timeSeries.length / 7) : 1;
+
+  // Bar Chart Geometry (Order Volume per bucket)
+  const barSlotW = timeSeries.length > 0 ? plotW / timeSeries.length : plotW;
+  const barW = Math.min(28, Math.max(6, barSlotW * 0.62));
+  const barPoints = timeSeries.map((pt, i) => {
+    const cx = pad.left + (i + 0.5) * barSlotW;
+    const x = cx - barW / 2;
+    const h = (pt.count / maxBarCount) * plotH;
+    const y = pad.top + plotH - h;
+    return { ...pt, cx, x, y, w: barW, h };
+  });
+
+  // Top Selling Items Horizontal Bar Chart Aggregation
+  const itemAggMap = new Map();
+  analyticsOrders.forEach((o) => {
+    const items = o.items || o.orderItems || [];
+    items.forEach((it) => {
+      const rawName = it.itemName || it.name || t('defaultFoodItem');
+      const label =
+        getLocalizedField(it, 'itemName') || getLocalizedField(it, 'name') || rawName;
+      const key = String(rawName).trim().toLowerCase();
+      const qty = Number(it.quantity || it.qty) || 1;
+      const unit = Number(it.unitPrice || it.price) || 0;
+      const rev = Number(it.totalPrice || it.subtotal) || unit * qty;
+
+      if (!itemAggMap.has(key)) {
+        itemAggMap.set(key, { key, name: label, qty: 0, revenue: 0 });
+      }
+      const entry = itemAggMap.get(key);
+      entry.qty += qty;
+      entry.revenue += rev;
+    });
+  });
+
+  const topSellingItems = Array.from(itemAggMap.values())
+    .sort((a, b) => (b.revenue !== a.revenue ? b.revenue - a.revenue : b.qty - a.qty))
+    .slice(0, 5);
+  const maxTopItemVal = Math.max(
+    ...topSellingItems.map((it) => (it.revenue > 0 ? it.revenue : it.qty)),
+    1
+  );
 
   // Customer History Lookup Map
   const customerHistoryMap = {};
@@ -1227,6 +1272,8 @@ export default function ReportsModule({ orders: parentOrders }) {
                 onChange={(e) => {
                   setAnalyticsDateRange(e.target.value);
                   setActiveAreaIndex(null);
+                  setActiveBarIndex(null);
+                  setActiveTopItemIndex(null);
                 }}
                 className="rp-select"
               >
@@ -1267,19 +1314,16 @@ export default function ReportsModule({ orders: parentOrders }) {
             </div>
           </div>
 
-          {/* Side-by-Side Pie Chart & Area Graph */}
+          {/* 2x2 Grid of 4 Distinct Analytics Graphs */}
           {analyticsOrders.length === 0 ? (
             <div className="rp-empty">{t('rpNoRevenueData')}</div>
           ) : (
             <div className="rp-charts-grid">
-              {/* Left: Pie Chart */}
+              {/* GRAPH 1: Pie Chart (Channel Split) */}
               <div className="rp-chart">
-                <h4
-                  className="rp-area-title"
-                  style={{ alignSelf: 'flex-start', marginBottom: '12px' }}
-                >
-                  🥧 Channel Split
-                </h4>
+                <div className="rp-area-head" style={{ width: '100%' }}>
+                  <h4 className="rp-area-title">🥧 Channel Split</h4>
+                </div>
                 <div className="rp-pie" style={{ background: dynamicPieBackground }}>
                   <div className="rp-pie-center">₹{totalRevenue.toFixed(0)}</div>
                 </div>
@@ -1296,15 +1340,10 @@ export default function ReportsModule({ orders: parentOrders }) {
                 </div>
               </div>
 
-              {/* Right: Revenue Trend Area Graph */}
+              {/* GRAPH 2: Revenue Trend Area Graph */}
               <div className="rp-area-card">
                 <div className="rp-area-head">
-                  <div>
-                    <h4 className="rp-area-title">📈 Revenue Trend</h4>
-                    <p className="rp-area-sub">
-                      Hover or <kbd>Tab</kbd> on points to inspect
-                    </p>
-                  </div>
+                  <h4 className="rp-area-title">📈 Revenue Trend</h4>
                   {activeAreaIndex !== null && areaPoints[activeAreaIndex] && (
                     <div className="rp-area-pill" role="status" aria-live="polite">
                       <strong>{areaPoints[activeAreaIndex].label}:</strong> ₹
@@ -1316,7 +1355,7 @@ export default function ReportsModule({ orders: parentOrders }) {
 
                 {areaPoints.length === 0 ? (
                   <div className="rp-empty" style={{ padding: '24px' }}>
-                    No timestamp data available for trend
+                    No timestamp data available
                   </div>
                 ) : (
                   <div className="rp-area-svg-wrap">
@@ -1411,6 +1450,156 @@ export default function ReportsModule({ orders: parentOrders }) {
                         );
                       })}
                     </svg>
+                  </div>
+                )}
+              </div>
+
+              {/* GRAPH 3: Order Volume Vertical Bar Graph */}
+              <div className="rp-area-card">
+                <div className="rp-area-head">
+                  <h4 className="rp-area-title">📊 Order Volume</h4>
+                  {activeBarIndex !== null && barPoints[activeBarIndex] && (
+                    <div className="rp-area-pill is-blue-pill" role="status" aria-live="polite">
+                      <strong>{barPoints[activeBarIndex].label}:</strong>{' '}
+                      {barPoints[activeBarIndex].count} orders (₹
+                      {barPoints[activeBarIndex].revenue.toFixed(0)})
+                    </div>
+                  )}
+                </div>
+
+                {barPoints.length === 0 ? (
+                  <div className="rp-empty" style={{ padding: '24px' }}>
+                    No timestamp data available
+                  </div>
+                ) : (
+                  <div className="rp-area-svg-wrap">
+                    <svg
+                      viewBox={`0 0 ${svgW} ${svgH}`}
+                      className="rp-area-svg"
+                      role="img"
+                      aria-label="Order volume bar graph"
+                    >
+                      {[0, 0.25, 0.5, 0.75, 1].map((frac, idx) => {
+                        const y = pad.top + plotH - frac * plotH;
+                        const val = Math.round(maxBarCount * frac);
+                        return (
+                          <g key={idx}>
+                            <line
+                              x1={pad.left}
+                              x2={svgW - pad.right}
+                              y1={y}
+                              y2={y}
+                              stroke="#e2e8f0"
+                              strokeDasharray="4 4"
+                            />
+                            <text
+                              x={pad.left - 8}
+                              y={y + 4}
+                              textAnchor="end"
+                              fontSize="10"
+                              fontWeight="700"
+                              fill="#64748b"
+                            >
+                              {val}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                      {barPoints.map((pt, idx) => {
+                        const isActive = activeBarIndex === idx;
+                        const showXLabel =
+                          idx % labelStep === 0 || idx === barPoints.length - 1;
+                        return (
+                          <g key={pt.key}>
+                            {showXLabel && (
+                              <text
+                                x={pt.cx}
+                                y={svgH - 10}
+                                textAnchor="middle"
+                                fontSize="10"
+                                fontWeight="700"
+                                fill="#475569"
+                              >
+                                {pt.label}
+                              </text>
+                            )}
+                            <rect
+                              x={pt.x}
+                              y={pt.y}
+                              width={pt.w}
+                              height={Math.max(pt.h, pt.count > 0 ? 3 : 0)}
+                              rx="4"
+                              fill={isActive ? '#1d4ed8' : '#3b82f6'}
+                              tabIndex={0}
+                              role="button"
+                              aria-label={`${pt.label}: ${pt.count} orders, ₹${pt.revenue.toFixed(2)}`}
+                              className="rp-bar-rect"
+                              onMouseEnter={() => setActiveBarIndex(idx)}
+                              onMouseLeave={() => setActiveBarIndex(null)}
+                              onFocus={() => setActiveBarIndex(idx)}
+                              onBlur={() => setActiveBarIndex(null)}
+                            />
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+                )}
+              </div>
+
+              {/* GRAPH 4: Top Selling Items Horizontal Bar Graph */}
+              <div className="rp-area-card">
+                <div className="rp-area-head">
+                  <h4 className="rp-area-title">🏆 Top Selling Items</h4>
+                  {activeTopItemIndex !== null && topSellingItems[activeTopItemIndex] && (
+                    <div className="rp-area-pill is-amber-pill" role="status" aria-live="polite">
+                      <strong>{topSellingItems[activeTopItemIndex].name}:</strong>{' '}
+                      {topSellingItems[activeTopItemIndex].qty} sold (₹
+                      {topSellingItems[activeTopItemIndex].revenue.toFixed(0)})
+                    </div>
+                  )}
+                </div>
+
+                {topSellingItems.length === 0 ? (
+                  <div className="rp-empty" style={{ padding: '24px' }}>
+                    No item breakdown available
+                  </div>
+                ) : (
+                  <div className="rp-hbar-list">
+                    {topSellingItems.map((it, idx) => {
+                      const val = it.revenue > 0 ? it.revenue : it.qty;
+                      const pct = Math.max(6, Math.round((val / maxTopItemVal) * 100));
+                      const isActive = activeTopItemIndex === idx;
+                      return (
+                        <div
+                          key={it.key}
+                          tabIndex={0}
+                          role="button"
+                          aria-label={`${it.name}: ${it.qty} sold, ₹${it.revenue.toFixed(2)}`}
+                          className={`rp-hbar-row ${isActive ? 'is-active' : ''}`}
+                          onMouseEnter={() => setActiveTopItemIndex(idx)}
+                          onMouseLeave={() => setActiveTopItemIndex(null)}
+                          onFocus={() => setActiveTopItemIndex(idx)}
+                          onBlur={() => setActiveTopItemIndex(null)}
+                        >
+                          <div className="rp-hbar-top">
+                            <span className="rp-hbar-name">
+                              {idx + 1}. {it.name}
+                            </span>
+                            <span className="rp-hbar-meta">
+                              {it.qty}x · ₹{it.revenue.toFixed(0)}
+                            </span>
+                          </div>
+                          <div className="rp-hbar-track">
+                            <div
+                              className="rp-hbar-fill"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1519,7 +1708,9 @@ const css = `
 .rp select:focus-visible,
 .rp input:focus-visible,
 .rp section:focus-visible,
-.rp .rp-area-dot:focus-visible {
+.rp .rp-area-dot:focus-visible,
+.rp .rp-bar-rect:focus-visible,
+.rp .rp-hbar-row:focus-visible {
   outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
@@ -1554,8 +1745,7 @@ const css = `
   border-radius: 12px;
   border: 1px solid var(--line);
 }
-.rp-kbd-hint kbd,
-.rp-area-sub kbd {
+.rp-kbd-hint kbd {
   background: #f1f5f9;
   border: 1px solid #cbd5e1;
   border-radius: 5px;
@@ -1720,7 +1910,7 @@ const css = `
 .rp-metric-value.is-blue { color: var(--blue); }
 .rp-metric-value.is-amber { color: var(--amber); }
 
-/* Side-by-Side Equal-Area Charts Grid */
+/* 2x2 Equal-Area Charts Grid */
 .rp-charts-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1771,7 +1961,7 @@ const css = `
 .rp-legend-item.is-counter { color: #2563eb; }
 .rp-legend-item.is-online { color: #d97706; }
 
-/* Compact Area Graph Card matching Pie Chart height */
+/* Compact Graph Cards matching Pie Chart height */
 .rp-area-card {
   background: #f8fafc;
   padding: 22px;
@@ -1785,25 +1975,92 @@ const css = `
 .rp-area-head {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
+  min-height: 28px;
 }
 .rp-area-title { margin: 0; font-size: 16px; font-weight: 800; color: var(--ink); }
-.rp-area-sub { margin: 3px 0 0 0; font-size: 12px; font-weight: 600; color: var(--ink-faint); }
 .rp-area-pill {
   background: #ecfdf5;
   color: #065f46;
   border: 1.5px solid #10b981;
-  padding: 5px 10px;
+  padding: 4px 10px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 800;
 }
+.rp-area-pill.is-blue-pill {
+  background: #eff6ff;
+  color: #1e40af;
+  border-color: #3b82f6;
+}
+.rp-area-pill.is-amber-pill {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #f59e0b;
+}
 .rp-area-svg-wrap { width: 100%; flex: 1; display: flex; align-items: center; }
 .rp-area-svg { width: 100%; max-height: 215px; height: auto; display: block; }
 .rp-area-dot { cursor: pointer; transition: r 0.15s ease, fill 0.15s ease; }
+.rp-bar-rect { cursor: pointer; transition: fill 0.15s ease; }
+
+/* Horizontal Bar Graph (Top Selling Items) */
+.rp-hbar-list {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  flex: 1;
+}
+.rp-hbar-row {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.rp-hbar-row:hover,
+.rp-hbar-row.is-active {
+  border-color: var(--amber);
+  transform: translateX(2px);
+}
+.rp-hbar-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.rp-hbar-name {
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-hbar-meta {
+  font-weight: 800;
+  color: var(--amber);
+  white-space: nowrap;
+  font-size: 12px;
+}
+.rp-hbar-track {
+  width: 100%;
+  height: 8px;
+  background: #fef3c7;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.rp-hbar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #d97706);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
 
 .rp-empty { text-align: center; padding: 40px; color: #64748b; font-size: 15px; font-weight: 700; background: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 16px; }
 
