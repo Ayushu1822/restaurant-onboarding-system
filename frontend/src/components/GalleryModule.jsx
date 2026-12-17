@@ -7,8 +7,11 @@ const API_BASE_URL = (
   'http://localhost:8080'
 ).replace(/\/$/, '');
 
-export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-f67a93b8045b' }) {
+const FALLBACK_RESTAURANT_ID = 'ae41c831-372b-4f56-8905-f67a93b8045b';
+
+export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
   const { t, getLocalizedField } = useLanguage();
+  const [activeRestaurantId, setActiveRestaurantId] = useState(propRestaurantId || '');
   const [images, setImages] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedImageIds, setSelectedImageIds] = useState([]);
@@ -25,33 +28,64 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
   const [selectedMenuItemIds, setSelectedMenuItemIds] = useState([]);
 
   // Local state to store mapped menu item names per image for instant UI reflection
-  const [imageMenuMap, setImageMenuMap] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(`imageMenuMap_${restaurantId}`) || '{}');
-    } catch {
-      return {};
+  const [imageMenuMap, setImageMenuMap] = useState({});
+
+  // Resolve the logged-in restaurant's real restaurantId so gallery photos match PublicStorefront
+  useEffect(() => {
+    if (propRestaurantId) {
+      setActiveRestaurantId(propRestaurantId);
+      return;
     }
-  });
+
+    const userEmail = localStorage.getItem('userEmail') || '';
+    if (!userEmail) {
+      setActiveRestaurantId(FALLBACK_RESTAURANT_ID);
+      return;
+    }
+
+    fetch(`${API_BASE_URL}/api/v1/restaurants/email/${encodeURIComponent(userEmail)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        setActiveRestaurantId(data?.restaurantId || FALLBACK_RESTAURANT_ID);
+      })
+      .catch(() => {
+        setActiveRestaurantId(FALLBACK_RESTAURANT_ID);
+      });
+  }, [propRestaurantId]);
 
   useEffect(() => {
-    localStorage.setItem(`imageMenuMap_${restaurantId}`, JSON.stringify(imageMenuMap));
-  }, [imageMenuMap, restaurantId]);
+    if (!activeRestaurantId) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(`imageMenuMap_${activeRestaurantId}`) || '{}');
+      setImageMenuMap(saved && typeof saved === 'object' ? saved : {});
+    } catch {
+      setImageMenuMap({});
+    }
+  }, [activeRestaurantId]);
+
+  useEffect(() => {
+    if (!activeRestaurantId) return;
+    localStorage.setItem(`imageMenuMap_${activeRestaurantId}`, JSON.stringify(imageMenuMap));
+  }, [imageMenuMap, activeRestaurantId]);
 
   const fetchImages = useCallback(async () => {
+    if (!activeRestaurantId) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/gallery?restaurantId=${restaurantId}&search=${encodeURIComponent(searchQuery || '')}`);
+      const res = await fetch(
+        `${API_BASE_URL}/api/v1/gallery?restaurantId=${encodeURIComponent(activeRestaurantId)}&search=${encodeURIComponent(searchQuery || '')}`
+      );
       const data = await res.json();
       setImages(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Failed to fetch gallery images:', err);
       setImages([]);
     }
-  }, [restaurantId, searchQuery]);
+  }, [activeRestaurantId, searchQuery]);
 
   const fetchMenuItems = useCallback(async () => {
     try {
       const userEmail = localStorage.getItem('userEmail') || '';
-      const res = await fetch(`${API_BASE_URL}/api/v1/menu?email=${userEmail}`);
+      const res = await fetch(`${API_BASE_URL}/api/v1/menu?email=${encodeURIComponent(userEmail)}`);
       const data = await res.json();
       setMenuItems(Array.isArray(data) ? data : (Array.isArray(data?.content) ? data.content : []));
     } catch (err) {
@@ -66,15 +100,17 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
   }, [fetchImages, fetchMenuItems]);
 
   const toggleSelectImage = (id) => {
-    setSelectedImageIds(prev =>
-      Array.isArray(prev) && prev.includes(id) ? prev.filter(item => item !== id) : [...(Array.isArray(prev) ? prev : []), id]
+    setSelectedImageIds((prev) =>
+      Array.isArray(prev) && prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : [...(Array.isArray(prev) ? prev : []), id]
     );
   };
 
   const handleSelectAll = (e) => {
     const safeImages = Array.isArray(images) ? images : [];
     if (e.target.checked) {
-      setSelectedImageIds(safeImages.map(img => img.id));
+      setSelectedImageIds(safeImages.map((img) => img.id));
     } else {
       setSelectedImageIds([]);
     }
@@ -86,7 +122,7 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
     if (!window.confirm(t('glDeleteSelectedConfirm').replace('{count}', String(safeSelected.length)))) return;
     try {
       await Promise.all(
-        safeSelected.map(id => fetch(`${API_BASE_URL}/api/v1/gallery/${id}`, { method: 'DELETE' }))
+        safeSelected.map((id) => fetch(`${API_BASE_URL}/api/v1/gallery/${id}`, { method: 'DELETE' }))
       );
       setSelectedImageIds([]);
       fetchImages();
@@ -98,14 +134,14 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
   const handleUploadSubmit = async (e) => {
     e.preventDefault();
     const safeFiles = Array.isArray(uploadFiles) ? uploadFiles : [];
-    if (safeFiles.length === 0) return;
+    if (safeFiles.length === 0 || !activeRestaurantId) return;
     setUploading(true);
 
     const formData = new FormData();
     for (let file of safeFiles) {
       formData.append('files', file);
     }
-    formData.append('restaurantId', restaurantId);
+    formData.append('restaurantId', activeRestaurantId);
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/v1/gallery/upload`, {
@@ -130,6 +166,29 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
     }
   };
 
+  const openMapModal = () => {
+    const safeImages = Array.isArray(images) ? images : [];
+    const safeSelected = Array.isArray(selectedImageIds) ? selectedImageIds : [];
+    const firstImg = safeImages.find((img) => img.id === safeSelected[0]);
+
+    if (firstImg) {
+      const preselectedIds = [];
+      if (Array.isArray(firstImg.menuItemIds)) {
+        preselectedIds.push(...firstImg.menuItemIds);
+      } else if (Array.isArray(firstImg.menuItems)) {
+        firstImg.menuItems.forEach((m) => {
+          if (typeof m === 'object' && m !== null && (m.id || m.menuItemId)) {
+            preselectedIds.push(m.id || m.menuItemId);
+          }
+        });
+      }
+      setSelectedMenuItemIds(preselectedIds);
+    } else {
+      setSelectedMenuItemIds([]);
+    }
+    setIsMapModalOpen(true);
+  };
+
   const handleMapSubmit = async () => {
     const safeSelected = Array.isArray(selectedImageIds) ? selectedImageIds : [];
     if (safeSelected.length === 0) return;
@@ -146,11 +205,19 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
       }
 
       const selectedNames = menuItems
-        .filter(m => selectedMenuItemIds.includes(m.id || m.menuItemId))
-        .map(m => getLocalizedField(m, 'itemName') || getLocalizedField(m, 'name') || m.itemName || m.name || m.dishName || m.dish_name)
+        .filter((m) => selectedMenuItemIds.includes(m.id || m.menuItemId))
+        .map(
+          (m) =>
+            getLocalizedField(m, 'itemName') ||
+            getLocalizedField(m, 'name') ||
+            m.itemName ||
+            m.name ||
+            m.dishName ||
+            m.dish_name
+        )
         .filter(Boolean);
 
-      setImageMenuMap(prev => {
+      setImageMenuMap((prev) => {
         const nextMap = { ...prev };
         for (const imageId of safeSelected) {
           nextMap[imageId] = selectedNames;
@@ -174,7 +241,9 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
   const safeSelectedIds = Array.isArray(selectedImageIds) ? selectedImageIds : [];
   const safeSelectedMenuIds = Array.isArray(selectedMenuItemIds) ? selectedMenuItemIds : [];
 
-  const activeImage = safeImages.find(img => img.id === safeSelectedIds[0]) || safeImages[0] || { fileName: 'image.png', fileUrl: '' };
+  const activeImage =
+    safeImages.find((img) => img.id === safeSelectedIds[0]) ||
+    safeImages[0] || { fileName: 'image.png', fileUrl: '' };
 
   return (
     <div className="gl">
@@ -222,11 +291,23 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
         {safeImages.map((img) => {
           const isSelected = safeSelectedIds.includes(img.id);
           const rawUrl = img.fileUrl || img.file_url || '';
-          const imageUrl = rawUrl.startsWith('http') ? rawUrl : `${API_BASE_URL}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
+          const imageUrl = rawUrl.startsWith('http')
+            ? rawUrl
+            : `${API_BASE_URL}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
 
           const mappedNames = img.menuItemNames || img.menuItems || imageMenuMap[img.id] || [];
           const displayNames = Array.isArray(mappedNames)
-            ? mappedNames.map(m => typeof m === 'object' ? (getLocalizedField(m, 'itemName') || getLocalizedField(m, 'name') || m.itemName || m.name || m.dishName) : m).filter(Boolean)
+            ? mappedNames
+                .map((m) =>
+                  typeof m === 'object'
+                    ? getLocalizedField(m, 'itemName') ||
+                      getLocalizedField(m, 'name') ||
+                      m.itemName ||
+                      m.name ||
+                      m.dishName
+                    : m
+                )
+                .filter(Boolean)
             : [];
 
           return (
@@ -236,7 +317,14 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
               onClick={() => toggleSelectImage(img.id)}
             >
               <div className="gl-card-img-wrap">
-                <img src={imageUrl} alt={img.fileName || img.file_name || t('glGalleryImageAlt')} className="gl-card-img" onError={(e) => { e.target.src = 'https://placehold.co/300x180?text=Image+Not+Found'; }} />
+                <img
+                  src={imageUrl}
+                  alt={img.fileName || img.file_name || t('glGalleryImageAlt')}
+                  className="gl-card-img"
+                  onError={(e) => {
+                    e.target.src = 'https://placehold.co/300x180?text=Image+Not+Found';
+                  }}
+                />
                 <input
                   type="checkbox"
                   className="gl-card-checkbox"
@@ -247,7 +335,9 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
               </div>
               <div className="gl-card-footer">
                 <strong className="gl-card-title">{img.fileName || img.file_name}</strong>
-                <small className="gl-card-subtitle">{img.fileType?.split('/')[1]?.toUpperCase() || 'JPEG'} · {img.fileSize || '45 KB'}</small>
+                <small className="gl-card-subtitle">
+                  {img.fileType?.split('/')[1]?.toUpperCase() || 'JPEG'} · {img.fileSize || '45 KB'}
+                </small>
 
                 {displayNames.length > 0 && (
                   <div className="gl-mapped-wrap">
@@ -257,7 +347,9 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
                   </div>
                 )}
 
-                <span className="gl-card-date">{img.uploadedAt ? new Date(img.uploadedAt).toLocaleDateString() : ''}</span>
+                <span className="gl-card-date">
+                  {img.uploadedAt ? new Date(img.uploadedAt).toLocaleDateString() : ''}
+                </span>
               </div>
             </div>
           );
@@ -267,11 +359,19 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
       {/* Floating Action Bar */}
       {safeSelectedIds.length > 0 && (
         <div className="gl-floating">
-          <span className="gl-floating-text">{t('glImageSelectedText').replace('{count}', String(safeSelectedIds.length))}</span>
+          <span className="gl-floating-text">
+            {t('glImageSelectedText').replace('{count}', String(safeSelectedIds.length))}
+          </span>
           <div className="gl-floating-buttons">
-            <button className="gl-clear-btn" onClick={() => setSelectedImageIds([])}>✕ {t('glClearBtn')}</button>
-            <button className="gl-map-btn" onClick={() => setIsMapModalOpen(true)}>🔗 {t('glMapToMenuBtn')}</button>
-            <button className="gl-delete-btn" onClick={handleDeleteSelected}>🗑️ {t('tbDeleteBtn')}</button>
+            <button className="gl-clear-btn" onClick={() => setSelectedImageIds([])}>
+              ✕ {t('glClearBtn')}
+            </button>
+            <button className="gl-map-btn" onClick={openMapModal}>
+              🔗 {t('glMapToMenuBtn')}
+            </button>
+            <button className="gl-delete-btn" onClick={handleDeleteSelected}>
+              🗑️ {t('tbDeleteBtn')}
+            </button>
           </div>
         </div>
       )}
@@ -305,11 +405,13 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
             </div>
 
             <div className="gl-modal-footer">
-              <button className="gl-secondary-btn" onClick={() => setIsUploadModalOpen(false)}>{t('cancelBtn')}</button>
+              <button className="gl-secondary-btn" onClick={() => setIsUploadModalOpen(false)}>
+                {t('cancelBtn')}
+              </button>
               <button
                 className="gl-primary-btn"
                 onClick={handleUploadSubmit}
-                disabled={uploading || uploadFiles.length === 0}
+                disabled={uploading || uploadFiles.length === 0 || !activeRestaurantId}
               >
                 {uploading ? t('glUploadingDots') : t('glUploadBtn')}
               </button>
@@ -333,13 +435,26 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
             <div className="gl-preview">
               {(() => {
                 const rawPrevUrl = activeImage.fileUrl || activeImage.file_url || '';
-                const prevUrl = rawPrevUrl.startsWith('http') ? rawPrevUrl : `${API_BASE_URL}${rawPrevUrl.startsWith('/') ? '' : '/'}${rawPrevUrl}`;
-                return <img src={prevUrl} alt={t('glPreviewAlt')} className="gl-preview-img" onError={(e) => { e.target.src = 'https://placehold.co/50x50?text=Img'; }} />;
+                const prevUrl = rawPrevUrl.startsWith('http')
+                  ? rawPrevUrl
+                  : `${API_BASE_URL}${rawPrevUrl.startsWith('/') ? '' : '/'}${rawPrevUrl}`;
+                return (
+                  <img
+                    src={prevUrl}
+                    alt={t('glPreviewAlt')}
+                    className="gl-preview-img"
+                    onError={(e) => {
+                      e.target.src = 'https://placehold.co/50x50?text=Img';
+                    }}
+                  />
+                );
               })()}
               <div className="gl-preview-text">
                 <strong className="gl-preview-name">{activeImage.fileName || activeImage.file_name}</strong>
                 <span className="gl-preview-meta">
-                  {safeSelectedMenuIds.length === 0 ? t('glNoMenuItemsSelected') : t('glMenuItemsSelectedCount').replace('{count}', String(safeSelectedMenuIds.length))}
+                  {safeSelectedMenuIds.length === 0
+                    ? t('glNoMenuItemsSelected')
+                    : t('glMenuItemsSelectedCount').replace('{count}', String(safeSelectedMenuIds.length))}
                 </span>
               </div>
             </div>
@@ -357,13 +472,27 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
 
             <div className="gl-checklist">
               {safeMenuItems
-                .filter(item => {
-                  const itemName = getLocalizedField(item, 'itemName') || getLocalizedField(item, 'name') || item?.itemName || item?.name || item?.dishName || item?.dish_name || '';
+                .filter((item) => {
+                  const itemName =
+                    getLocalizedField(item, 'itemName') ||
+                    getLocalizedField(item, 'name') ||
+                    item?.itemName ||
+                    item?.name ||
+                    item?.dishName ||
+                    item?.dish_name ||
+                    '';
                   return itemName.toLowerCase().includes((menuSearch || '').toLowerCase());
                 })
-                .map(item => {
+                .map((item) => {
                   const itemId = item.id || item.menuItemId;
-                  const itemName = getLocalizedField(item, 'itemName') || getLocalizedField(item, 'name') || item.itemName || item.name || item.dishName || item.dish_name || t('glUnnamedDish');
+                  const itemName =
+                    getLocalizedField(item, 'itemName') ||
+                    getLocalizedField(item, 'name') ||
+                    item.itemName ||
+                    item.name ||
+                    item.dishName ||
+                    item.dish_name ||
+                    t('glUnnamedDish');
                   const isChecked = safeSelectedMenuIds.includes(itemId);
                   return (
                     <label
@@ -374,10 +503,10 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => {
-                          setSelectedMenuItemIds(prev => {
+                          setSelectedMenuItemIds((prev) => {
                             const safePrev = Array.isArray(prev) ? prev : [];
                             return safePrev.includes(itemId)
-                              ? safePrev.filter(id => id !== itemId)
+                              ? safePrev.filter((id) => id !== itemId)
                               : [...safePrev, itemId];
                           });
                         }}
@@ -391,11 +520,17 @@ export default function GalleryModule({ restaurantId = 'ae41c831-372b-4f56-8905-
 
             <div className="gl-modal-footer">
               <span className="gl-footer-note">
-                {safeSelectedMenuIds.length === 0 ? t('glNothingToMapYet') : t('glMappedCountText').replace('{count}', String(safeSelectedMenuIds.length))}
+                {safeSelectedMenuIds.length === 0
+                  ? t('glNothingToMapYet')
+                  : t('glMappedCountText').replace('{count}', String(safeSelectedMenuIds.length))}
               </span>
               <div className="gl-footer-btns">
-                <button className="gl-secondary-btn" onClick={() => setIsMapModalOpen(false)}>{t('cancelBtn')}</button>
-                <button className="gl-primary-btn" onClick={handleMapSubmit}>{t('glMapImagesBtn')}</button>
+                <button className="gl-secondary-btn" onClick={() => setIsMapModalOpen(false)}>
+                  {t('cancelBtn')}
+                </button>
+                <button className="gl-primary-btn" onClick={handleMapSubmit}>
+                  {t('glMapImagesBtn')}
+                </button>
               </div>
             </div>
           </div>

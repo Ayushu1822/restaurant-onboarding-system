@@ -1,63 +1,243 @@
-// FILE: src/components/PublicStorefront.jsx
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from "react";
 
 const API_BASE_URL = (
   import.meta.env?.VITE_API_BASE_URL ||
   import.meta.env?.VITE_API_URL ||
-  'http://localhost:8080'
-).replace(/\/$/, '');
+  "http://localhost:8080"
+).replace(/\/$/, "");
 
-const STATUS_STEPS = ['New', 'Accepted', 'Preparing', 'Ready', 'Picked Up'];
+const STATUS_STEPS = ["New", "Accepted", "Preparing", "Ready", "Picked Up"];
 
-export default function PublicStorefront({ slug, tableName = '' }) {
-  const [store, setStore] = useState(null);
-  const [menu, setMenu] = useState([]);
+const css = `
+.cm{--g:#0F6E56;--g-dark:#0b5441;--g-light:#E1F5EE;--ink:#1a1f1d;--muted:#5f6b67;--line:#e4e9e7;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
+  background:#fff;min-height:100vh;max-width:520px;margin:0 auto;padding-bottom:112px}
+.cm *{box-sizing:border-box}
+.cm-top-brand{background:var(--g-dark);color:var(--g-light);font-size:11px;font-weight:700;
+  letter-spacing:.08em;text-transform:uppercase;text-align:center;padding:6px 12px}
+.cm-head{background:var(--g);color:var(--g-light);padding:16px;display:flex;
+  justify-content:space-between;align-items:center;gap:12px}
+.cm-name{font-size:20px;font-weight:700;margin:0;line-height:1.25}
+.cm-table-pill{display:inline-flex;align-items:center;gap:4px;background:var(--g-light);
+  color:var(--g);font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;margin-top:8px}
+.cm-bar{position:sticky;top:0;background:#fff;padding:12px 16px 4px;z-index:5;
+  border-bottom:1px solid rgba(228,233,231,.6)}
+.cm-search{width:100%;height:44px;border:0;border-radius:10px;background:#f1f4f3;
+  padding:0 14px;font-size:15px;color:var(--ink);outline:none}
+.cm-search::placeholder{color:var(--muted)}
+.cm-search:focus{box-shadow:0 0 0 2px var(--g)}
+.cm-chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 10px;scrollbar-width:none}
+.cm-chips::-webkit-scrollbar{display:none}
+.cm-chip{flex:none;padding:8px 16px;border-radius:999px;border:1px solid #cdd5d2;
+  background:#fff;font-size:14px;font-weight:500;color:var(--ink);cursor:pointer}
+.cm-chip.on{background:var(--g);border-color:var(--g);color:var(--g-light);font-weight:600}
+.cm-list{padding:0 16px}
+.cm-item{display:flex;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.cm-thumb{width:72px;height:72px;border-radius:10px;object-fit:cover;border:1px solid var(--line);
+  flex:none;background:#f1f4f3}
+.cm-info{flex:1;min-width:0}
+.cm-cat{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.cm-veg{width:12px;height:12px;border:1.5px solid #3B6D11;border-radius:3px;position:relative;flex:none}
+.cm-veg::after{content:"";position:absolute;inset:2px;border-radius:50%;background:#3B6D11}
+.cm-veg.non{border-color:#A32D2D}.cm-veg.non::after{background:#A32D2D}
+.cm-iname{font-size:16px;font-weight:600;margin:3px 0;word-break:break-word}
+.cm-price{font-size:15px;font-weight:600;color:var(--ink)}
+.cm-add{min-width:84px;height:36px;border:1.5px solid var(--g);color:var(--g);background:#fff;
+  border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;flex:none}
+.cm-add:hover{background:var(--g-light)}
+.cm-step{display:inline-flex;align-items:center;justify-content:space-between;min-width:84px;
+  height:36px;background:var(--g);color:var(--g-light);border-radius:8px;flex:none}
+.cm-step button{border:0;background:none;color:inherit;font-size:20px;width:32px;height:36px;cursor:pointer}
+.cm-step span{font-size:14px;font-weight:600;min-width:18px;text-align:center}
+.cm-empty{padding:40px 16px;text-align:center;color:var(--muted);font-size:14px}
+.cm-err{margin:12px 16px 0;padding:10px 12px;border-radius:10px;background:#fef2f2;
+  color:#991b1b;border:1px solid #fecaca;font-size:13px;font-weight:600}
+.cm-footer{margin:24px 16px 8px;padding-top:16px;border-top:1px solid var(--line);
+  display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);
+  font-size:12.5px;font-weight:600}
+.cm-footer-logo{width:22px;height:22px;border-radius:6px;background:var(--g);color:var(--g-light);
+  display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;
+  letter-spacing:-0.02em;flex:none}
+.cm-cart{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;width:calc(100% - 24px);
+  max-width:496px;background:var(--g);color:var(--g-light);border:0;border-radius:14px;
+  padding:14px 18px;display:flex;justify-content:space-between;align-items:center;
+  font-size:15px;cursor:pointer;z-index:10;box-shadow:0 8px 22px rgba(15,110,86,.28)}
+.cm-cart:hover{background:var(--g-dark)}
+.cm-cart small{display:block;font-size:12px;opacity:.88}
+.cm-cart strong{font-size:17px}
+
+.cm-sheet-bg{position:fixed;inset:0;background:rgba(26,31,29,.55);display:flex;
+  align-items:flex-end;justify-content:center;z-index:50}
+.cm-sheet{width:100%;max-width:520px;max-height:90vh;overflow-y:auto;background:#fff;
+  border-radius:18px 18px 0 0;padding:18px 16px 24px}
+.cm-sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.cm-sheet-title{margin:0;font-size:17px;font-weight:700}
+.cm-x{width:32px;height:32px;border-radius:50%;border:0;background:#f1f4f3;
+  color:var(--ink);font-size:15px;font-weight:700;cursor:pointer}
+.cm-summary{background:#f7f9f8;border:1px solid var(--line);border-radius:12px;
+  padding:12px;margin-bottom:12px}
+.cm-row{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;padding:3px 0}
+.cm-row.total{border-top:1px dashed #cdd5d2;margin-top:8px;padding-top:8px;
+  font-size:15px;font-weight:700;color:var(--g)}
+.cm-types{display:flex;gap:8px;margin-bottom:10px}
+.cm-type{flex:1;padding:9px;border-radius:10px;border:1px solid #cdd5d2;background:#fff;
+  color:var(--ink);font-size:13.5px;font-weight:600;cursor:pointer}
+.cm-type.on{background:var(--g);border-color:var(--g);color:var(--g-light)}
+.cm-field{width:100%;height:42px;border:1px solid #cdd5d2;border-radius:10px;
+  padding:0 12px;font-size:14px;color:var(--ink);background:#fff;margin-bottom:10px;outline:none}
+.cm-field.area{height:64px;padding:10px 12px;resize:none}
+.cm-field:focus{border-color:var(--g);box-shadow:0 0 0 2px rgba(15,110,86,.16)}
+.cm-submit{width:100%;height:46px;border:0;border-radius:12px;background:var(--g);
+  color:var(--g-light);font-size:15px;font-weight:700;cursor:pointer}
+.cm-submit:hover:not(:disabled){background:var(--g-dark)}
+.cm-submit:disabled{opacity:.6;cursor:not-allowed}
+
+.cm-done{margin:32px 16px;background:#fff;border:1px solid var(--line);border-radius:16px;
+  padding:22px 18px;text-align:center}
+.cm-done-box{background:#f7f9f8;border:1px solid var(--line);border-radius:12px;
+  padding:12px;margin:14px 0 18px;font-size:14px;line-height:1.8}
+.cm-steps{display:flex;justify-content:space-between;gap:4px;margin-bottom:20px}
+.cm-step-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px}
+.cm-dot{width:11px;height:11px;border-radius:50%;background:#cdd5d2}
+.cm-dot.on{background:var(--g)}
+.cm-step-lbl{font-size:10.5px;color:var(--muted)}
+.cm-step-lbl.on{color:var(--g);font-weight:700}
+
+.cm button:focus-visible,.cm a:focus-visible,.cm input:focus-visible,.cm textarea:focus-visible{
+  outline:2px solid #378ADD;outline-offset:2px}
+`;
+
+const isNonVegItem = (item) => {
+  if (item?.veg === false) return true;
+  const text = `${item?.itemName || ""} ${item?.category || ""}`.toLowerCase();
+  return /\b(chicken|mutton|fish|prawn|egg|lamb|beef|pork|keema|non[-\s]?veg)\b/.test(text);
+};
+
+const getItemImageUrl = (item) =>
+  item?.imageUrl || item?.image_url || item?.photoUrl || item?.photo_url || "";
+
+function BrandFooter() {
+  return (
+    <footer className="cm-footer">
+      <span className="cm-footer-logo" aria-hidden="true">AT</span>
+      <span>by aadvik techie</span>
+    </footer>
+  );
+}
+
+export default function PublicStorefront({ slug, tableName = "" }) {
+  const [restaurant, setRestaurant] = useState(null);
+  const [items, setItems] = useState([]);
+  const [galleryMap, setGalleryMap] = useState({});
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
 
-  const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All');
-  const [cart, setCart] = useState({}); // { [itemId]: qty }
+  const [category, setCategory] = useState("All");
+  const [query, setQuery] = useState("");
+  const [qty, setQty] = useState({});
 
-  const [showCheckout, setShowCheckout] = useState(false);
-  const [orderType, setOrderType] = useState(tableName ? 'Dine-In' : 'Takeaway');
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [customerRequest, setCustomerRequest] = useState('');
+  const [showCart, setShowCart] = useState(false);
+  const [orderType, setOrderType] = useState(tableName ? "Dine-In" : "Takeaway");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [customerRequest, setCustomerRequest] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [confirmation, setConfirmation] = useState(null);
 
   useEffect(() => {
+    setOrderType(tableName ? "Dine-In" : "Takeaway");
+  }, [tableName]);
+
+  useEffect(() => {
     if (!slug) {
-      setError('Invalid QR link.');
+      setError("Invalid menu link.");
       setLoading(false);
       return;
     }
 
     setLoading(true);
-    setError('');
+    setError("");
+    setGalleryMap({});
+
     fetch(`${API_BASE_URL}/api/v1/public/store/${encodeURIComponent(slug)}`)
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Menu not found for this QR code.');
+        if (!res.ok) throw new Error(data.error || "Restaurant menu not found.");
         return data;
       })
       .then((data) => {
-        setStore(data.restaurant || null);
-        setMenu(Array.isArray(data.menu) ? data.menu : []);
+        setRestaurant(data.restaurant || null);
+        const list = Array.isArray(data.menu) ? data.menu : [];
+        setItems(
+          list.map((m) => ({
+            ...m,
+            name: m.itemName || m.name || "Item",
+            price: Number(m.unitPrice ?? m.price ?? 0),
+            category: m.category || "Main Course",
+            imageUrl: getItemImageUrl(m),
+          }))
+        );
       })
-      .catch((err) => setError(err.message || 'Unable to load menu.'))
+      .catch((err) => setError(err.message || "Unable to load menu."))
       .finally(() => setLoading(false));
   }, [slug]);
 
-  // Live order status polling after placing an order
+  // Load mapped dish photos from GalleryModule's backend endpoint
+  useEffect(() => {
+    const restId = restaurant?.restaurantId;
+    if (!restId) return;
+
+    fetch(`${API_BASE_URL}/api/v1/gallery?restaurantId=${encodeURIComponent(restId)}`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((galleryList) => {
+        if (!Array.isArray(galleryList)) return;
+        const map = {};
+
+        for (const img of galleryList) {
+          const rawUrl = img.fileUrl || img.file_url || "";
+          if (!rawUrl) continue;
+          const fullUrl = rawUrl.startsWith("http")
+            ? rawUrl
+            : `${API_BASE_URL}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`;
+
+          const ids = img.menuItemIds || img.menu_item_ids || [];
+          if (Array.isArray(ids)) {
+            ids.forEach((id) => {
+              map[`id:${id}`] = fullUrl;
+            });
+          }
+
+          const mapped = img.menuItems || img.menuItemNames || [];
+          if (Array.isArray(mapped)) {
+            mapped.forEach((m) => {
+              if (typeof m === "object" && m !== null) {
+                const mId = m.id || m.menuItemId;
+                const mName = m.itemName || m.name || m.dishName || m.dish_name || "";
+                if (mId) map[`id:${mId}`] = fullUrl;
+                if (mName) map[`name:${mName.trim().toLowerCase()}`] = fullUrl;
+              } else if (typeof m === "string" && m.trim()) {
+                map[`name:${m.trim().toLowerCase()}`] = fullUrl;
+              }
+            });
+          }
+        }
+
+        setGalleryMap(map);
+      })
+      .catch(() => {});
+  }, [restaurant?.restaurantId]);
+
   useEffect(() => {
     if (!confirmation?.orderId || !slug) return undefined;
-    if (['Picked Up', 'Completed', 'Rejected'].includes(confirmation.status)) return undefined;
+    if (["Picked Up", "Completed", "Rejected"].includes(confirmation.status)) {
+      return undefined;
+    }
 
     const timer = window.setInterval(() => {
-      fetch(`${API_BASE_URL}/api/v1/public/store/${encodeURIComponent(slug)}/orders/${confirmation.orderId}`)
+      fetch(
+        `${API_BASE_URL}/api/v1/public/store/${encodeURIComponent(slug)}/orders/${confirmation.orderId}`
+      )
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.status) {
@@ -70,316 +250,386 @@ export default function PublicStorefront({ slug, tableName = '' }) {
     return () => window.clearInterval(timer);
   }, [confirmation?.orderId, confirmation?.status, slug]);
 
-  const categories = useMemo(() => {
-    const set = new Set(menu.map((m) => m.category || 'Main Course'));
-    return ['All', ...Array.from(set)];
-  }, [menu]);
+  useEffect(() => {
+    if (!showCart) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setShowCart(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showCart]);
 
-  const filteredMenu = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return menu.filter((item) => {
-      const cat = item.category || 'Main Course';
-      const matchesCat = selectedCategory === 'All' || cat === selectedCategory;
-      const matchesSearch =
-        !q ||
-        (item.itemName || '').toLowerCase().includes(q) ||
-        cat.toLowerCase().includes(q);
-      return matchesCat && matchesSearch;
+  const categories = useMemo(
+    () => ["All", ...new Set(items.map((i) => i.category))],
+    [items]
+  );
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter(
+      (i) =>
+        (category === "All" || i.category === category) &&
+        (!q ||
+          i.name.toLowerCase().includes(q) ||
+          i.category.toLowerCase().includes(q))
+    );
+  }, [items, category, query]);
+
+  const change = (id, delta) =>
+    setQty((q) => {
+      const n = (q[id] || 0) + delta;
+      const next = { ...q };
+      if (n <= 0) delete next[id];
+      else next[id] = n;
+      return next;
     });
-  }, [menu, search, selectedCategory]);
 
-  const cartItems = useMemo(() => {
-    return Object.entries(cart)
-      .filter(([, qty]) => qty > 0)
-      .map(([id, qty]) => {
-        const found = menu.find((m) => String(m.id) === String(id));
-        return found ? { ...found, qty } : null;
-      })
-      .filter(Boolean);
-  }, [cart, menu]);
+  const selectedItems = useMemo(
+    () =>
+      Object.entries(qty)
+        .filter(([, n]) => n > 0)
+        .map(([id, n]) => {
+          const found = items.find((i) => String(i.id) === String(id));
+          return found ? { ...found, quantity: n } : null;
+        })
+        .filter(Boolean),
+    [qty, items]
+  );
 
-  const taxRate = Number(store?.defaultTaxRate ?? 5);
-  const subtotal = cartItems.reduce((sum, i) => sum + Number(i.unitPrice || 0) * i.qty, 0);
-  const estimatedTax = (subtotal * taxRate) / 100;
-  const estimatedTotal = Math.round(subtotal + estimatedTax);
-  const totalCount = cartItems.reduce((sum, i) => sum + i.qty, 0);
-
-  const changeQty = (id, delta) => {
-    setCart((prev) => {
-      const next = Math.max(0, (prev[id] || 0) + delta);
-      const copy = { ...prev };
-      if (next === 0) delete copy[id];
-      else copy[id] = next;
-      return copy;
-    });
-  };
+  const count = selectedItems.reduce((sum, i) => sum + i.quantity, 0);
+  const subtotal = selectedItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  const taxRate = Number(restaurant?.defaultTaxRate ?? 5);
+  const taxAmount = (subtotal * taxRate) / 100;
+  const total = Math.round(subtotal + taxAmount);
 
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
-    if (cartItems.length === 0 || submitting) return;
+    if (selectedItems.length === 0 || submitting) return;
 
     setSubmitting(true);
-    setError('');
+    setError("");
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/public/store/${encodeURIComponent(slug)}/orders`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerName: customerName.trim(),
-          customerPhone: customerPhone.trim(),
-          deliveryAddress: orderType === 'Delivery' ? deliveryAddress.trim() : '',
-          customerRequest: customerRequest.trim(),
-          orderType,
-          tableName,
-          items: cartItems.map((i) => ({
-            itemId: i.id,
-            quantity: i.qty
-          }))
-        })
-      });
+      const res = await fetch(
+        `${API_BASE_URL}/api/v1/public/store/${encodeURIComponent(slug)}/orders`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customerName: customerName.trim(),
+            customerPhone: customerPhone.trim(),
+            deliveryAddress: orderType === "Delivery" ? deliveryAddress.trim() : "",
+            customerRequest: customerRequest.trim(),
+            orderType,
+            tableName,
+            items: selectedItems.map((i) => ({
+              itemId: i.id,
+              quantity: i.quantity,
+            })),
+          }),
+        }
+      );
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Could not place order.');
+      if (!res.ok) throw new Error(data.error || "Could not place order.");
 
       setConfirmation(data);
-      setCart({});
-      setCustomerRequest('');
-      setShowCheckout(false);
+      setQty({});
+      setCustomerRequest("");
+      setShowCart(false);
     } catch (err) {
-      setError(err.message || 'Could not place order.');
+      setError(err.message || "Could not place order.");
     } finally {
       setSubmitting(false);
     }
   };
 
   if (loading) {
-    return <div style={s.center}>Loading live menu...</div>;
+    return (
+      <div className="cm">
+        <style>{css}</style>
+        <div className="cm-top-brand">Aadik Techie</div>
+        <p className="cm-empty">Loading live menu...</p>
+        <BrandFooter />
+      </div>
+    );
   }
 
-  if (error && !store) {
+  if (error && !restaurant) {
     return (
-      <div style={s.center}>
-        <div style={s.errorCard}>
-          <div style={{ fontSize: 36, marginBottom: 8 }}>🍽️</div>
-          <div style={{ fontSize: 16, fontWeight: 800, color: '#0f172a' }}>{error}</div>
+      <div className="cm">
+        <style>{css}</style>
+        <div className="cm-top-brand">Aadik Techie</div>
+        <div className="cm-done">
+          <div style={{ fontSize: 34, marginBottom: 8 }}>🍽️</div>
+          <div style={{ fontWeight: 700, fontSize: 16 }}>{error}</div>
         </div>
+        <BrandFooter />
       </div>
     );
   }
 
   if (confirmation) {
-    const activeStepIdx = STATUS_STEPS.findIndex(
-      (st) => st.toLowerCase() === String(confirmation.status || 'New').toLowerCase()
+    const activeIdx = STATUS_STEPS.findIndex(
+      (st) => st.toLowerCase() === String(confirmation.status || "New").toLowerCase()
     );
-    const isRejected = String(confirmation.status || '').toLowerCase() === 'rejected';
+    const rejected = String(confirmation.status || "").toLowerCase() === "rejected";
 
     return (
-      <div style={s.page}>
-        <div style={s.confirmCard}>
-          <div style={{ fontSize: 44 }}>{isRejected ? '❌' : '✅'}</div>
-          <h2 style={{ margin: '10px 0 4px', fontSize: 22, fontWeight: 800 }}>
-            {isRejected ? 'Order Rejected' : 'Order Placed!'}
+      <div className="cm">
+        <style>{css}</style>
+        <div className="cm-top-brand">Aadik Techie</div>
+        <div className="cm-done">
+          <div style={{ fontSize: 40 }}>{rejected ? "❌" : "✅"}</div>
+          <h2 style={{ margin: "10px 0 4px", fontSize: 20 }}>
+            {rejected ? "Order Rejected" : "Order Placed"}
           </h2>
-          <p style={{ color: '#475569', margin: '0 0 18px', fontSize: 14, fontWeight: 600 }}>
-            {store?.name}{tableName ? ` · Table ${tableName}` : ''}
+          <p style={{ color: "var(--muted)", fontSize: 13, margin: "2px 0 0" }}>
+            {restaurant?.name}
+            {tableName ? ` · Table ${tableName}` : ""}
           </p>
 
-          <div style={s.orderBadge}>
-            <div><strong>Order ID:</strong> {confirmation.displayId}</div>
-            <div><strong>Status:</strong> <span style={{ color: isRejected ? '#dc2626' : '#059669', fontWeight: 800 }}>{confirmation.status}</span></div>
-            <div><strong>Total:</strong> ₹{Number(confirmation.totalAmount || 0).toFixed(2)}</div>
+          <div className="cm-done-box">
+            <div>
+              <strong>Order:</strong> {confirmation.displayId}
+            </div>
+            <div>
+              <strong>Status:</strong>{" "}
+              <span style={{ color: rejected ? "#A32D2D" : "var(--g)", fontWeight: 700 }}>
+                {confirmation.status}
+              </span>
+            </div>
+            <div>
+              <strong>Total:</strong> ₹{Number(confirmation.totalAmount || 0)}
+            </div>
           </div>
 
-          {!isRejected && (
-            <div style={s.stepRow}>
-              {STATUS_STEPS.map((step, idx) => {
-                const reached = activeStepIdx >= idx;
+          {!rejected && (
+            <div className="cm-steps">
+              {STATUS_STEPS.map((st, idx) => {
+                const reached = activeIdx >= idx;
                 return (
-                  <div key={step} style={s.stepItem}>
-                    <div style={{ ...s.stepDot, background: reached ? '#059669' : '#cbd5e1' }} />
-                    <span style={{ fontSize: 10.5, fontWeight: reached ? 800 : 600, color: reached ? '#065f46' : '#64748b' }}>
-                      {step}
-                    </span>
+                  <div className="cm-step-col" key={st}>
+                    <span className={`cm-dot ${reached ? "on" : ""}`} />
+                    <span className={`cm-step-lbl ${reached ? "on" : ""}`}>{st}</span>
                   </div>
                 );
               })}
             </div>
           )}
 
-          <button type="button" style={s.primaryBtn} onClick={() => setConfirmation(null)}>
-            Order More Items
+          <button type="button" className="cm-submit" onClick={() => setConfirmation(null)}>
+            Order More
           </button>
         </div>
+        <BrandFooter />
       </div>
     );
   }
 
   return (
-    <div style={s.page}>
-      <header style={s.header}>
-        <div style={s.headerInner}>
-          <h1 style={s.title}>{store?.name}</h1>
-          {store?.branchName && <div style={s.branch}>{store.branchName}</div>}
-          {store?.address && <p style={s.sub}>📍 {store.address}</p>}
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-            {tableName && <span style={s.tableBadge}>🪑 Table {tableName}</span>}
-            {store?.phone && (
-              <a href={`tel:${store.phone}`} style={s.phoneBadge}>
-                📞 {store.phone}
-              </a>
-            )}
-          </div>
+    <div className="cm">
+      <style>{css}</style>
+
+      <div className="cm-top-brand">Aadik Techie</div>
+
+      <header className="cm-head">
+        <div>
+          <h1 className="cm-name">{restaurant?.name || "Menu"}</h1>
+          {tableName && <span className="cm-table-pill">Table {tableName}</span>}
         </div>
       </header>
 
-      <div style={s.container}>
-        <div style={s.controls}>
-          <input
-            style={s.search}
-            placeholder="🔍 Search dishes..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <div style={s.cats}>
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                style={{
-                  ...s.catBtn,
-                  ...(selectedCategory === cat ? s.catBtnActive : {})
-                }}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {error && <div style={s.errBox}>{error}</div>}
-
-        <div style={s.list}>
-          {filteredMenu.length === 0 ? (
-            <div style={s.empty}>No dishes available right now.</div>
-          ) : (
-            filteredMenu.map((item) => {
-              const qty = cart[item.id] || 0;
-              return (
-                <div key={item.id} style={s.itemCard}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={s.itemCat}>{item.category || 'Main Course'}</div>
-                    <div style={s.itemName}>{item.itemName}</div>
-                    <div style={s.itemPrice}>₹{Number(item.unitPrice || 0).toFixed(2)}</div>
-                  </div>
-                  {qty === 0 ? (
-                    <button type="button" style={s.addBtn} onClick={() => changeQty(item.id, 1)}>
-                      ADD
-                    </button>
-                  ) : (
-                    <div style={s.qtyBox}>
-                      <button type="button" style={s.qtyBtn} onClick={() => changeQty(item.id, -1)}>−</button>
-                      <span style={{ fontWeight: 800, minWidth: 22, textAlign: 'center', fontSize: 14 }}>{qty}</span>
-                      <button type="button" style={s.qtyBtn} onClick={() => changeQty(item.id, 1)}>+</button>
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
+      <div className="cm-bar">
+        <input
+          className="cm-search"
+          type="search"
+          placeholder="Search dishes"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="cm-chips">
+          {categories.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={`cm-chip ${c === category ? "on" : ""}`}
+              onClick={() => setCategory(c)}
+            >
+              {c}
+            </button>
+          ))}
         </div>
       </div>
 
-      {totalCount > 0 && !showCheckout && (
-        <div style={s.stickyBar}>
-          <div>
-            <div style={{ fontWeight: 800, fontSize: 14 }}>{totalCount} item{totalCount > 1 ? 's' : ''}</div>
-            <div style={{ fontSize: 12.5, opacity: 0.9 }}>
-              ₹{estimatedTotal.toFixed(2)} {taxRate > 0 ? `(incl. ${taxRate}% tax)` : ''}
+      {error && <div className="cm-err">{error}</div>}
+
+      <main className="cm-list">
+        {visible.length === 0 && (
+          <p className="cm-empty">No dishes match your search.</p>
+        )}
+        {visible.map((i) => {
+          const nonVeg = isNonVegItem(i);
+          const dishPhoto =
+            i.imageUrl ||
+            galleryMap[`id:${i.id}`] ||
+            galleryMap[`name:${(i.name || "").trim().toLowerCase()}`] ||
+            "";
+
+          return (
+            <div className="cm-item" key={i.id}>
+              {dishPhoto && (
+                <img
+                  src={dishPhoto}
+                  alt={i.name}
+                  className="cm-thumb"
+                  loading="lazy"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                />
+              )}
+              <div className="cm-info">
+                <div className="cm-cat">
+                  <span className={`cm-veg ${nonVeg ? "non" : ""}`} />
+                  {i.category}
+                </div>
+                <div className="cm-iname">{i.name}</div>
+                <div className="cm-price">₹{i.price}</div>
+              </div>
+              {qty[i.id] ? (
+                <div className="cm-step">
+                  <button
+                    type="button"
+                    onClick={() => change(i.id, -1)}
+                    aria-label={`Remove one ${i.name}`}
+                  >
+                    −
+                  </button>
+                  <span>{qty[i.id]}</span>
+                  <button
+                    type="button"
+                    onClick={() => change(i.id, 1)}
+                    aria-label={`Add one ${i.name}`}
+                  >
+                    +
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className="cm-add" onClick={() => change(i.id, 1)}>
+                  Add
+                </button>
+              )}
             </div>
-          </div>
-          <button type="button" style={s.checkoutBtn} onClick={() => setShowCheckout(true)}>
-            View Cart & Order →
-          </button>
-        </div>
+          );
+        })}
+      </main>
+
+      <BrandFooter />
+
+      {count > 0 && !showCart && (
+        <button type="button" className="cm-cart" onClick={() => setShowCart(true)}>
+          <span>
+            <small>
+              {count} {count === 1 ? "item" : "items"}
+            </small>
+            <strong>₹{total}</strong>
+          </span>
+          <span>View cart</span>
+        </button>
       )}
 
-      {showCheckout && (
-        <div style={s.overlay} onClick={() => setShowCheckout(false)}>
-          <form style={s.sheet} onSubmit={handlePlaceOrder} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
-                Confirm Order ({totalCount} item{totalCount > 1 ? 's' : ''})
+      {showCart && (
+        <div className="cm-sheet-bg" onClick={() => setShowCart(false)}>
+          <form
+            className="cm-sheet"
+            onSubmit={handlePlaceOrder}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="cm-sheet-head">
+              <h3 className="cm-sheet-title">
+                Your Cart ({count} {count === 1 ? "item" : "items"})
               </h3>
-              <button type="button" style={s.closeBtn} onClick={() => setShowCheckout(false)}>✕</button>
+              <button
+                type="button"
+                className="cm-x"
+                aria-label="Close cart"
+                onClick={() => setShowCart(false)}
+              >
+                ✕
+              </button>
             </div>
 
-            <div style={s.cartSummaryBox}>
-              {cartItems.map((it) => (
-                <div key={it.id} style={s.summaryRow}>
-                  <span>{it.qty}x {it.itemName}</span>
-                  <strong>₹{(Number(it.unitPrice) * it.qty).toFixed(2)}</strong>
+            <div className="cm-summary">
+              {selectedItems.map((it) => (
+                <div className="cm-row" key={it.id}>
+                  <span>
+                    {it.quantity} × {it.name}
+                  </span>
+                  <strong>₹{it.price * it.quantity}</strong>
                 </div>
               ))}
-              <div style={{ borderTop: '1px dashed #cbd5e1', marginTop: 8, paddingTop: 8, fontSize: 13 }}>
-                <div style={s.summaryRow}><span>Subtotal</span><span>₹{subtotal.toFixed(2)}</span></div>
-                {taxRate > 0 && (
-                  <div style={s.summaryRow}><span>Tax ({taxRate}%)</span><span>₹{estimatedTax.toFixed(2)}</span></div>
-                )}
-                <div style={{ ...s.summaryRow, fontSize: 15, fontWeight: 800, color: '#047857', marginTop: 4 }}>
-                  <span>Total</span>
-                  <span>₹{estimatedTotal.toFixed(2)}</span>
+              {taxRate > 0 && (
+                <div className="cm-row" style={{ color: "var(--muted)", marginTop: 6 }}>
+                  <span>Est. Tax ({taxRate}%)</span>
+                  <span>₹{taxAmount.toFixed(2)}</span>
                 </div>
+              )}
+              <div className="cm-row total">
+                <span>Total</span>
+                <span>₹{total}</span>
               </div>
             </div>
 
             {!tableName && (
-              <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-                {['Takeaway', 'Delivery'].map((type) => (
+              <div className="cm-types">
+                {["Takeaway", "Delivery"].map((tp) => (
                   <button
-                    key={type}
+                    key={tp}
                     type="button"
-                    onClick={() => setOrderType(type)}
-                    style={{ ...s.typeBtn, ...(orderType === type ? s.catBtnActive : {}) }}
+                    className={`cm-type ${orderType === tp ? "on" : ""}`}
+                    onClick={() => setOrderType(tp)}
                   >
-                    {type}
+                    {tp}
                   </button>
                 ))}
               </div>
             )}
 
             <input
-              style={s.input}
-              placeholder="Your Name *"
+              className="cm-field"
+              placeholder="Your name *"
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
               required
             />
             <input
-              style={s.input}
+              className="cm-field"
               type="tel"
-              placeholder="Phone Number *"
+              placeholder="Phone number *"
               value={customerPhone}
               onChange={(e) => setCustomerPhone(e.target.value)}
               required
             />
-            {orderType === 'Delivery' && !tableName && (
+            {orderType === "Delivery" && !tableName && (
               <textarea
-                style={{ ...s.input, height: 60, resize: 'none' }}
-                placeholder="Delivery Address *"
+                className="cm-field area"
+                placeholder="Delivery address *"
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
                 required
               />
             )}
             <input
-              style={s.input}
+              className="cm-field"
               placeholder="Cooking instructions (optional)"
               value={customerRequest}
               onChange={(e) => setCustomerRequest(e.target.value)}
             />
 
-            <button type="submit" disabled={submitting} style={s.primaryBtn}>
-              {submitting ? 'Placing Order...' : `Place Order · ₹${estimatedTotal.toFixed(2)}`}
+            <button type="submit" className="cm-submit" disabled={submitting}>
+              {submitting ? "Placing order..." : `Place Order · ₹${total}`}
             </button>
           </form>
         </div>
@@ -387,47 +637,3 @@ export default function PublicStorefront({ slug, tableName = '' }) {
     </div>
   );
 }
-
-const s = {
-  page: { minHeight: '100vh', background: '#f8fafc', fontFamily: 'system-ui, -apple-system, sans-serif', color: '#0f172a', paddingBottom: 100 },
-  center: { minHeight: '100vh', display: 'grid', placeItems: 'center', fontWeight: 700, color: '#475569', padding: 20, background: '#f8fafc' },
-  errorCard: { background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: 18, padding: 28, textAlign: 'center', maxWidth: 360 },
-  header: { background: 'linear-gradient(135deg, #047857, #059669)', color: '#fff', padding: '20px 16px' },
-  headerInner: { maxWidth: 680, margin: '0 auto' },
-  title: { margin: 0, fontSize: 22, fontWeight: 800 },
-  branch: { fontSize: 13, fontWeight: 700, opacity: 0.92, marginTop: 2 },
-  sub: { margin: '6px 0 0', fontSize: 12.5, opacity: 0.9, lineHeight: 1.4 },
-  tableBadge: { display: 'inline-block', background: '#fff', color: '#065f46', padding: '4px 11px', borderRadius: 999, fontSize: 12, fontWeight: 800 },
-  phoneBadge: { display: 'inline-block', background: 'rgba(255,255,255,0.18)', color: '#fff', textDecoration: 'none', padding: '4px 11px', borderRadius: 999, fontSize: 12, fontWeight: 700 },
-  container: { maxWidth: 680, margin: '0 auto' },
-  controls: { padding: '14px 16px 4px' },
-  search: { width: '100%', boxSizing: 'border-box', padding: '11px 14px', borderRadius: 12, border: '1.5px solid #cbd5e1', fontSize: 14, background: '#fff', color: '#0f172a', marginBottom: 10 },
-  cats: { display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 8 },
-  catBtn: { border: '1.5px solid #cbd5e1', background: '#fff', color: '#334155', padding: '7px 14px', borderRadius: 999, fontWeight: 700, fontSize: 13, whiteSpace: 'nowrap', cursor: 'pointer' },
-  catBtnActive: { background: '#059669', color: '#fff', borderColor: '#059669' },
-  errBox: { margin: '8px 16px', padding: 10, background: '#fef2f2', color: '#991b1b', border: '1.5px solid #fca5a5', borderRadius: 10, fontSize: 13, fontWeight: 700 },
-  list: { padding: '8px 16px', display: 'flex', flexDirection: 'column', gap: 10 },
-  empty: { padding: 40, textAlign: 'center', color: '#64748b', fontWeight: 700 },
-  itemCard: { background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: 14, padding: 14, display: 'flex', alignItems: 'center', gap: 12 },
-  itemCat: { fontSize: 10.5, fontWeight: 800, color: '#059669', textTransform: 'uppercase', letterSpacing: '0.04em' },
-  itemName: { fontSize: 15.5, fontWeight: 800, marginTop: 2 },
-  itemPrice: { fontSize: 14.5, fontWeight: 800, color: '#0f172a', marginTop: 6 },
-  addBtn: { background: '#ecfdf5', color: '#047857', border: '1.5px solid #10b981', borderRadius: 10, padding: '8px 18px', fontWeight: 800, cursor: 'pointer' },
-  qtyBox: { display: 'flex', alignItems: 'center', gap: 6, background: '#ecfdf5', border: '1.5px solid #10b981', borderRadius: 10, padding: '4px 6px' },
-  qtyBtn: { border: 'none', background: '#059669', color: '#fff', width: 28, height: 28, borderRadius: 8, fontWeight: 800, cursor: 'pointer', fontSize: 16 },
-  stickyBar: { position: 'fixed', bottom: 12, left: 12, right: 12, maxWidth: 648, margin: '0 auto', background: '#0f172a', color: '#fff', borderRadius: 16, padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 10px 30px rgba(0,0,0,0.25)', zIndex: 50 },
-  checkoutBtn: { background: '#10b981', color: '#fff', border: 'none', borderRadius: 10, padding: '10px 16px', fontWeight: 800, cursor: 'pointer', fontSize: 13.5 },
-  overlay: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 100 },
-  sheet: { width: '100%', maxWidth: 500, maxHeight: '90vh', overflowY: 'auto', background: '#fff', borderRadius: '20px 20px 0 0', padding: 20, boxSizing: 'border-box' },
-  closeBtn: { border: 'none', background: '#f1f5f9', width: 32, height: 32, borderRadius: '50%', fontWeight: 800, cursor: 'pointer' },
-  cartSummaryBox: { background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: 12, padding: 12, marginBottom: 12 },
-  summaryRow: { display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4, fontSize: 13.5 },
-  typeBtn: { flex: 1, border: '1.5px solid #cbd5e1', background: '#fff', color: '#334155', padding: 9, borderRadius: 10, fontWeight: 800, cursor: 'pointer' },
-  input: { width: '100%', boxSizing: 'border-box', padding: '11px 12px', borderRadius: 10, border: '1.5px solid #cbd5e1', marginBottom: 10, fontSize: 14, color: '#0f172a', background: '#fff' },
-  primaryBtn: { width: '100%', background: '#059669', color: '#fff', border: 'none', borderRadius: 12, padding: 13, fontWeight: 800, fontSize: 15, cursor: 'pointer' },
-  confirmCard: { maxWidth: 420, margin: '48px auto', background: '#fff', borderRadius: 20, padding: 26, textAlign: 'center', border: '1.5px solid #e2e8f0', boxShadow: '0 10px 30px rgba(15,23,42,0.08)' },
-  orderBadge: { background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: 12, padding: 14, marginBottom: 18, lineHeight: 1.9, fontSize: 14 },
-  stepRow: { display: 'flex', justifyContent: 'space-between', gap: 6, marginBottom: 20, padding: '8px 4px' },
-  stepItem: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, flex: 1 },
-  stepDot: { width: 12, height: 12, borderRadius: '50%' }
-};
