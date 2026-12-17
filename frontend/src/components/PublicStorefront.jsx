@@ -278,7 +278,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
             });
           }
 
-          const mapped = img.menuItems || img.menuItemNames || img.mappedItems || [];
+          const mapped = img.mappedMenuItems || img.menuItems || img.menuItemNames || img.mappedItems || [];
           if (Array.isArray(mapped)) {
             mapped.forEach((m) => {
               if (typeof m === "object" && m !== null) {
