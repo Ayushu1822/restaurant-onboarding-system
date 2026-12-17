@@ -8,7 +8,12 @@ import com.restaurant.auth_service.repository.MenuRepository;
 import com.restaurant.auth_service.repository.OrderRepository;
 import com.restaurant.auth_service.repository.RestaurantProfileRepository;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -16,7 +21,15 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,17 +66,20 @@ public class PublicStoreController {
                 ? menuRepository.findByRestaurantEmailIgnoreCase(r.getEmail())
                 : Collections.emptyList();
 
-        List> liveMenu = new ArrayList<>();
+        List<PublicMenuItem> liveMenu = new ArrayList<>();
         for (MenuItem item : allItems) {
             if (item.getStatus() == null || "LIVE".equalsIgnoreCase(item.getStatus().trim())) {
-                Map<String, Object> dto = new LinkedHashMap<>();
-                dto.put("id", item.getId());
-                dto.put("itemName", item.getItemName());
-                dto.put("category", item.getCategory() != null && !item.getCategory().isBlank()
-                        ? item.getCategory() : "Main Course");
-                dto.put("unitPrice", item.getUnitPrice() != null ? item.getUnitPrice() : 0.0);
-                dto.put("catalogName", item.getCatalogName());
-                liveMenu.add(dto);
+                String category = (item.getCategory() != null && !item.getCategory().isBlank())
+                        ? item.getCategory()
+                        : "Main Course";
+                double price = item.getUnitPrice() != null ? item.getUnitPrice() : 0.0;
+                liveMenu.add(new PublicMenuItem(
+                        item.getId(),
+                        item.getItemName(),
+                        category,
+                        price,
+                        item.getCatalogName()
+                ));
             }
         }
 
@@ -79,6 +95,7 @@ public class PublicStoreController {
         if (hasText(r.getPinCode())) addressParts.add(r.getPinCode().trim());
 
         Map<String, Object> storeDto = new LinkedHashMap<>();
+        storeDto.put("restaurantId", r.getRestaurantId());
         storeDto.put("slug", r.getSlug());
         storeDto.put("name", displayName);
         storeDto.put("branchName", r.getBranchDisplayName() != null ? r.getBranchDisplayName() : "");
@@ -279,7 +296,7 @@ public class PublicStoreController {
         return ResponseEntity.ok(statusDto);
     }
 
-    // ================= Pure-Java JSON Helpers (No Jackson import required) =================
+    // ================= Pure-Java JSON Helpers =================
 
     private void applyAutoApproval(Order order, String autoApprovalJson) {
         order.setStatus("New");
@@ -312,7 +329,6 @@ public class PublicStoreController {
             return 0.0;
         }
 
-        // Match matching tax group object inside taxGroups array
         Matcher objMatcher = Pattern.compile("\\{[^{}]*\\}").matcher(billingConfigJson);
         while (objMatcher.find()) {
             String obj = objMatcher.group();
@@ -322,7 +338,6 @@ public class PublicStoreController {
             }
         }
 
-        // Fallback: extract percentage from name like "Standard Restaurant (5%)"
         Matcher pctMatcher = Pattern.compile("\\((\\d+(?:\\.\\d+)?)%\\)").matcher(defaultName);
         if (pctMatcher.find()) {
             try {
@@ -373,4 +388,12 @@ public class PublicStoreController {
     private String stringVal(Object obj) {
         return obj == null ? "" : String.valueOf(obj).trim();
     }
+
+    private record PublicMenuItem(
+            Long id,
+            String itemName,
+            String category,
+            Double unitPrice,
+            String catalogName
+    ) {}
 }
