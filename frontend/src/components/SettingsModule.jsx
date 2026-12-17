@@ -3,12 +3,17 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import AdvancedSettingsTab from './AdvancedSettingsTab';
 import { useLanguage } from './LanguageContext';
+import { QRCodeCanvas } from 'qrcode.react';
 
 const API_BASE_URL = (
   import.meta.env?.VITE_API_BASE_URL ||
   import.meta.env?.VITE_API_URL ||
   'http://localhost:8080'
 ).replace(/\/$/, '');
+
+const ROOT_DOMAIN = (import.meta.env?.VITE_ROOT_DOMAIN || '')
+  .trim()
+  .toLowerCase();
 
 /* =====================================================================
    UI STYLESHEET  (Unified Emerald + Slate palette · responsive · a11y)
@@ -155,7 +160,7 @@ const modalOverlayStyle = {
 };
 
 const modalCardStyle = {
-  width: 'min(440px, 100%)',
+  width: 'min(460px, 100%)',
   maxHeight: '90vh',
   overflowY: 'auto',
   backgroundColor: '#ffffff',
@@ -209,7 +214,7 @@ export default function SettingsModule() {
   const lastFocusedRef = useRef(null);
 
   const [formData, setFormData] = useState({
-    restaurantId: '', userId: '', email: '', businessName: '', ownerName: '', phoneNumber: '', whatsappNumber: '',
+    restaurantId: '', userId: '', email: '', slug: '', businessName: '', ownerName: '', phoneNumber: '', whatsappNumber: '',
     website: '', gstnNumber: '', businessRegistrationNumber: '', businessLicenseNumber: '', addressLine1: '',
     addressLine2: '', area: '', city: '', state: '', pinCode: '', latitude: '', longitude: '',
     onlineRestaurantName: '', branchDisplayName: '', businessShortCode: '', branchShortCode: '',
@@ -274,6 +279,48 @@ export default function SettingsModule() {
     setMessage({ text, type });
     window.setTimeout(() => setMessage({ text: '', type: '' }), 4200);
   }, []);
+
+  // ===== QR CODE HELPERS (Shop QR & Table QR) =====
+  const buildQrUrl = useCallback((slug, tableName = '') => {
+    const cleanSlug = String(slug || '').trim().toLowerCase();
+    if (!cleanSlug) return '';
+    const base = ROOT_DOMAIN
+      ? `https://${encodeURIComponent(cleanSlug)}.${ROOT_DOMAIN}`
+      : `${window.location.origin}/menu/${encodeURIComponent(cleanSlug)}`;
+    return tableName ? `${base}?table=${encodeURIComponent(tableName)}` : base;
+  }, []);
+
+  const downloadQrPng = useCallback((canvasId, filename) => {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) {
+      showMsg('QR code is not ready yet.', 'error');
+      return;
+    }
+    const link = document.createElement('a');
+    link.download = `${filename}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    showMsg(`Downloaded ${filename}.png`, 'success');
+  }, [showMsg]);
+
+  const copyQrLink = useCallback(async (url, label = 'QR link') => {
+    if (!url) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const tmp = document.createElement('textarea');
+        tmp.value = url;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        document.body.removeChild(tmp);
+      }
+      showMsg(`${label} copied!`, 'success');
+    } catch {
+      showMsg('Could not copy link automatically.', 'error');
+    }
+  }, [showMsg]);
 
   const rememberFocus = () => {
     lastFocusedRef.current = document.activeElement;
@@ -376,6 +423,7 @@ export default function SettingsModule() {
           ...prev,
           ...data,
           email,
+          slug: data.slug || prev.slug || '',
           preferredLanguage: resolvedLang,
           serviceHours: parsedHours || prev.serviceHours,
           areasAndTables: parsedAreas || prev.areasAndTables,
@@ -751,7 +799,9 @@ export default function SettingsModule() {
       };
 
       const payload = {
-        ...latestData, ...formData,
+        ...latestData,
+        ...formData,
+        slug: latestData.slug || formData.slug || '',
         serviceHours: JSON.stringify(formData.serviceHours || {}),
         areasAndTables: JSON.stringify(mergedAreas),
         deliveryConfig: JSON.stringify(formData.deliveryConfig || {}),
@@ -770,6 +820,9 @@ export default function SettingsModule() {
 
       const updated = await res.json();
       setFullProfile(updated);
+      if (updated.slug && !formData.slug) {
+        setFormData(prev => ({ ...prev, slug: updated.slug }));
+      }
       showMsg(t('smAllSavedToast'), 'success');
     } catch (err) {
       console.error('Error saving profile:', err);
@@ -883,6 +936,8 @@ export default function SettingsModule() {
   if (loading) return <div style={styles.centerMsg}>{t('smLoadingSettings')}</div>;
 
   const toggles = formData.receiptConfig?.toggles || {};
+  const shopQrUrl = buildQrUrl(formData.slug);
+  const activeTableQrUrl = qrPreviewModal ? buildQrUrl(formData.slug, qrPreviewModal.table.name) : '';
 
   // Portaled In-App Confirmation Modal (replaces window.confirm)
   const confirmModalNode = confirmDialog
@@ -948,7 +1003,7 @@ export default function SettingsModule() {
       )
     : null;
 
-  // Portaled Table QR Details Modal (replaces browser alert on View QR)
+  // Portaled Table QR Modal (live scannable QR code + download + copy + open)
   const qrModalNode = qrPreviewModal
     ? createPortal(
         <div
@@ -977,12 +1032,13 @@ export default function SettingsModule() {
                 ✕
               </button>
             </div>
+
             <div
               style={{
                 backgroundColor: '#f8fafc',
                 border: '1.5px solid #e2e8f0',
                 borderRadius: '12px',
-                padding: '16px',
+                padding: '14px 16px',
                 marginBottom: '16px',
                 fontSize: '13px',
                 fontWeight: '600',
@@ -998,16 +1054,89 @@ export default function SettingsModule() {
                   {qrPreviewModal.table.qrEnabled ? 'Enabled' : 'Disabled'}
                 </span>
               </div>
-              <div style={{ marginTop: '8px', fontSize: '12px', color: '#475569' }}>
-                {t('smViewQrAlert').replace('{name}', qrPreviewModal.table.name)}
-              </div>
+              {!qrPreviewModal.table.qrEnabled && (
+                <div style={{ marginTop: '6px', fontSize: '12px', color: '#b45309', fontWeight: '700' }}>
+                  ⚠️ Turn on the QR Ordering checkbox for this table and save changes to activate ordering.
+                </div>
+              )}
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+
+            {activeTableQrUrl ? (
+              <div style={{ textAlign: 'center', marginBottom: '18px' }}>
+                <div
+                  style={{
+                    display: 'inline-block',
+                    backgroundColor: '#ffffff',
+                    padding: '12px',
+                    borderRadius: '14px',
+                    border: '1.5px solid #cbd5e1',
+                    boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)'
+                  }}
+                >
+                  <QRCodeCanvas
+                    id="sm-table-qr-canvas"
+                    value={activeTableQrUrl}
+                    size={210}
+                    marginSize={4}
+                    level="M"
+                    bgColor="#ffffff"
+                    fgColor="#0f172a"
+                  />
+                </div>
+                <div style={{ fontSize: '11.5px', color: '#047857', marginTop: '10px', wordBreak: 'break-all', fontWeight: '800' }}>
+                  {activeTableQrUrl}
+                </div>
+                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap', marginTop: '14px' }}>
+                  <button
+                    type="button"
+                    onClick={() => downloadQrPng('sm-table-qr-canvas', `QR_${formData.slug}_${qrPreviewModal.table.name}`)}
+                    className="sm-btn-primary"
+                    style={styles.saveBtn}
+                  >
+                    ⬇️ Download PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyQrLink(activeTableQrUrl, `Table ${qrPreviewModal.table.name} QR link`)}
+                    className="sm-btn-ghost"
+                    style={styles.cancelFormBtn}
+                  >
+                    📋 Copy Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.open(activeTableQrUrl, '_blank', 'noopener,noreferrer')}
+                    className="sm-btn-ghost"
+                    style={styles.cancelFormBtn}
+                  >
+                    🔗 Open Menu
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  backgroundColor: '#fffbeb',
+                  border: '1.5px solid #fcd34d',
+                  color: '#92400e',
+                  borderRadius: '10px',
+                  padding: '12px',
+                  fontSize: '12.5px',
+                  fontWeight: '700',
+                  marginBottom: '16px',
+                  lineHeight: 1.5
+                }}
+              >
+                ⚠️ Restaurant QR slug not loaded yet. Run the PostgreSQL <code>slug</code> backfill query, restart Spring Boot, and refresh this page.
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid #e2e8f0', paddingTop: '12px' }}>
               <button
                 type="button"
                 onClick={closeQrModal}
-                className="sm-btn-primary"
-                style={styles.saveBtn}
+                className="sm-btn-ghost"
+                style={styles.cancelFormBtn}
               >
                 {t('closeBtn') || 'Close'}
               </button>
@@ -1137,6 +1266,108 @@ export default function SettingsModule() {
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smStateLabel')}</label><input type="text" name="state" value={formData.state || ''} onChange={handleChange} style={styles.input} /></div>
                   <div style={styles.fieldGroup}><label style={styles.label}>{t('smPinCodeLabel')}</label><input type="text" name="pinCode" value={formData.pinCode || ''} onChange={handleChange} style={styles.input} /></div>
                 </div>
+
+                {/* PUBLIC RESTAURANT MENU QR CARD */}
+                <h3 style={{ ...styles.sectionTitle, marginTop: '28px' }}>📱 Public Digital Menu & QR Code</h3>
+                {shopQrUrl ? (
+                  <div
+                    className="sm-card"
+                    style={{
+                      ...styles.infoBox,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '20px'
+                    }}
+                  >
+                    <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                      <div style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a', marginBottom: '6px' }}>
+                        Live Storefront QR (Counter, Flyers & Social Bio)
+                      </div>
+                      <p style={{ margin: '0 0 10px 0', fontSize: '12.5px', color: '#475569', fontWeight: '600', lineHeight: 1.5 }}>
+                        Customers scan this QR to browse your live Orders24 menu and place Takeaway or Delivery orders with no login required. Menu edits and paused items sync automatically.
+                      </p>
+                      <div
+                        style={{
+                          fontSize: '12px',
+                          color: '#047857',
+                          backgroundColor: '#ecfdf5',
+                          border: '1px solid #a7f3d0',
+                          borderRadius: '8px',
+                          padding: '8px 10px',
+                          fontWeight: '800',
+                          wordBreak: 'break-all',
+                          marginBottom: '12px'
+                        }}
+                      >
+                        {shopQrUrl}
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => downloadQrPng('sm-shop-qr-canvas', `QR_${formData.slug}`)}
+                          className="sm-btn-primary"
+                          style={styles.saveBtn}
+                        >
+                          ⬇️ Download Shop QR
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyQrLink(shopQrUrl, 'Shop menu link')}
+                          className="sm-btn-ghost"
+                          style={styles.cancelFormBtn}
+                        >
+                          📋 Copy Link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.open(shopQrUrl, '_blank', 'noopener,noreferrer')}
+                          className="sm-btn-ghost"
+                          style={styles.cancelFormBtn}
+                        >
+                          🔗 Open Menu
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        backgroundColor: '#ffffff',
+                        padding: '12px',
+                        borderRadius: '14px',
+                        border: '1.5px solid #cbd5e1',
+                        boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)',
+                        flexShrink: 0
+                      }}
+                    >
+                      <QRCodeCanvas
+                        id="sm-shop-qr-canvas"
+                        value={shopQrUrl}
+                        size={156}
+                        marginSize={3}
+                        level="M"
+                        bgColor="#ffffff"
+                        fgColor="#0f172a"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      backgroundColor: '#fffbeb',
+                      border: '1.5px solid #fcd34d',
+                      color: '#92400e',
+                      borderRadius: '12px',
+                      padding: '14px 16px',
+                      fontSize: '12.5px',
+                      fontWeight: '700',
+                      lineHeight: 1.5
+                    }}
+                  >
+                    ⚠️ Your restaurant QR link is not active yet because <code>slug</code> is empty in the database. Run the SQL backfill on <code>pg_restaurant_profiles</code>, restart Spring Boot, and refresh this page.
+                  </div>
+                )}
               </div>
             )}
 

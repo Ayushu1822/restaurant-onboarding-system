@@ -3,7 +3,13 @@ import LoginScreen from "./components/LoginScreen";
 import Dashboard from "./components/Dashboard";
 import SuperAdminDashboard from "./components/SuperAdminDashboard";
 import WhatsAppDashboard from "./components/WhatsAppDashboard";
+import PublicStorefront from "./components/PublicStorefront";
 import { LanguageProvider } from "./components/LanguageContext";
+
+const ROOT_DOMAIN = (import.meta.env?.VITE_ROOT_DOMAIN || "")
+  .trim()
+  .toLowerCase();
+const RESERVED_SUBDOMAINS = new Set(["www", "app", "admin", "api", "portal"]);
 
 const getStoredAuthItem = (key) =>
   localStorage.getItem(key) || sessionStorage.getItem(key) || "";
@@ -19,7 +25,39 @@ const parseStoredModules = () => {
   }
 };
 
+// Detects either /menu/<slug>?table=T1 or <slug>.<VITE_ROOT_DOMAIN>?table=T1
+const getPublicMenuRoute = () => {
+  const pathname = window.location.pathname || "/";
+  const params = new URLSearchParams(window.location.search);
+  const tableName = (params.get("table") || "").trim();
+
+  // 1. Path-based QR route: /menu/<slug>
+  const pathMatch = pathname.match(/^\/menu\/([^/?#]+)\/?$/i);
+  if (pathMatch && pathMatch[1]) {
+    return {
+      slug: decodeURIComponent(pathMatch[1]).trim().toLowerCase(),
+      tableName,
+    };
+  }
+
+  // 2. Optional subdomain QR route: <slug>.<VITE_ROOT_DOMAIN>
+  if (ROOT_DOMAIN) {
+    const host = (window.location.hostname || "").toLowerCase();
+    const suffix = `.${ROOT_DOMAIN}`;
+    if (host.endsWith(suffix)) {
+      const sub = host.slice(0, -suffix.length);
+      if (sub && !sub.includes(".") && !RESERVED_SUBDOMAINS.has(sub)) {
+        return { slug: sub, tableName };
+      }
+    }
+  }
+
+  return null;
+};
+
 export default function App() {
+  const [publicRoute, setPublicRoute] = useState(() => getPublicMenuRoute());
+
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
     Boolean(getStoredAuthItem("auth_token"))
   );
@@ -31,6 +69,12 @@ export default function App() {
     const allowedModules = parseStoredModules();
     return email || role ? { email, role, allowedModules } : null;
   });
+
+  useEffect(() => {
+    const onPopState = () => setPublicRoute(getPublicMenuRoute());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   useEffect(() => {
     const token = getStoredAuthItem("auth_token");
@@ -78,7 +122,12 @@ export default function App() {
 
   return (
     <LanguageProvider>
-      {!isAuthenticated ? (
+      {publicRoute ? (
+        <PublicStorefront
+          slug={publicRoute.slug}
+          tableName={publicRoute.tableName}
+        />
+      ) : !isAuthenticated ? (
         <LoginScreen onLoginSuccess={handleLoginSuccess} />
       ) : user?.role === "SUPER_ADMIN" ? (
         <SuperAdminDashboard user={user} onLogout={handleLogout} />

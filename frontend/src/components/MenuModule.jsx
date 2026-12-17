@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -9,8 +9,25 @@ const API_BASE_URL = (
 
 const DEFAULT_CATEGORIES = ['Combos', 'Starters', 'Biryanis', 'Sandwiches', 'Burgers', 'Main Course'];
 const AVAILABLE_ICONS = ['🍽️', '🌐', '☕', '🍕', '🥪', '🍦', '🍷', '🍺', '🍲', '🎂', '🥗', '☀️', '🌙', '✨', '⭐', '🍴'];
+const SUB_TAB_IDS = ['items', 'categories', 'variants', 'addon-groups', 'addons'];
 
 const EMPTY_ITEM_FORM = { itemName: '', description: '', unitPrice: '', category: 'Main Course', taxGroup: 'Standard Restaurant (5%)' };
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const isTextEntryElement = (el) => {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+};
+
+const getVisibleFocusable = (container) => {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+    el => el.offsetParent !== null && !el.hasAttribute('disabled')
+  );
+};
 
 export default function MenuModule() {
   const { t, getLocalizedField } = useLanguage();
@@ -60,6 +77,7 @@ export default function MenuModule() {
   const [showAddGroupModal, setShowAddGroupModal] = useState(false);
   const [showAddAddonModal, setShowAddAddonModal] = useState(false);
   const [showPausedModal, setShowPausedModal] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(null); // { id, name }
 
   // The item currently being edited (null = adding a new item)
   const [editingItem, setEditingItem] = useState(null);
@@ -72,24 +90,35 @@ export default function MenuModule() {
   const [newGroupForm, setNewGroupForm] = useState({ name: '', displayName: '' });
   const [newAddonForm, setNewAddonForm] = useState({ name: '', price: '', tag: '', group: 'Spices', description: '', available: true });
 
-  useEffect(() => {
-    if (!userEmail) {
-      alert(t('mnLoginFirstAlert'));
-      setLoading(false);
-      return;
-    }
-    fetchData(userEmail);
-    window.openPausedItemsModal = () => setShowPausedModal(true);
-    return () => { delete window.openPausedItemsModal; };
-  }, [t]);
+  // Keyboard navigation & focus management refs
+  const catalogGridRef = useRef(null);
+  const catalogCardRefs = useRef([]);
+  const subTabRefs = useRef([]);
+  const catGridRefs = useRef({});
+  const itemCardRefs = useRef({});
+  const activePanelRef = useRef(null);
+  const activeModalRef = useRef(null);
+  const iconGridRef = useRef(null);
+  const iconBtnRefs = useRef([]);
+  const lastFocusedRef = useRef(null);
 
-  useEffect(() => {
-    if (userEmail) {
-      localStorage.setItem(`customMenus_${userEmail}`, JSON.stringify(menus));
-    }
-  }, [menus, userEmail]);
+  const rememberFocus = () => {
+    lastFocusedRef.current = document.activeElement;
+  };
 
-  const fetchData = async (email) => {
+  const restoreFocus = () => {
+    const target = lastFocusedRef.current;
+    if (target && typeof target.focus === 'function') {
+      window.setTimeout(() => target.focus(), 0);
+    }
+  };
+
+  const showMsg = useCallback((text, type = 'success') => {
+    setMessage({ text, type });
+    window.setTimeout(() => setMessage({ text: '', type: '' }), 4000);
+  }, []);
+
+  const fetchData = useCallback(async (email) => {
     try {
       // Fetch Restaurant Profile for Tax Groups
       const profileRes = await fetch(`${API_BASE_URL}/api/v1/restaurants/email/${email}`);
@@ -126,38 +155,76 @@ export default function MenuModule() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!userEmail) {
+      showMsg(t('mnLoginFirstAlert'), 'error');
+      setLoading(false);
+      return;
+    }
+    fetchData(userEmail);
+    window.openPausedItemsModal = () => {
+      rememberFocus();
+      setShowPausedModal(true);
+    };
+    return () => { delete window.openPausedItemsModal; };
+  }, [fetchData, showMsg, t, userEmail]);
+
+  useEffect(() => {
+    if (userEmail) {
+      localStorage.setItem(`customMenus_${userEmail}`, JSON.stringify(menus));
+    }
+  }, [menus, userEmail]);
 
   const handleToggleStatus = (id, currentStatus) => {
     const newStatus = currentStatus === 'LIVE' ? 'PAUSED' : 'LIVE';
     fetch(`${API_BASE_URL}/api/v1/menu/${id}/status?status=${newStatus}`, { method: 'PUT' })
       .then(res => {
         if (res.ok) {
-          setMenuItems(menuItems.map(item => item.id === id ? { ...item, status: newStatus } : item));
+          setMenuItems(prev => prev.map(item => item.id === id ? { ...item, status: newStatus } : item));
         }
       })
-      .catch(err => console.error("Status error:", err));
+      .catch(err => console.error('Status error:', err));
   };
 
-  const handleDeleteItem = (id, name) => {
-    if (!window.confirm(t('mnDeleteItemConfirm').replace('{name}', name))) return;
+  const requestDeleteItem = (id, name) => {
+    rememberFocus();
+    setDeleteConfirm({ id, name });
+  };
+
+  const confirmDeleteItem = () => {
+    if (!deleteConfirm) return;
+    const { id } = deleteConfirm;
+    setDeleteConfirm(null);
+    restoreFocus();
+
     fetch(`${API_BASE_URL}/api/v1/menu/${id}`, { method: 'DELETE' })
       .then(res => {
-        if (res.ok) setMenuItems(menuItems.filter(item => item.id !== id));
+        if (res.ok) {
+          setMenuItems(prev => prev.filter(item => item.id !== id));
+          showMsg('Item deleted.', 'success');
+        } else {
+          showMsg('Could not delete item.', 'error');
+        }
       })
-      .catch(err => console.error("Delete error:", err));
+      .catch(err => {
+        console.error('Delete error:', err);
+        showMsg('Error deleting item.', 'error');
+      });
   };
 
-  const getDefaultTaxGroup = () => taxGroups[0]?.name || 'Standard Restaurant (5%)';
+  const getDefaultTaxGroup = useCallback(() => taxGroups[0]?.name || 'Standard Restaurant (5%)', [taxGroups]);
 
-  const handleOpenAddItemModal = () => {
+  const handleOpenAddItemModal = useCallback(() => {
+    rememberFocus();
     setEditingItem(null);
     setNewItemForm({ ...EMPTY_ITEM_FORM, taxGroup: getDefaultTaxGroup() });
     setShowAddItemModal(true);
-  };
+  }, [getDefaultTaxGroup]);
 
-  // Opens the same form, prefilled with the item's current values
   const handleOpenEditItem = (item) => {
+    rememberFocus();
     setEditingItem(item);
     setNewItemForm({
       itemName: item.itemName || '',
@@ -169,16 +236,32 @@ export default function MenuModule() {
     setShowAddItemModal(true);
   };
 
+  const closeAllModals = useCallback(() => {
+    setShowNewMenuModal(false);
+    setShowAddItemModal(false);
+    setShowAddCategoryModal(false);
+    setShowAddVariantModal(false);
+    setShowAddGroupModal(false);
+    setShowAddAddonModal(false);
+    setShowPausedModal(false);
+    setDeleteConfirm(null);
+    setEditingItem(null);
+    setNewItemForm({ ...EMPTY_ITEM_FORM, taxGroup: getDefaultTaxGroup() });
+    restoreFocus();
+  }, [getDefaultTaxGroup]);
+
   const handleCloseItemModal = () => {
     setShowAddItemModal(false);
     setEditingItem(null);
     setNewItemForm({ ...EMPTY_ITEM_FORM, taxGroup: getDefaultTaxGroup() });
+    restoreFocus();
   };
 
   const handleSaveItem = (e) => {
     e.preventDefault();
     if (!newItemForm.itemName || newItemForm.unitPrice === '' || newItemForm.unitPrice === null) {
-      return alert(t('mnEnterItemNamePriceAlert'));
+      showMsg(t('mnEnterItemNamePriceAlert'), 'error');
+      return;
     }
 
     const isEdit = Boolean(editingItem);
@@ -217,15 +300,18 @@ export default function MenuModule() {
           fetchData(userEmail);
           showMsg(isEdit ? 'Item updated successfully' : t('mnItemAddedToast'), 'success');
         } else {
-          alert(isEdit ? 'Could not update the item. Please try again.' : t('mnSaveItemFailAlert'));
+          showMsg(isEdit ? 'Could not update the item. Please try again.' : t('mnSaveItemFailAlert'), 'error');
         }
       })
-      .catch(err => alert('Error: ' + err.message));
+      .catch(err => showMsg('Error: ' + err.message, 'error'));
   };
 
   const handleCreateMenu = (e) => {
     e.preventDefault();
-    if (!newMenuForm.name.trim()) return alert(t('mnEnterMenuNameAlert'));
+    if (!newMenuForm.name.trim()) {
+      showMsg(t('mnEnterMenuNameAlert'), 'error');
+      return;
+    }
 
     const created = {
       id: 'menu-' + Date.now(),
@@ -234,48 +320,64 @@ export default function MenuModule() {
       icon: newMenuForm.icon,
       channel: newMenuForm.channel
     };
-    setMenus([...menus, created]);
+    setMenus(prev => [...prev, created]);
     setShowNewMenuModal(false);
     setNewMenuForm({ name: '', description: '', icon: '🍽️', channel: 'In-house' });
+    restoreFocus();
     showMsg(t('mnNewMenuCreatedToast'), 'success');
   };
 
   const handleSaveCategory = (e) => {
     e.preventDefault();
-    if (!newCatForm.name.trim()) return alert(t('mnEnterCategoryNameAlert'));
-    setCategories([...categories, {
+    if (!newCatForm.name.trim()) {
+      showMsg(t('mnEnterCategoryNameAlert'), 'error');
+      return;
+    }
+    setCategories(prev => [...prev, {
       id: 'cat-' + Date.now(),
       name: newCatForm.name.trim(),
       displayName: newCatForm.displayName.trim() || newCatForm.name.trim()
     }]);
     setShowAddCategoryModal(false);
     setNewCatForm({ name: '', displayName: '' });
+    restoreFocus();
   };
 
   const handleSaveVariant = (e) => {
     e.preventDefault();
-    if (!newVarName.trim()) return alert(t('mnEnterVariantNameAlert'));
-    setVariants([...variants, { id: 'var-' + Date.now(), name: newVarName.trim() }]);
+    if (!newVarName.trim()) {
+      showMsg(t('mnEnterVariantNameAlert'), 'error');
+      return;
+    }
+    setVariants(prev => [...prev, { id: 'var-' + Date.now(), name: newVarName.trim() }]);
     setShowAddVariantModal(false);
     setNewVarName('');
+    restoreFocus();
   };
 
   const handleSaveGroup = (e) => {
     e.preventDefault();
-    if (!newGroupForm.name.trim()) return alert(t('mnEnterGroupNameAlert'));
-    setAddonGroups([...addonGroups, {
+    if (!newGroupForm.name.trim()) {
+      showMsg(t('mnEnterGroupNameAlert'), 'error');
+      return;
+    }
+    setAddonGroups(prev => [...prev, {
       id: 'ag-' + Date.now(),
       name: newGroupForm.name.trim(),
       displayName: newGroupForm.displayName.trim() || newGroupForm.name.trim()
     }]);
     setShowAddGroupModal(false);
     setNewGroupForm({ name: '', displayName: '' });
+    restoreFocus();
   };
 
   const handleSaveAddon = (e) => {
     e.preventDefault();
-    if (!newAddonForm.name.trim() || !newAddonForm.price) return alert(t('mnEnterNamePriceAlert'));
-    setAddons([...addons, {
+    if (!newAddonForm.name.trim() || !newAddonForm.price) {
+      showMsg(t('mnEnterNamePriceAlert'), 'error');
+      return;
+    }
+    setAddons(prev => [...prev, {
       id: 'ad-' + Date.now(),
       name: newAddonForm.name.trim(),
       price: parseFloat(newAddonForm.price) || 0,
@@ -286,11 +388,183 @@ export default function MenuModule() {
     }]);
     setShowAddAddonModal(false);
     setNewAddonForm({ name: '', price: '', tag: '', group: addonGroups[0]?.name || 'Spices', description: '', available: true });
+    restoreFocus();
   };
 
-  const showMsg = (text, type) => {
-    setMessage({ text, type });
-    setTimeout(() => setMessage({ text: '', type: '' }), 4000);
+  const anyModalOpen =
+    showNewMenuModal ||
+    showAddItemModal ||
+    showAddCategoryModal ||
+    showAddVariantModal ||
+    showAddGroupModal ||
+    showAddAddonModal ||
+    showPausedModal ||
+    Boolean(deleteConfirm);
+
+  // Modal Tab focus trap & Escape handling
+  useEffect(() => {
+    if (!anyModalOpen || !activeModalRef.current) return undefined;
+    const modalNode = activeModalRef.current;
+
+    const focusables = getVisibleFocusable(modalNode);
+    if (focusables.length > 0 && !modalNode.contains(document.activeElement)) {
+      window.setTimeout(() => {
+        const autoTarget = modalNode.querySelector('input:not([disabled]), textarea:not([disabled])') || focusables[0];
+        autoTarget?.focus();
+      }, 0);
+    }
+
+    const onModalKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAllModals();
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        const items = getVisibleFocusable(modalNode);
+        if (items.length === 0) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !modalNode.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !modalNode.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', onModalKeyDown);
+    return () => document.removeEventListener('keydown', onModalKeyDown);
+  }, [anyModalOpen, closeAllModals]);
+
+  // Global keyboard shortcuts (Escape back to menus, Alt+1..5 tabs, Alt+N add, Alt+P paused)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (anyModalOpen) return;
+
+      if (e.key === 'Escape' && activeMenu && !isTextEntryElement(e.target)) {
+        e.preventDefault();
+        setActiveMenu(null);
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const key = e.key.toLowerCase();
+        if (!activeMenu) {
+          if (key === 'n') {
+            e.preventDefault();
+            rememberFocus();
+            setShowNewMenuModal(true);
+          } else if (key === 'p') {
+            e.preventDefault();
+            rememberFocus();
+            setShowPausedModal(true);
+          }
+        } else {
+          if (['1', '2', '3', '4', '5'].includes(key)) {
+            e.preventDefault();
+            const idx = Number(key) - 1;
+            setActiveTab(SUB_TAB_IDS[idx]);
+            subTabRefs.current[idx]?.focus();
+          } else if (key === 'n') {
+            e.preventDefault();
+            if (activeTab === 'items') handleOpenAddItemModal();
+            else if (activeTab === 'categories') { rememberFocus(); setShowAddCategoryModal(true); }
+            else if (activeTab === 'variants') { rememberFocus(); setShowAddVariantModal(true); }
+            else if (activeTab === 'addon-groups') { rememberFocus(); setShowAddGroupModal(true); }
+            else if (activeTab === 'addons') { rememberFocus(); setShowAddAddonModal(true); }
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [anyModalOpen, activeMenu, activeTab, handleOpenAddItemModal]);
+
+  // Horizontal ArrowLeft/ArrowRight helper for button rows
+  const handleButtonGroupKeyDown = (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const buttons = Array.from(e.currentTarget.querySelectorAll('button:not([disabled])'));
+    const idx = buttons.indexOf(document.activeElement);
+    if (idx === -1 || buttons.length < 2) return;
+    e.preventDefault();
+    const nextIdx = e.key === 'ArrowRight'
+      ? (idx + 1) % buttons.length
+      : (idx - 1 + buttons.length) % buttons.length;
+    buttons[nextIdx]?.focus();
+  };
+
+  // 2D Arrow navigation across Catalog Cards (View 1)
+  const handleCatalogCardKeyDown = (e, idx, menu) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setActiveMenu(menu);
+      return;
+    }
+
+    const total = menus.length;
+    if (total === 0) return;
+
+    let cols = 1;
+    if (catalogGridRef.current) {
+      cols = Math.max(
+        1,
+        window.getComputedStyle(catalogGridRef.current).gridTemplateColumns.split(' ').filter(Boolean).length
+      );
+    }
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      catalogCardRefs.current[(idx + 1) % total]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      catalogCardRefs.current[(idx - 1 + total) % total]?.focus();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      catalogCardRefs.current[Math.min(total - 1, idx + cols)]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      catalogCardRefs.current[Math.max(0, idx - cols)]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      catalogCardRefs.current[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      catalogCardRefs.current[total - 1]?.focus();
+    }
+  };
+
+  // 2D Arrow navigation inside the Emoji Icon Picker
+  const handleIconGridKeyDown = (e, idx) => {
+    const total = AVAILABLE_ICONS.length;
+    let cols = 8;
+    if (iconGridRef.current) {
+      cols = Math.max(
+        1,
+        window.getComputedStyle(iconGridRef.current).gridTemplateColumns.split(' ').filter(Boolean).length
+      );
+    }
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      iconBtnRefs.current[(idx + 1) % total]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      iconBtnRefs.current[(idx - 1 + total) % total]?.focus();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      iconBtnRefs.current[Math.min(total - 1, idx + cols)]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      iconBtnRefs.current[Math.max(0, idx - cols)]?.focus();
+    }
   };
 
   const activeCatalogName = activeMenu ? activeMenu.name : 'Default In-House Menu';
@@ -300,8 +574,138 @@ export default function MenuModule() {
   const allPausedItems = menuItems.filter(i => i.status === 'PAUSED');
 
   const dynamicCategories = Array.from(new Set([...DEFAULT_CATEGORIES, ...categories.map(c => c.name), ...menuItems.map(i => i.category).filter(Boolean)]));
+  const nonEmptyCategories = dynamicCategories
+    .map(cat => ({ cat, items: catalogFilteredItems.filter(i => i.category === cat) }))
+    .filter(group => group.items.length > 0);
 
   const selectedTaxGroup = taxGroups.find(tg => tg.name === newItemForm.taxGroup);
+
+  // 2D Arrow navigation across Item Cards (including across category blocks) + card internal buttons
+  const handleItemCardKeyDown = (e, catIdx, itemIdx, catGroup) => {
+    // When focus is on a button inside the card (Edit / Delete / Live-Paused)
+    if (e.target !== e.currentTarget) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.focus();
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const innerBtns = Array.from(e.currentTarget.querySelectorAll('button:not([disabled])'));
+        const bIdx = innerBtns.indexOf(e.target);
+        if (bIdx !== -1 && innerBtns.length > 1) {
+          e.preventDefault();
+          const next = e.key === 'ArrowRight'
+            ? innerBtns[(bIdx + 1) % innerBtns.length]
+            : innerBtns[(bIdx - 1 + innerBtns.length) % innerBtns.length];
+          next?.focus();
+        }
+      }
+      return;
+    }
+
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const firstAction = e.currentTarget.querySelector('button.mn-toggle, button.mn-edit-btn');
+      firstAction?.focus();
+      return;
+    }
+
+    const catItems = catGroup.items;
+    const gridEl = catGridRefs.current[catGroup.cat];
+    let cols = 1;
+    if (gridEl) {
+      cols = Math.max(1, window.getComputedStyle(gridEl).gridTemplateColumns.split(' ').filter(Boolean).length);
+    }
+
+    const focusItem = (targetItem) => {
+      if (!targetItem) return;
+      const el = itemCardRefs.current[targetItem.id];
+      if (el) {
+        el.focus();
+        el.scrollIntoView({ block: 'nearest' });
+      }
+    };
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (itemIdx + 1 < catItems.length) {
+        focusItem(catItems[itemIdx + 1]);
+      } else if (catIdx + 1 < nonEmptyCategories.length) {
+        focusItem(nonEmptyCategories[catIdx + 1].items[0]);
+      }
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (itemIdx > 0) {
+        focusItem(catItems[itemIdx - 1]);
+      } else if (catIdx > 0) {
+        const prevItems = nonEmptyCategories[catIdx - 1].items;
+        focusItem(prevItems[prevItems.length - 1]);
+      }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (itemIdx + cols < catItems.length) {
+        focusItem(catItems[itemIdx + cols]);
+      } else if (catIdx + 1 < nonEmptyCategories.length) {
+        const colOffset = itemIdx % cols;
+        const nextItems = nonEmptyCategories[catIdx + 1].items;
+        focusItem(nextItems[Math.min(colOffset, nextItems.length - 1)]);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (itemIdx - cols >= 0) {
+        focusItem(catItems[itemIdx - cols]);
+      } else if (catIdx > 0) {
+        const colOffset = itemIdx % cols;
+        const prevGroup = nonEmptyCategories[catIdx - 1];
+        const prevItems = prevGroup.items;
+        const prevGrid = catGridRefs.current[prevGroup.cat];
+        let prevCols = 1;
+        if (prevGrid) {
+          prevCols = Math.max(1, window.getComputedStyle(prevGrid).gridTemplateColumns.split(' ').filter(Boolean).length);
+        }
+        const lastRowStart = Math.floor((prevItems.length - 1) / prevCols) * prevCols;
+        focusItem(prevItems[Math.min(lastRowStart + colOffset, prevItems.length - 1)]);
+      } else {
+        subTabRefs.current[0]?.focus();
+      }
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      focusItem(nonEmptyCategories[0]?.items?.[0]);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      const lastItems = nonEmptyCategories[nonEmptyCategories.length - 1]?.items || [];
+      focusItem(lastItems[lastItems.length - 1]);
+    }
+  };
+
+  // Sub-tab Arrow navigation (View 2)
+  const handleSubTabKeyDown = (e, idx) => {
+    const count = SUB_TAB_IDS.length;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = (idx + 1) % count;
+      setActiveTab(SUB_TAB_IDS[next]);
+      subTabRefs.current[next]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev = (idx - 1 + count) % count;
+      setActiveTab(SUB_TAB_IDS[prev]);
+      subTabRefs.current[prev]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveTab(SUB_TAB_IDS[0]);
+      subTabRefs.current[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActiveTab(SUB_TAB_IDS[count - 1]);
+      subTabRefs.current[count - 1]?.focus();
+    } else if (e.key === 'ArrowDown') {
+      const panelFocusables = getVisibleFocusable(activePanelRef.current);
+      if (panelFocusables.length > 0) {
+        e.preventDefault();
+        panelFocusables[0].focus();
+      }
+    }
+  };
 
   // ==========================================
   // VIEW 2: INSIDE A SPECIFIC MENU (5 TABS)
@@ -314,7 +718,7 @@ export default function MenuModule() {
         <div className="mn">
           <div className="mn-header">
             <div className="mn-header-left">
-              <button onClick={() => setActiveMenu(null)} className="mn-back-btn">← {t('mnBackToMenusBtn')}</button>
+              <button type="button" onClick={() => setActiveMenu(null)} className="mn-back-btn">← {t('mnBackToMenusBtn')}</button>
               <div>
                 <h2 className="mn-title">
                   {activeMenu.icon} {getLocalizedField(activeMenu, 'name') || activeMenu.name}
@@ -327,41 +731,46 @@ export default function MenuModule() {
 
             <div className="mn-header-actions">
               {activeTab === 'items' && (
-                <button onClick={handleOpenAddItemModal} className="mn-primary-btn">+ {t('mnAddItemBtn')}</button>
+                <button type="button" onClick={handleOpenAddItemModal} className="mn-primary-btn">+ {t('mnAddItemBtn')}</button>
               )}
               {activeTab === 'categories' && (
-                <button onClick={() => setShowAddCategoryModal(true)} className="mn-primary-btn">+ {t('mnAddCategoryBtn')}</button>
+                <button type="button" onClick={() => { rememberFocus(); setShowAddCategoryModal(true); }} className="mn-primary-btn">+ {t('mnAddCategoryBtn')}</button>
               )}
               {activeTab === 'variants' && (
-                <button onClick={() => setShowAddVariantModal(true)} className="mn-primary-btn">+ {t('mnAddVariantBtn')}</button>
+                <button type="button" onClick={() => { rememberFocus(); setShowAddVariantModal(true); }} className="mn-primary-btn">+ {t('mnAddVariantBtn')}</button>
               )}
               {activeTab === 'addons' && (
-                <button onClick={() => setShowAddAddonModal(true)} className="mn-primary-btn">+ {t('mnAddAddonBtn')}</button>
+                <button type="button" onClick={() => { rememberFocus(); setShowAddAddonModal(true); }} className="mn-primary-btn">+ {t('mnAddAddonBtn')}</button>
               )}
               {activeTab === 'addon-groups' && (
-                <button onClick={() => setShowAddGroupModal(true)} className="mn-primary-btn">+ {t('mnAddGroupBtn')}</button>
+                <button type="button" onClick={() => { rememberFocus(); setShowAddGroupModal(true); }} className="mn-primary-btn">+ {t('mnAddGroupBtn')}</button>
               )}
             </div>
           </div>
 
           {message.text && (
-            <div className={`mn-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
+            <div role="status" aria-live="polite" className={`mn-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
               {message.text}
             </div>
           )}
 
           {/* 5 Sub Navigation Tabs */}
-          <div className="mn-tabs">
+          <div className="mn-tabs" role="tablist" aria-label="Menu sections">
             {[
               { id: 'items', label: t('mnTabItems') },
               { id: 'categories', label: t('mnTabCategories') },
               { id: 'variants', label: t('mnTabVariants') },
               { id: 'addon-groups', label: t('mnTabAddonGroups') },
               { id: 'addons', label: t('mnTabAddons') }
-            ].map(tab => (
+            ].map((tab, idx) => (
               <button
                 key={tab.id}
+                ref={(el) => { subTabRefs.current[idx] = el; }}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
                 onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(e) => handleSubTabKeyDown(e, idx)}
                 className={`mn-tab ${activeTab === tab.id ? 'is-active' : ''}`}
               >
                 {tab.label}
@@ -371,7 +780,7 @@ export default function MenuModule() {
 
           {/* TAB 1: ITEMS */}
           {activeTab === 'items' && (
-            <div className="mn-panel">
+            <div ref={activePanelRef} className="mn-panel">
               <div className="mn-summary">
                 <span>{activeCatalogName.toUpperCase()} · <strong>{totalAvailable} {t('mnAvailableUpper')}</strong> · <strong className="mn-red">{totalPaused} {t('mnPausedUpper')}</strong></span>
               </div>
@@ -381,69 +790,74 @@ export default function MenuModule() {
                   <span className="mn-spinner" aria-hidden="true" />
                   {t('mnLoadingItems')}
                 </div>
-              ) : catalogFilteredItems.length === 0 ? (
+              ) : nonEmptyCategories.length === 0 ? (
                 <div className="mn-empty">{t('mnNoItemsInMenu')}</div>
               ) : (
-                dynamicCategories.map(cat => {
-                  const catItems = catalogFilteredItems.filter(i => i.category === cat);
-                  if (catItems.length === 0) return null;
+                nonEmptyCategories.map((catGroup, catIdx) => (
+                  <div key={catGroup.cat} className="mn-cat-block">
+                    <div className="mn-cat-header">{catGroup.cat}</div>
+                    <div
+                      ref={(el) => { catGridRefs.current[catGroup.cat] = el; }}
+                      className="mn-item-grid"
+                    >
+                      {catGroup.items.map((item, itemIdx) => {
+                        const isLive = item.status === 'LIVE';
+                        const itemTitle = getLocalizedField(item, 'itemName') || item.itemName;
+                        const itemDesc = getLocalizedField(item, 'description') || item.description;
 
-                  return (
-                    <div key={cat} className="mn-cat-block">
-                      <div className="mn-cat-header">{cat}</div>
-                      <div className="mn-item-grid">
-                        {catItems.map((item) => {
-                          const isLive = item.status === 'LIVE';
-                          const itemTitle = getLocalizedField(item, 'itemName') || item.itemName;
-                          const itemDesc = getLocalizedField(item, 'description') || item.description;
-
-                          return (
-                            <div key={item.id} className={`mn-item-card ${isLive ? '' : 'is-paused'}`}>
-                              <div className="mn-item-card-top">
-                                <div className="mn-item-card-title">
-                                  <span className={`mn-dot ${isLive ? 'is-live' : 'is-paused'}`}></span>
-                                  <span className="mn-item-name">{itemTitle}</span>
-                                </div>
-                                <div className="mn-item-card-actions">
-                                  <button onClick={() => handleOpenEditItem(item)} title="Edit item" aria-label="Edit item" className="mn-edit-btn">✏️</button>
-                                  <button onClick={() => handleDeleteItem(item.id, itemTitle)} title={t('tbDeleteBtn')} aria-label="Delete item" className="mn-delete-btn">🗑️</button>
-                                </div>
+                        return (
+                          <div
+                            key={item.id}
+                            ref={(el) => { itemCardRefs.current[item.id] = el; }}
+                            tabIndex={0}
+                            aria-label={`${itemTitle}, ₹${Number(item.unitPrice || 0).toFixed(2)}, ${isLive ? 'Live' : 'Paused'}`}
+                            onKeyDown={(e) => handleItemCardKeyDown(e, catIdx, itemIdx, catGroup)}
+                            className={`mn-item-card ${isLive ? '' : 'is-paused'}`}
+                          >
+                            <div className="mn-item-card-top">
+                              <div className="mn-item-card-title">
+                                <span className={`mn-dot ${isLive ? 'is-live' : 'is-paused'}`}></span>
+                                <span className="mn-item-name">{itemTitle}</span>
                               </div>
-
-                              {itemDesc && <div className="mn-item-desc">{itemDesc}</div>}
-
-                              <div className="mn-item-card-bottom">
-                                <span className="mn-price">₹{Number(item.unitPrice || 0).toFixed(2)}</span>
-                                <span className="mn-tax-chip">🏷️ {item.taxGroup}</span>
+                              <div className="mn-item-card-actions">
+                                <button type="button" onClick={() => handleOpenEditItem(item)} title="Edit item" aria-label={`Edit ${itemTitle}`} className="mn-edit-btn">✏️</button>
+                                <button type="button" onClick={() => requestDeleteItem(item.id, itemTitle)} title={t('tbDeleteBtn')} aria-label={`Delete ${itemTitle}`} className="mn-delete-btn">🗑️</button>
                               </div>
-
-                              <button onClick={() => handleToggleStatus(item.id, item.status)} className={`mn-toggle ${isLive ? 'is-live' : 'is-paused'}`}>
-                                {isLive ? `🟢 ${t('mnStatusLive')}` : `🔴 ${t('mnStatusPaused')}`}
-                              </button>
                             </div>
-                          );
-                        })}
-                      </div>
+
+                            {itemDesc && <div className="mn-item-desc">{itemDesc}</div>}
+
+                            <div className="mn-item-card-bottom">
+                              <span className="mn-price">₹{Number(item.unitPrice || 0).toFixed(2)}</span>
+                              <span className="mn-tax-chip">🏷️ {item.taxGroup}</span>
+                            </div>
+
+                            <button type="button" onClick={() => handleToggleStatus(item.id, item.status)} className={`mn-toggle ${isLive ? 'is-live' : 'is-paused'}`}>
+                              {isLive ? `🟢 ${t('mnStatusLive')}` : `🔴 ${t('mnStatusPaused')}`}
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })
+                  </div>
+                ))
               )}
             </div>
           )}
 
           {/* TAB 2: CATEGORIES */}
           {activeTab === 'categories' && (
-            <div className="mn-panel mn-card-box">
+            <div ref={activePanelRef} className="mn-panel mn-card-box">
               <div className="mn-box-head">
                 <div>
                   <h3 className="mn-box-title">{t('mnTabCategories')}</h3>
                   <p className="mn-box-desc">{t('mnCategoriesDesc')}</p>
                 </div>
-                <button onClick={() => setShowAddCategoryModal(true)} className="mn-primary-btn">+ {t('mnAddCategoryBtn')}</button>
+                <button type="button" onClick={() => { rememberFocus(); setShowAddCategoryModal(true); }} className="mn-primary-btn">+ {t('mnAddCategoryBtn')}</button>
               </div>
               <div className="mn-simple-grid">
                 {categories.map(c => (
-                  <div key={c.id} className="mn-simple-card">
+                  <div key={c.id} tabIndex={0} className="mn-simple-card">
                     <div className="mn-simple-name">{getLocalizedField(c, 'name') || c.name}</div>
                     <div className="mn-simple-sub">{t('mnDisplayNamePrefix')}: {getLocalizedField(c, 'displayName') || c.displayName}</div>
                   </div>
@@ -454,17 +868,17 @@ export default function MenuModule() {
 
           {/* TAB 3: VARIANTS */}
           {activeTab === 'variants' && (
-            <div className="mn-panel mn-card-box">
+            <div ref={activePanelRef} className="mn-panel mn-card-box">
               <div className="mn-box-head">
                 <div>
                   <h3 className="mn-box-title">{t('mnTabVariants')}</h3>
                   <p className="mn-box-desc">{t('mnVariantsDesc')}</p>
                 </div>
-                <button onClick={() => setShowAddVariantModal(true)} className="mn-primary-btn">+ {t('mnAddVariantBtn')}</button>
+                <button type="button" onClick={() => { rememberFocus(); setShowAddVariantModal(true); }} className="mn-primary-btn">+ {t('mnAddVariantBtn')}</button>
               </div>
               <div className="mn-simple-col">
                 {variants.map(v => (
-                  <div key={v.id} className="mn-simple-row">
+                  <div key={v.id} tabIndex={0} className="mn-simple-row">
                     <span className="mn-simple-name">{getLocalizedField(v, 'name') || v.name}</span>
                     <span className="mn-active-chip">{t('mnActiveStatus')}</span>
                   </div>
@@ -475,17 +889,17 @@ export default function MenuModule() {
 
           {/* TAB 4: ADDON GROUPS */}
           {activeTab === 'addon-groups' && (
-            <div className="mn-panel mn-card-box">
+            <div ref={activePanelRef} className="mn-panel mn-card-box">
               <div className="mn-box-head">
                 <div>
                   <h3 className="mn-box-title">{t('mnAddonGroupsHeading')}</h3>
                   <p className="mn-box-desc">{t('mnAddonGroupsDesc')}</p>
                 </div>
-                <button onClick={() => setShowAddGroupModal(true)} className="mn-primary-btn">+ {t('mnAddGroupBtn')}</button>
+                <button type="button" onClick={() => { rememberFocus(); setShowAddGroupModal(true); }} className="mn-primary-btn">+ {t('mnAddGroupBtn')}</button>
               </div>
               <div className="mn-simple-col">
                 {addonGroups.map(ag => (
-                  <div key={ag.id} className="mn-simple-row">
+                  <div key={ag.id} tabIndex={0} className="mn-simple-row">
                     <div>
                       <div className="mn-simple-name">{getLocalizedField(ag, 'name') || ag.name}</div>
                       <div className="mn-simple-sub">{t('mnDisplayShort')}: {getLocalizedField(ag, 'displayName') || ag.displayName}</div>
@@ -499,13 +913,13 @@ export default function MenuModule() {
 
           {/* TAB 5: ADDONS */}
           {activeTab === 'addons' && (
-            <div className="mn-panel mn-card-box">
+            <div ref={activePanelRef} className="mn-panel mn-card-box">
               <div className="mn-box-head">
                 <div>
                   <h3 className="mn-box-title">{t('mnTabAddons')}</h3>
                   <p className="mn-box-desc">{t('mnAddonsDesc')}</p>
                 </div>
-                <button onClick={() => setShowAddAddonModal(true)} className="mn-primary-btn">+ {t('mnAddAddonBtn')}</button>
+                <button type="button" onClick={() => { rememberFocus(); setShowAddAddonModal(true); }} className="mn-primary-btn">+ {t('mnAddAddonBtn')}</button>
               </div>
               <div className="mn-table-wrap">
                 <table className="mn-table">
@@ -524,7 +938,7 @@ export default function MenuModule() {
                         <td>{ad.group}</td>
                         <td><strong className="mn-green">₹{ad.price.toFixed(2)}</strong></td>
                         <td>
-                          <input type="checkbox" checked={ad.available} readOnly className="mn-checkbox" />
+                          <input type="checkbox" checked={ad.available} readOnly className="mn-checkbox" aria-label={`${ad.name} available`} />
                         </td>
                       </tr>
                     ))}
@@ -539,37 +953,37 @@ export default function MenuModule() {
 
         {/* Modal: Add / Edit Item */}
         {showAddItemModal && (
-          <div className="mn-overlay" onClick={handleCloseItemModal}>
-            <form onSubmit={handleSaveItem} className="mn-modal" onClick={e => e.stopPropagation()}>
+          <div className="mn-overlay" role="dialog" aria-modal="true" onClick={handleCloseItemModal}>
+            <form ref={activeModalRef} onSubmit={handleSaveItem} className="mn-modal" onClick={e => e.stopPropagation()}>
               <div className="mn-modal-head">
                 <div>
                   <h3 className="mn-modal-title">{editingItem ? 'Edit Item' : t('mnAddItemModalTitle')}</h3>
                   <p className="mn-modal-sub">{editingItem ? 'Update the details of this menu item.' : t('mnAddItemModalSub')}</p>
                 </div>
-                <button type="button" onClick={handleCloseItemModal} className="mn-close-x">✕</button>
+                <button type="button" aria-label="Close" onClick={handleCloseItemModal} className="mn-close-x">✕</button>
               </div>
 
               <label className="mn-label">{t('mnItemNameRequired')}</label>
-              <input type="text" placeholder={t('mnItemNamePlaceholder')} value={newItemForm.itemName} onChange={e => setNewItemForm({...newItemForm, itemName: e.target.value})} className="mn-input" required autoFocus />
+              <input type="text" placeholder={t('mnItemNamePlaceholder')} value={newItemForm.itemName} onChange={e => setNewItemForm({ ...newItemForm, itemName: e.target.value })} className="mn-input" required autoFocus />
 
               <label className="mn-label">{t('mnDescriptionLabel')}</label>
-              <textarea placeholder={t('mnItemDescPlaceholder')} value={newItemForm.description} onChange={e => setNewItemForm({...newItemForm, description: e.target.value})} className="mn-input mn-textarea" />
+              <textarea placeholder={t('mnItemDescPlaceholder')} value={newItemForm.description} onChange={e => setNewItemForm({ ...newItemForm, description: e.target.value })} className="mn-input mn-textarea" />
 
               <div className="mn-two-col">
                 <div className="mn-col">
                   <label className="mn-label">{t('mnPriceRequired')}</label>
-                  <input type="number" step="0.01" placeholder="299" value={newItemForm.unitPrice} onChange={e => setNewItemForm({...newItemForm, unitPrice: e.target.value})} className="mn-input" required />
+                  <input type="number" step="0.01" placeholder="299" value={newItemForm.unitPrice} onChange={e => setNewItemForm({ ...newItemForm, unitPrice: e.target.value })} className="mn-input" required />
                 </div>
                 <div className="mn-col">
                   <label className="mn-label">{t('mnCategoryLabel')}</label>
-                  <select value={newItemForm.category} onChange={e => setNewItemForm({...newItemForm, category: e.target.value})} className="mn-input">
+                  <select value={newItemForm.category} onChange={e => setNewItemForm({ ...newItemForm, category: e.target.value })} className="mn-input">
                     {dynamicCategories.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
               </div>
 
               <label className="mn-label">{t('mnTaxGroupRequired')}</label>
-              <select value={newItemForm.taxGroup} onChange={e => setNewItemForm({...newItemForm, taxGroup: e.target.value})} className="mn-input">
+              <select value={newItemForm.taxGroup} onChange={e => setNewItemForm({ ...newItemForm, taxGroup: e.target.value })} className="mn-input">
                 {taxGroups.map(tg => (
                   <option key={tg.name} value={tg.name}>{tg.name} ({tg.rate}%)</option>
                 ))}
@@ -578,7 +992,7 @@ export default function MenuModule() {
                 CGST {selectedTaxGroup?.cgst || 2.5}% + SGST {selectedTaxGroup?.sgst || 2.5}%
               </div>
 
-              <div className="mn-btn-row">
+              <div className="mn-btn-row" onKeyDown={handleButtonGroupKeyDown}>
                 <button type="submit" className="mn-save-btn">{editingItem ? 'Update' : t('mnSaveBtn')}</button>
                 <button type="button" onClick={handleCloseItemModal} className="mn-cancel-btn">{t('cancelBtn')}</button>
               </div>
@@ -588,16 +1002,16 @@ export default function MenuModule() {
 
         {/* Modal: Add Category */}
         {showAddCategoryModal && (
-          <div className="mn-overlay" onClick={() => setShowAddCategoryModal(false)}>
-            <form onSubmit={handleSaveCategory} className="mn-modal" onClick={e => e.stopPropagation()}>
+          <div className="mn-overlay" role="dialog" aria-modal="true" onClick={closeAllModals}>
+            <form ref={activeModalRef} onSubmit={handleSaveCategory} className="mn-modal" onClick={e => e.stopPropagation()}>
               <h3 className="mn-modal-title mn-mb">{t('mnAddCategoryTitle')}</h3>
               <label className="mn-label">{t('mnCategoryNameRequired')}</label>
-              <input type="text" placeholder={t('mnCategoryNamePlaceholder')} value={newCatForm.name} onChange={e => setNewCatForm({...newCatForm, name: e.target.value})} className="mn-input" required autoFocus />
+              <input type="text" placeholder={t('mnCategoryNamePlaceholder')} value={newCatForm.name} onChange={e => setNewCatForm({ ...newCatForm, name: e.target.value })} className="mn-input" required autoFocus />
               <label className="mn-label">{t('mnDisplayNameOptional')}</label>
-              <input type="text" placeholder={t('mnShownCustomersPlaceholder')} value={newCatForm.displayName} onChange={e => setNewCatForm({...newCatForm, displayName: e.target.value})} className="mn-input" />
-              <div className="mn-btn-row mn-mt">
+              <input type="text" placeholder={t('mnShownCustomersPlaceholder')} value={newCatForm.displayName} onChange={e => setNewCatForm({ ...newCatForm, displayName: e.target.value })} className="mn-input" />
+              <div className="mn-btn-row mn-mt" onKeyDown={handleButtonGroupKeyDown}>
                 <button type="submit" className="mn-save-btn">{t('mnSaveBtn')}</button>
-                <button type="button" onClick={() => setShowAddCategoryModal(false)} className="mn-cancel-btn">{t('cancelBtn')}</button>
+                <button type="button" onClick={closeAllModals} className="mn-cancel-btn">{t('cancelBtn')}</button>
               </div>
             </form>
           </div>
@@ -605,14 +1019,14 @@ export default function MenuModule() {
 
         {/* Modal: Add Variant */}
         {showAddVariantModal && (
-          <div className="mn-overlay" onClick={() => setShowAddVariantModal(false)}>
-            <form onSubmit={handleSaveVariant} className="mn-modal" onClick={e => e.stopPropagation()}>
+          <div className="mn-overlay" role="dialog" aria-modal="true" onClick={closeAllModals}>
+            <form ref={activeModalRef} onSubmit={handleSaveVariant} className="mn-modal" onClick={e => e.stopPropagation()}>
               <h3 className="mn-modal-title mn-mb">{t('mnAddVariantTitle')}</h3>
               <label className="mn-label">{t('mnVariantNameRequired')}</label>
               <input type="text" placeholder={t('mnVariantNamePlaceholder')} value={newVarName} onChange={e => setNewVarName(e.target.value)} className="mn-input" required autoFocus />
-              <div className="mn-btn-row mn-mt">
+              <div className="mn-btn-row mn-mt" onKeyDown={handleButtonGroupKeyDown}>
                 <button type="submit" className="mn-save-btn">{t('mnSaveBtn')}</button>
-                <button type="button" onClick={() => setShowAddVariantModal(false)} className="mn-cancel-btn">{t('cancelBtn')}</button>
+                <button type="button" onClick={closeAllModals} className="mn-cancel-btn">{t('cancelBtn')}</button>
               </div>
             </form>
           </div>
@@ -620,16 +1034,16 @@ export default function MenuModule() {
 
         {/* Modal: Add Add-on Group */}
         {showAddGroupModal && (
-          <div className="mn-overlay" onClick={() => setShowAddGroupModal(false)}>
-            <form onSubmit={handleSaveGroup} className="mn-modal" onClick={e => e.stopPropagation()}>
+          <div className="mn-overlay" role="dialog" aria-modal="true" onClick={closeAllModals}>
+            <form ref={activeModalRef} onSubmit={handleSaveGroup} className="mn-modal" onClick={e => e.stopPropagation()}>
               <h3 className="mn-modal-title mn-mb">{t('mnAddAddonGroupTitle')}</h3>
               <label className="mn-label">{t('mnGroupNameRequired')}</label>
-              <input type="text" placeholder={t('mnGroupNamePlaceholder')} value={newGroupForm.name} onChange={e => setNewGroupForm({...newGroupForm, name: e.target.value})} className="mn-input" required autoFocus />
+              <input type="text" placeholder={t('mnGroupNamePlaceholder')} value={newGroupForm.name} onChange={e => setNewGroupForm({ ...newGroupForm, name: e.target.value })} className="mn-input" required autoFocus />
               <label className="mn-label">{t('mnDisplayNameLabel')}</label>
-              <input type="text" placeholder={t('mnDefaultsGroupPlaceholder')} value={newGroupForm.displayName} onChange={e => setNewGroupForm({...newGroupForm, displayName: e.target.value})} className="mn-input" />
-              <div className="mn-btn-row mn-mt">
+              <input type="text" placeholder={t('mnDefaultsGroupPlaceholder')} value={newGroupForm.displayName} onChange={e => setNewGroupForm({ ...newGroupForm, displayName: e.target.value })} className="mn-input" />
+              <div className="mn-btn-row mn-mt" onKeyDown={handleButtonGroupKeyDown}>
                 <button type="submit" className="mn-save-btn">{t('mnSaveBtn')}</button>
-                <button type="button" onClick={() => setShowAddGroupModal(false)} className="mn-cancel-btn">{t('cancelBtn')}</button>
+                <button type="button" onClick={closeAllModals} className="mn-cancel-btn">{t('cancelBtn')}</button>
               </div>
             </form>
           </div>
@@ -637,41 +1051,60 @@ export default function MenuModule() {
 
         {/* Modal: Add Add-on */}
         {showAddAddonModal && (
-          <div className="mn-overlay" onClick={() => setShowAddAddonModal(false)}>
-            <form onSubmit={handleSaveAddon} className="mn-modal" onClick={e => e.stopPropagation()}>
+          <div className="mn-overlay" role="dialog" aria-modal="true" onClick={closeAllModals}>
+            <form ref={activeModalRef} onSubmit={handleSaveAddon} className="mn-modal" onClick={e => e.stopPropagation()}>
               <h3 className="mn-modal-title mn-mb">{t('mnAddAddonTitle')}</h3>
               <label className="mn-label">{t('mnNameRequired')}</label>
-              <input type="text" placeholder={t('mnAddonNamePlaceholder')} value={newAddonForm.name} onChange={e => setNewAddonForm({...newAddonForm, name: e.target.value})} className="mn-input" required autoFocus />
+              <input type="text" placeholder={t('mnAddonNamePlaceholder')} value={newAddonForm.name} onChange={e => setNewAddonForm({ ...newAddonForm, name: e.target.value })} className="mn-input" required autoFocus />
 
               <div className="mn-two-col">
                 <div className="mn-col">
                   <label className="mn-label">{t('mnPriceRequired')}</label>
-                  <input type="number" step="0.01" placeholder="30" value={newAddonForm.price} onChange={e => setNewAddonForm({...newAddonForm, price: e.target.value})} className="mn-input" required />
+                  <input type="number" step="0.01" placeholder="30" value={newAddonForm.price} onChange={e => setNewAddonForm({ ...newAddonForm, price: e.target.value })} className="mn-input" required />
                 </div>
                 <div className="mn-col">
                   <label className="mn-label">{t('mnTagLabel')}</label>
-                  <input type="text" placeholder={t('mnOptionalPlaceholder')} value={newAddonForm.tag} onChange={e => setNewAddonForm({...newAddonForm, tag: e.target.value})} className="mn-input" />
+                  <input type="text" placeholder={t('mnOptionalPlaceholder')} value={newAddonForm.tag} onChange={e => setNewAddonForm({ ...newAddonForm, tag: e.target.value })} className="mn-input" />
                 </div>
               </div>
 
               <label className="mn-label">{t('mnGroupRequired')}</label>
-              <select value={newAddonForm.group} onChange={e => setNewAddonForm({...newAddonForm, group: e.target.value})} className="mn-input">
+              <select value={newAddonForm.group} onChange={e => setNewAddonForm({ ...newAddonForm, group: e.target.value })} className="mn-input">
                 {addonGroups.map(ag => <option key={ag.name} value={ag.name}>{ag.name}</option>)}
               </select>
 
               <label className="mn-label">{t('mnDescriptionLabel')}</label>
-              <input type="text" placeholder={t('mnOptionalPlaceholder')} value={newAddonForm.description} onChange={e => setNewAddonForm({...newAddonForm, description: e.target.value})} className="mn-input" />
+              <input type="text" placeholder={t('mnOptionalPlaceholder')} value={newAddonForm.description} onChange={e => setNewAddonForm({ ...newAddonForm, description: e.target.value })} className="mn-input" />
 
-              <div className="mn-avail-row">
-                <input type="checkbox" checked={newAddonForm.available} onChange={e => setNewAddonForm({...newAddonForm, available: e.target.checked})} className="mn-checkbox" />
-                <label className="mn-avail-label">{t('mnAvailableCol')}</label>
-              </div>
+              <label className="mn-avail-row">
+                <input type="checkbox" checked={newAddonForm.available} onChange={e => setNewAddonForm({ ...newAddonForm, available: e.target.checked })} className="mn-checkbox" />
+                <span className="mn-avail-label">{t('mnAvailableCol')}</span>
+              </label>
 
-              <div className="mn-btn-row mn-mt">
+              <div className="mn-btn-row mn-mt" onKeyDown={handleButtonGroupKeyDown}>
                 <button type="submit" className="mn-save-btn">{t('mnSaveBtn')}</button>
-                <button type="button" onClick={() => setShowAddAddonModal(false)} className="mn-cancel-btn">{t('cancelBtn')}</button>
+                <button type="button" onClick={closeAllModals} className="mn-cancel-btn">{t('cancelBtn')}</button>
               </div>
             </form>
+          </div>
+        )}
+
+        {/* Modal: In-App Delete Confirmation */}
+        {deleteConfirm && (
+          <div className="mn-overlay" role="dialog" aria-modal="true" onClick={closeAllModals}>
+            <div ref={activeModalRef} className="mn-modal" onClick={e => e.stopPropagation()}>
+              <div className="mn-modal-head">
+                <h3 className="mn-modal-title">🗑️ {t('tbDeleteBtn')}</h3>
+                <button type="button" aria-label="Close" onClick={closeAllModals} className="mn-close-x">✕</button>
+              </div>
+              <p className="mn-modal-sub mn-mb">
+                {t('mnDeleteItemConfirm').replace('{name}', deleteConfirm.name || '')}
+              </p>
+              <div className="mn-btn-row mn-end" onKeyDown={handleButtonGroupKeyDown}>
+                <button type="button" onClick={closeAllModals} className="mn-cancel-btn">{t('cancelBtn')}</button>
+                <button type="button" onClick={confirmDeleteItem} className="mn-red-btn">{t('tbDeleteBtn')}</button>
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -692,36 +1125,46 @@ export default function MenuModule() {
             <p className="mn-subtitle">{t('mnMenusSubtitle')}</p>
           </div>
 
-          <div className="mn-header-actions">
+          <div className="mn-header-actions" onKeyDown={handleButtonGroupKeyDown}>
             <button
-              onClick={() => setShowPausedModal(true)}
-              className={`mn-paused-btn ${totalPaused > 0 ? 'has-paused' : ''}`}
+              type="button"
+              onClick={() => { rememberFocus(); setShowPausedModal(true); }}
+              className={`mn-paused-btn ${allPausedItems.length > 0 ? 'has-paused' : ''}`}
             >
-              🔴 {t('managePausedItems')} <span className="mn-paused-pill">{totalPaused}</span>
+              🔴 {t('managePausedItems')} <span className="mn-paused-pill">{allPausedItems.length}</span>
             </button>
 
-            <button onClick={() => setShowNewMenuModal(true)} className="mn-primary-btn">
+            <button
+              type="button"
+              onClick={() => { rememberFocus(); setShowNewMenuModal(true); }}
+              className="mn-primary-btn"
+            >
               + {t('mnAddMenuBtn')}
             </button>
           </div>
         </div>
 
         {message.text && (
-          <div className={`mn-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
+          <div role="status" aria-live="polite" className={`mn-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
             {message.text}
           </div>
         )}
 
         {/* Menu Catalog Cards */}
-        <div className="mn-catalogs">
-          {menus.map(menu => {
+        <div ref={catalogGridRef} className="mn-catalogs">
+          {menus.map((menu, idx) => {
             const menuTitle = getLocalizedField(menu, 'name') || menu.name;
             const menuDesc = getLocalizedField(menu, 'description') || menu.description;
 
             return (
               <div
                 key={menu.id}
+                ref={(el) => { catalogCardRefs.current[idx] = el; }}
+                tabIndex={0}
+                role="button"
+                aria-label={`${menuTitle} (${menu.channel})`}
                 onClick={() => setActiveMenu(menu)}
+                onKeyDown={(e) => handleCatalogCardKeyDown(e, idx, menu)}
                 className={`mn-catalog ${menu.channel === 'Online' ? 'is-online' : 'is-inhouse'}`}
               >
                 <div className="mn-catalog-top">
@@ -742,14 +1185,14 @@ export default function MenuModule() {
 
       {/* Modal: Add Menu */}
       {showNewMenuModal && (
-        <div className="mn-overlay" onClick={() => setShowNewMenuModal(false)}>
-          <form onSubmit={handleCreateMenu} className="mn-modal" onClick={e => e.stopPropagation()}>
+        <div className="mn-overlay" role="dialog" aria-modal="true" onClick={closeAllModals}>
+          <form ref={activeModalRef} onSubmit={handleCreateMenu} className="mn-modal" onClick={e => e.stopPropagation()}>
             <div className="mn-modal-head">
               <div>
                 <h3 className="mn-modal-title">{t('mnNewMenuTitle')}</h3>
                 <p className="mn-modal-sub">{t('mnNewMenuSub')}</p>
               </div>
-              <button type="button" onClick={() => setShowNewMenuModal(false)} className="mn-close-x">✕</button>
+              <button type="button" aria-label="Close" onClick={closeAllModals} className="mn-close-x">✕</button>
             </div>
 
             <label className="mn-label">{t('mnMenuNameRequired')}</label>
@@ -757,7 +1200,7 @@ export default function MenuModule() {
               type="text"
               placeholder={t('mnMenuNamePlaceholder')}
               value={newMenuForm.name}
-              onChange={e => setNewMenuForm({...newMenuForm, name: e.target.value})}
+              onChange={e => setNewMenuForm({ ...newMenuForm, name: e.target.value })}
               className="mn-input"
               required
               autoFocus
@@ -767,17 +1210,19 @@ export default function MenuModule() {
             <textarea
               placeholder={t('mnMenuDescPlaceholder')}
               value={newMenuForm.description}
-              onChange={e => setNewMenuForm({...newMenuForm, description: e.target.value})}
+              onChange={e => setNewMenuForm({ ...newMenuForm, description: e.target.value })}
               className="mn-input mn-textarea"
             />
 
             <label className="mn-label">{t('mnIconLabel')}</label>
-            <div className="mn-icon-grid">
-              {AVAILABLE_ICONS.map(ic => (
+            <div ref={iconGridRef} className="mn-icon-grid">
+              {AVAILABLE_ICONS.map((ic, idx) => (
                 <button
                   key={ic}
+                  ref={(el) => { iconBtnRefs.current[idx] = el; }}
                   type="button"
-                  onClick={() => setNewMenuForm({...newMenuForm, icon: ic})}
+                  onClick={() => setNewMenuForm({ ...newMenuForm, icon: ic })}
+                  onKeyDown={(e) => handleIconGridKeyDown(e, idx)}
                   className={`mn-icon-btn ${newMenuForm.icon === ic ? 'is-selected' : ''}`}
                 >
                   {ic}
@@ -788,7 +1233,7 @@ export default function MenuModule() {
             <label className="mn-label">{t('mnPrimaryChannelLabel')}</label>
             <select
               value={newMenuForm.channel}
-              onChange={e => setNewMenuForm({...newMenuForm, channel: e.target.value})}
+              onChange={e => setNewMenuForm({ ...newMenuForm, channel: e.target.value })}
               className="mn-input"
             >
               <option value="In-house">{t('mnChannelInHouse')}</option>
@@ -798,8 +1243,8 @@ export default function MenuModule() {
               {t('mnChannelHint')}
             </div>
 
-            <div className="mn-btn-row mn-end">
-              <button type="button" onClick={() => setShowNewMenuModal(false)} className="mn-cancel-btn">{t('cancelBtn')}</button>
+            <div className="mn-btn-row mn-end" onKeyDown={handleButtonGroupKeyDown}>
+              <button type="button" onClick={closeAllModals} className="mn-cancel-btn">{t('cancelBtn')}</button>
               <button type="submit" className="mn-red-btn">{t('mnCreateMenuBtn')}</button>
             </div>
           </form>
@@ -808,11 +1253,11 @@ export default function MenuModule() {
 
       {/* Modal: Manage Paused Items */}
       {showPausedModal && (
-        <div className="mn-overlay" onClick={() => setShowPausedModal(false)}>
-          <div className="mn-modal" onClick={e => e.stopPropagation()}>
+        <div className="mn-overlay" role="dialog" aria-modal="true" onClick={closeAllModals}>
+          <div ref={activeModalRef} className="mn-modal" onClick={e => e.stopPropagation()}>
             <div className="mn-modal-head">
               <h3 className="mn-modal-title">🔴 {t('managePausedItems')} ({allPausedItems.length})</h3>
-              <button onClick={() => setShowPausedModal(false)} className="mn-close-x">✕</button>
+              <button type="button" aria-label="Close" onClick={closeAllModals} className="mn-close-x">✕</button>
             </div>
 
             {allPausedItems.length === 0 ? (
@@ -825,14 +1270,14 @@ export default function MenuModule() {
                       <div className="mn-paused-name">{getLocalizedField(item, 'itemName') || item.itemName}</div>
                       <div className="mn-paused-meta">{item.category} · {item.catalogName || 'Default In-House Menu'}</div>
                     </div>
-                    <button onClick={() => handleToggleStatus(item.id, 'PAUSED')} className="mn-make-live">
+                    <button type="button" onClick={() => handleToggleStatus(item.id, 'PAUSED')} className="mn-make-live">
                       {t('mnMakeLiveBtn')} 🟢
                     </button>
                   </div>
                 ))}
               </div>
             )}
-            <button onClick={() => setShowPausedModal(false)} className="mn-save-btn">{t('mnCloseModalBtn')}</button>
+            <button type="button" onClick={closeAllModals} className="mn-save-btn">{t('mnCloseModalBtn')}</button>
           </div>
         </div>
       )}
@@ -859,6 +1304,7 @@ const css = `
   font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 15px;
   color: var(--ink);
+  color-scheme: light;
   text-align: left;
 }
 .mn-root *, .mn-root *::before, .mn-root *::after { box-sizing: border-box; }
@@ -1383,7 +1829,7 @@ const css = `
 .mn-btn-row .mn-save-btn { flex: 1; width: auto; }
 .mn-end { justify-content: flex-end; }
 
-.mn-avail-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.mn-avail-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; cursor: pointer; }
 .mn-avail-label { font-size: 14px; font-weight: 800; color: var(--ink); cursor: pointer; }
 .mn-checkbox { width: 18px; height: 18px; accent-color: var(--green); cursor: pointer; }
 
@@ -1461,8 +1907,15 @@ const css = `
 }
 
 /* ---------- Keyboard focus ---------- */
-.mn-root button:focus-visible {
-  outline: 3px solid rgba(37, 99, 235, 0.5);
+.mn-root button:focus-visible,
+.mn-root input:focus-visible,
+.mn-root select:focus-visible,
+.mn-root textarea:focus-visible,
+.mn-root .mn-catalog:focus-visible,
+.mn-root .mn-item-card:focus-visible,
+.mn-root .mn-simple-card:focus-visible,
+.mn-root .mn-simple-row:focus-visible {
+  outline: 3px solid #2563eb !important;
   outline-offset: 2px;
 }
 
