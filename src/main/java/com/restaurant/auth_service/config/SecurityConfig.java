@@ -33,7 +33,7 @@ public class SecurityConfig {
             .cors(Customizer.withDefaults())
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/v1/webhooks/**").permitAll()
+                .requestMatchers("/api/v1/webhooks/**", "/api/v1/public/**").permitAll()
                 .anyRequest().permitAll()
             );
 
@@ -45,11 +45,12 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         CorsConfiguration configuration = new CorsConfiguration();
 
-        configuration.setAllowedOrigins(List.of(
+        configuration.setAllowedOriginPatterns(List.of(
             "https://restaurant-onboarding-system.pages.dev",
             "https://restaurant-system-sand-gamma.vercel.app",
-            "http://localhost:3000",
-            "http://localhost:5173"
+            "http://localhost:*",
+            "http://192.168.*:*"
+            // Add "https://*.yourdomain.com" here when switching to subdomains
         ));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         configuration.setAllowedHeaders(List.of("*"));

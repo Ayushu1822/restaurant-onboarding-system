@@ -11,4 +11,6 @@ public interface RestaurantProfileRepository extends JpaRepository<RestaurantPro
     Optional<RestaurantProfile> findByPhoneNumber(String phoneNumber);
     Optional<RestaurantProfile> findByEmail(String email);
     Optional<RestaurantProfile> findByUserId(String userId);
+    Optional<RestaurantProfile> findBySlug(String slug);
+    boolean existsBySlug(String slug);
 }

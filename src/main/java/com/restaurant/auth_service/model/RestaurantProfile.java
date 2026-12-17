@@ -1,6 +1,7 @@
 package com.restaurant.auth_service.model;
 
 import jakarta.persistence.*;
+import java.util.UUID;
 
 @Entity
 @Table(name = "pg_restaurant_profiles")
@@ -14,6 +15,10 @@ public class RestaurantProfile {
     private String userId;
 
     private String email;
+
+    // 🔗 Unique public storefront / QR menu slug (locked once generated)
+    @Column(name = "slug", unique = true, length = 120)
+    private String slug;
 
     @Column(name = "business_name", nullable = false)
     private String businessName;
@@ -29,43 +34,43 @@ public class RestaurantProfile {
 
     // 🌐 Business Details & Numbers
     private String website;
-    
+
     @Column(name = "gstn_number")
     private String gstnNumber;
-    
+
     @Column(name = "business_registration_number")
     private String businessRegistrationNumber;
-    
+
     @Column(name = "business_license_number")
     private String businessLicenseNumber;
 
     // 📍 Address & Geo Coordinates
     @Column(name = "address_line_1")
     private String addressLine1;
-    
+
     @Column(name = "address_line_2")
     private String addressLine2;
-    
+
     private String area;
     private String city;
     private String state;
-    
+
     @Column(name = "pin_code")
     private String pinCode;
-    
+
     private String latitude;
     private String longitude;
 
     // 🏷️ Display Names & Short Codes
     @Column(name = "online_restaurant_name")
     private String onlineRestaurantName;
-    
+
     @Column(name = "branch_display_name")
     private String branchDisplayName;
-    
+
     @Column(name = "business_short_code")
     private String businessShortCode;
-    
+
     @Column(name = "branch_short_code")
     private String branchShortCode;
 
@@ -79,10 +84,10 @@ public class RestaurantProfile {
     // 👤 Profile Specific Fields
     @Column(name = "first_name")
     private String firstName;
-    
+
     @Column(name = "last_name")
     private String lastName;
-    
+
     @Column(name = "preferred_language")
     private String preferredLanguage;
 
@@ -126,6 +131,34 @@ public class RestaurantProfile {
     @Column(name = "notification_sound", columnDefinition = "TEXT")
     private String notificationSound;
 
+    @PrePersist
+    public void ensureSlug() {
+        if (this.slug == null || this.slug.trim().isEmpty()) {
+            String source = (this.onlineRestaurantName != null && !this.onlineRestaurantName.trim().isEmpty())
+                    ? this.onlineRestaurantName
+                    : (this.businessName != null ? this.businessName : "store");
+            String base = source.trim()
+                    .toLowerCase()
+                    .replaceAll("[^a-z0-9]+", "-")
+                    .replaceAll("(^-|-$)", "");
+            if (base.isEmpty()) {
+                base = "store";
+            }
+            String cleanId = this.restaurantId != null
+                    ? this.restaurantId.replaceAll("[^a-zA-Z0-9]", "").toLowerCase()
+                    : "";
+            String suffix = cleanId.length() >= 4
+                    ? cleanId.substring(0, 4)
+                    : UUID.randomUUID().toString().substring(0, 4);
+            this.slug = base + "-" + suffix;
+        } else {
+            this.slug = this.slug.trim()
+                    .toLowerCase()
+                    .replaceAll("[^a-z0-9-]+", "-")
+                    .replaceAll("(^-|-$)", "");
+        }
+    }
+
     // ================= Getters and Setters =================
 
     public String getRestaurantId() { return restaurantId; }
@@ -136,6 +169,9 @@ public class RestaurantProfile {
 
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+
+    public String getSlug() { return slug; }
+    public void setSlug(String slug) { this.slug = slug; }
 
     public String getBusinessName() { return businessName; }
     public void setBusinessName(String businessName) { this.businessName = businessName; }

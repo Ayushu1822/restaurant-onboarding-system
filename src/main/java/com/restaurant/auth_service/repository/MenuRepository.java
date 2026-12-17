@@ -9,4 +9,5 @@ import java.util.List;
 @Repository
 public interface MenuRepository extends JpaRepository<MenuItem, Long> {
     List<MenuItem> findByCatalogName(String catalogName);
+    List<MenuItem> findByRestaurantEmailIgnoreCase(String restaurantEmail);
 }
