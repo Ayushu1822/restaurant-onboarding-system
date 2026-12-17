@@ -8,82 +8,117 @@ const API_BASE_URL = (
 
 const STATUS_STEPS = ["New", "Accepted", "Preparing", "Ready", "Picked Up"];
 
+function OrdersLogo({ size = 34 }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 48 48"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ flex: "none", display: "block" }}
+    >
+      <path d="M39.41 16.82A17 17 0 1 1 28.4 7.58" stroke="#1f2937" strokeWidth="5" />
+      <path d="M15.5 25.5L22.5 32.5L36 13.5" stroke="#e8590c" strokeWidth="5" />
+    </svg>
+  );
+}
+
 const css = `
-.cm{--g:#0F6E56;--g-dark:#0b5441;--g-light:#E1F5EE;--ink:#1a1f1d;--muted:#5f6b67;--line:#e4e9e7;
-  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
-  background:#fff;min-height:100vh;max-width:520px;margin:0 auto;padding-bottom:112px}
+.cm{--g:#0F6E56;--g-dark:#0b5441;--g-light:#E1F5EE;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;
+  font-family:'Plus Jakarta Sans',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
+  background:#f8fafc;min-height:100vh;width:100%;padding-bottom:110px}
 .cm *{box-sizing:border-box}
-.cm-top-brand{background:var(--g-dark);color:var(--g-light);font-size:11px;font-weight:700;
-  letter-spacing:.08em;text-transform:uppercase;text-align:center;padding:6px 12px}
-.cm-head{background:var(--g);color:var(--g-light);padding:16px;display:flex;
-  justify-content:space-between;align-items:center;gap:12px}
-.cm-name{font-size:20px;font-weight:700;margin:0;line-height:1.25}
-.cm-table-pill{display:inline-flex;align-items:center;gap:4px;background:var(--g-light);
-  color:var(--g);font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;margin-top:8px}
-.cm-bar{position:sticky;top:0;background:#fff;padding:12px 16px 4px;z-index:5;
-  border-bottom:1px solid rgba(228,233,231,.6)}
-.cm-search{width:100%;height:44px;border:0;border-radius:10px;background:#f1f4f3;
+
+/* Top Orders24 Header */
+.cm-header{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line);
+  padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cm-brand{display:flex;align-items:center;gap:10px;flex:none}
+.cm-brand strong{display:block;font-size:17px;line-height:1.15;font-weight:800;letter-spacing:-.01em;color:var(--ink)}
+.cm-brand small{display:block;font-size:11px;line-height:1.2;font-weight:600;color:var(--muted)}
+.cm-store-right{display:flex;align-items:center;gap:8px;min-width:0;text-align:right}
+.cm-store-name{margin:0;font-size:15px;font-weight:700;color:var(--g);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px}
+.cm-table-pill{display:inline-flex;align-items:center;background:var(--g-light);
+  color:var(--g);font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;flex:none}
+
+/* Full-screen responsive container */
+.cm-wrap{width:100%;max-width:1360px;margin:0 auto;padding:0 16px}
+
+/* Sticky Search & Categories */
+.cm-bar{background:#f8fafc;padding:14px 0 6px}
+.cm-bar-inner{display:flex;flex-direction:column;gap:10px}
+.cm-search{width:100%;height:44px;border:1px solid var(--line);border-radius:12px;background:#fff;
   padding:0 14px;font-size:15px;color:var(--ink);outline:none}
 .cm-search::placeholder{color:var(--muted)}
-.cm-search:focus{box-shadow:0 0 0 2px var(--g)}
-.cm-chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 10px;scrollbar-width:none}
+.cm-search:focus{border-color:var(--g);box-shadow:0 0 0 3px rgba(15,110,86,.14)}
+.cm-chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
 .cm-chips::-webkit-scrollbar{display:none}
-.cm-chip{flex:none;padding:8px 16px;border-radius:999px;border:1px solid #cdd5d2;
-  background:#fff;font-size:14px;font-weight:500;color:var(--ink);cursor:pointer}
-.cm-chip.on{background:var(--g);border-color:var(--g);color:var(--g-light);font-weight:600}
-.cm-list{padding:0 16px}
-.cm-item{display:flex;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
-.cm-thumb{width:72px;height:72px;border-radius:10px;object-fit:cover;border:1px solid var(--line);
-  flex:none;background:#f1f4f3}
+.cm-chip{flex:none;padding:8px 16px;border-radius:999px;border:1px solid #cbd5e1;
+  background:#fff;font-size:13.5px;font-weight:600;color:var(--ink);cursor:pointer}
+.cm-chip.on{background:var(--g);border-color:var(--g);color:var(--g-light)}
+
+/* Menu Grid (1-col mobile, 2-col tablet, 3-col laptop/desktop) */
+.cm-list{display:grid;grid-template-columns:1fr;gap:12px;padding:8px 0 16px}
+.cm-item{display:flex;gap:12px;align-items:center;padding:14px;background:#fff;
+  border:1px solid var(--line);border-radius:14px;transition:box-shadow .18s ease,border-color .18s ease}
+.cm-item:hover{border-color:#cbd5e1;box-shadow:0 6px 18px rgba(15,23,42,.06)}
+.cm-thumb{width:76px;height:76px;border-radius:10px;object-fit:cover;border:1px solid var(--line);
+  flex:none;background:#f1f5f9}
 .cm-info{flex:1;min-width:0}
 .cm-cat{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
 .cm-veg{width:12px;height:12px;border:1.5px solid #3B6D11;border-radius:3px;position:relative;flex:none}
 .cm-veg::after{content:"";position:absolute;inset:2px;border-radius:50%;background:#3B6D11}
 .cm-veg.non{border-color:#A32D2D}.cm-veg.non::after{background:#A32D2D}
-.cm-iname{font-size:16px;font-weight:600;margin:3px 0;word-break:break-word}
-.cm-price{font-size:15px;font-weight:600;color:var(--ink)}
+.cm-iname{font-size:15.5px;font-weight:700;margin:4px 0;word-break:break-word;color:var(--ink)}
+.cm-price{font-size:15px;font-weight:700;color:var(--g)}
 .cm-add{min-width:84px;height:36px;border:1.5px solid var(--g);color:var(--g);background:#fff;
-  border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;flex:none}
+  border-radius:9px;font-size:14px;font-weight:700;cursor:pointer;flex:none}
 .cm-add:hover{background:var(--g-light)}
 .cm-step{display:inline-flex;align-items:center;justify-content:space-between;min-width:84px;
-  height:36px;background:var(--g);color:var(--g-light);border-radius:8px;flex:none}
-.cm-step button{border:0;background:none;color:inherit;font-size:20px;width:32px;height:36px;cursor:pointer}
-.cm-step span{font-size:14px;font-weight:600;min-width:18px;text-align:center}
-.cm-empty{padding:40px 16px;text-align:center;color:var(--muted);font-size:14px}
-.cm-err{margin:12px 16px 0;padding:10px 12px;border-radius:10px;background:#fef2f2;
+  height:36px;background:var(--g);color:var(--g-light);border-radius:9px;flex:none}
+.cm-step button{border:0;background:none;color:inherit;font-size:20px;width:30px;height:36px;cursor:pointer}
+.cm-step span{font-size:14px;font-weight:700;min-width:18px;text-align:center}
+
+.cm-empty{padding:48px 16px;text-align:center;color:var(--muted);font-size:14px}
+.cm-err{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:#fef2f2;
   color:#991b1b;border:1px solid #fecaca;font-size:13px;font-weight:600}
-.cm-footer{margin:24px 16px 8px;padding-top:16px;border-top:1px solid var(--line);
+
+/* Footer */
+.cm-footer{margin:24px 0 8px;padding-top:16px;border-top:1px solid var(--line);
   display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);
   font-size:12.5px;font-weight:600}
-.cm-footer-logo{width:22px;height:22px;border-radius:6px;background:var(--g);color:var(--g-light);
-  display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;
-  letter-spacing:-0.02em;flex:none}
-.cm-cart{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;width:calc(100% - 24px);
-  max-width:496px;background:var(--g);color:var(--g-light);border:0;border-radius:14px;
+
+/* Floating Cart Bar */
+.cm-cart{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;width:calc(100% - 28px);
+  max-width:520px;background:var(--g);color:var(--g-light);border:0;border-radius:14px;
   padding:14px 18px;display:flex;justify-content:space-between;align-items:center;
-  font-size:15px;cursor:pointer;z-index:10;box-shadow:0 8px 22px rgba(15,110,86,.28)}
+  font-size:15px;font-weight:600;cursor:pointer;z-index:30;box-shadow:0 10px 26px rgba(15,110,86,.3)}
 .cm-cart:hover{background:var(--g-dark)}
 .cm-cart small{display:block;font-size:12px;opacity:.88}
 .cm-cart strong{font-size:17px}
 
-.cm-sheet-bg{position:fixed;inset:0;background:rgba(26,31,29,.55);display:flex;
+/* Checkout Sheet / Modal */
+.cm-sheet-bg{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;
   align-items:flex-end;justify-content:center;z-index:50}
-.cm-sheet{width:100%;max-width:520px;max-height:90vh;overflow-y:auto;background:#fff;
-  border-radius:18px 18px 0 0;padding:18px 16px 24px}
+.cm-sheet{width:100%;max-width:500px;max-height:90vh;overflow-y:auto;background:#fff;
+  border-radius:18px 18px 0 0;padding:20px 18px 24px}
 .cm-sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 .cm-sheet-title{margin:0;font-size:17px;font-weight:700}
-.cm-x{width:32px;height:32px;border-radius:50%;border:0;background:#f1f4f3;
+.cm-x{width:32px;height:32px;border-radius:50%;border:0;background:#f1f5f9;
   color:var(--ink);font-size:15px;font-weight:700;cursor:pointer}
-.cm-summary{background:#f7f9f8;border:1px solid var(--line);border-radius:12px;
+.cm-summary{background:#f8fafc;border:1px solid var(--line);border-radius:12px;
   padding:12px;margin-bottom:12px}
 .cm-row{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;padding:3px 0}
-.cm-row.total{border-top:1px dashed #cdd5d2;margin-top:8px;padding-top:8px;
+.cm-row.total{border-top:1px dashed #cbd5e1;margin-top:8px;padding-top:8px;
   font-size:15px;font-weight:700;color:var(--g)}
 .cm-types{display:flex;gap:8px;margin-bottom:10px}
-.cm-type{flex:1;padding:9px;border-radius:10px;border:1px solid #cdd5d2;background:#fff;
+.cm-type{flex:1;padding:9px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;
   color:var(--ink);font-size:13.5px;font-weight:600;cursor:pointer}
 .cm-type.on{background:var(--g);border-color:var(--g);color:var(--g-light)}
-.cm-field{width:100%;height:42px;border:1px solid #cdd5d2;border-radius:10px;
+.cm-field{width:100%;height:42px;border:1px solid #cbd5e1;border-radius:10px;
   padding:0 12px;font-size:14px;color:var(--ink);background:#fff;margin-bottom:10px;outline:none}
 .cm-field.area{height:64px;padding:10px 12px;resize:none}
 .cm-field:focus{border-color:var(--g);box-shadow:0 0 0 2px rgba(15,110,86,.16)}
@@ -92,19 +127,36 @@ const css = `
 .cm-submit:hover:not(:disabled){background:var(--g-dark)}
 .cm-submit:disabled{opacity:.6;cursor:not-allowed}
 
-.cm-done{margin:32px 16px;background:#fff;border:1px solid var(--line);border-radius:16px;
-  padding:22px 18px;text-align:center}
-.cm-done-box{background:#f7f9f8;border:1px solid var(--line);border-radius:12px;
+/* Order Confirmation Card */
+.cm-done{margin:32px auto;max-width:460px;background:#fff;border:1px solid var(--line);
+  border-radius:16px;padding:24px 20px;text-align:center}
+.cm-done-box{background:#f8fafc;border:1px solid var(--line);border-radius:12px;
   padding:12px;margin:14px 0 18px;font-size:14px;line-height:1.8}
 .cm-steps{display:flex;justify-content:space-between;gap:4px;margin-bottom:20px}
 .cm-step-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px}
-.cm-dot{width:11px;height:11px;border-radius:50%;background:#cdd5d2}
+.cm-dot{width:11px;height:11px;border-radius:50%;background:#cbd5e1}
 .cm-dot.on{background:var(--g)}
-.cm-step-lbl{font-size:10.5px;color:var(--muted)}
+.cm-step-lbl{font-size:11px;color:var(--muted)}
 .cm-step-lbl.on{color:var(--g);font-weight:700}
 
 .cm button:focus-visible,.cm a:focus-visible,.cm input:focus-visible,.cm textarea:focus-visible{
-  outline:2px solid #378ADD;outline-offset:2px}
+  outline:2px solid #2563eb;outline-offset:2px}
+
+/* Laptop / Desktop Full-Screen View */
+@media (min-width: 720px) {
+  .cm-header{padding:12px 28px}
+  .cm-store-name{font-size:16px;max-width:380px}
+  .cm-wrap{padding:0 28px}
+  .cm-bar-inner{flex-direction:row;align-items:center;justify-content:space-between;gap:16px}
+  .cm-search{max-width:340px}
+  .cm-chips{flex:1;justify-content:flex-end;padding:0}
+  .cm-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .cm-sheet-bg{align-items:center;padding:20px}
+  .cm-sheet{border-radius:18px}
+}
+@media (min-width: 1100px) {
+  .cm-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+}
 `;
 
 const isNonVegItem = (item) => {
@@ -116,11 +168,29 @@ const isNonVegItem = (item) => {
 const getItemImageUrl = (item) =>
   item?.imageUrl || item?.image_url || item?.photoUrl || item?.photo_url || "";
 
+function TopHeader({ restaurantName, tableName }) {
+  return (
+    <header className="cm-header">
+      <div className="cm-brand">
+        <OrdersLogo size={34} />
+        <div>
+          <strong>Orders24</strong>
+          <small>By Aadvik</small>
+        </div>
+      </div>
+      <div className="cm-store-right">
+        {restaurantName && <h1 className="cm-store-name" title={restaurantName}>{restaurantName}</h1>}
+        {tableName && <span className="cm-table-pill">Table {tableName}</span>}
+      </div>
+    </header>
+  );
+}
+
 function BrandFooter() {
   return (
     <footer className="cm-footer">
-      <span className="cm-footer-logo" aria-hidden="true">AT</span>
-      <span>by aadvik techie</span>
+      <OrdersLogo size={20} />
+      <span>Powered by Orders24 · By Aadvik</span>
     </footer>
   );
 }
@@ -183,7 +253,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
       .finally(() => setLoading(false));
   }, [slug]);
 
-  // Load mapped dish photos from GalleryModule's backend endpoint
+  // Fetch mapped dish photos from GalleryController
   useEffect(() => {
     const restId = restaurant?.restaurantId;
     if (!restId) return;
@@ -195,26 +265,26 @@ export default function PublicStorefront({ slug, tableName = "" }) {
         const map = {};
 
         for (const img of galleryList) {
-          const rawUrl = img.fileUrl || img.file_url || "";
+          const rawUrl = img.fileUrl || img.file_url || (img.id ? `/api/v1/gallery/image/${img.id}` : "");
           if (!rawUrl) continue;
           const fullUrl = rawUrl.startsWith("http")
             ? rawUrl
             : `${API_BASE_URL}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`;
 
-          const ids = img.menuItemIds || img.menu_item_ids || [];
+          const ids = img.menuItemIds || img.mappedMenuItemIds || img.menu_item_ids || [];
           if (Array.isArray(ids)) {
             ids.forEach((id) => {
-              map[`id:${id}`] = fullUrl;
+              map[`id:${String(id)}`] = fullUrl;
             });
           }
 
-          const mapped = img.menuItems || img.menuItemNames || [];
+          const mapped = img.menuItems || img.menuItemNames || img.mappedItems || [];
           if (Array.isArray(mapped)) {
             mapped.forEach((m) => {
               if (typeof m === "object" && m !== null) {
                 const mId = m.id || m.menuItemId;
                 const mName = m.itemName || m.name || m.dishName || m.dish_name || "";
-                if (mId) map[`id:${mId}`] = fullUrl;
+                if (mId) map[`id:${String(mId)}`] = fullUrl;
                 if (mName) map[`name:${mName.trim().toLowerCase()}`] = fullUrl;
               } else if (typeof m === "string" && m.trim()) {
                 map[`name:${m.trim().toLowerCase()}`] = fullUrl;
@@ -349,9 +419,11 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     return (
       <div className="cm">
         <style>{css}</style>
-        <div className="cm-top-brand">Aadik Techie</div>
-        <p className="cm-empty">Loading live menu...</p>
-        <BrandFooter />
+        <TopHeader restaurantName="" tableName={tableName} />
+        <div className="cm-wrap">
+          <p className="cm-empty">Loading live menu...</p>
+          <BrandFooter />
+        </div>
       </div>
     );
   }
@@ -360,12 +432,14 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     return (
       <div className="cm">
         <style>{css}</style>
-        <div className="cm-top-brand">Aadik Techie</div>
-        <div className="cm-done">
-          <div style={{ fontSize: 34, marginBottom: 8 }}>🍽️</div>
-          <div style={{ fontWeight: 700, fontSize: 16 }}>{error}</div>
+        <TopHeader restaurantName="" tableName={tableName} />
+        <div className="cm-wrap">
+          <div className="cm-done">
+            <div style={{ fontSize: 34, marginBottom: 8 }}>🍽️</div>
+            <div style={{ fontWeight: 700, fontSize: 16 }}>{error}</div>
+          </div>
+          <BrandFooter />
         </div>
-        <BrandFooter />
       </div>
     );
   }
@@ -379,51 +453,53 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     return (
       <div className="cm">
         <style>{css}</style>
-        <div className="cm-top-brand">Aadik Techie</div>
-        <div className="cm-done">
-          <div style={{ fontSize: 40 }}>{rejected ? "❌" : "✅"}</div>
-          <h2 style={{ margin: "10px 0 4px", fontSize: 20 }}>
-            {rejected ? "Order Rejected" : "Order Placed"}
-          </h2>
-          <p style={{ color: "var(--muted)", fontSize: 13, margin: "2px 0 0" }}>
-            {restaurant?.name}
-            {tableName ? ` · Table ${tableName}` : ""}
-          </p>
+        <TopHeader restaurantName={restaurant?.name} tableName={tableName} />
+        <div className="cm-wrap">
+          <div className="cm-done">
+            <div style={{ fontSize: 40 }}>{rejected ? "❌" : "✅"}</div>
+            <h2 style={{ margin: "10px 0 4px", fontSize: 20 }}>
+              {rejected ? "Order Rejected" : "Order Placed"}
+            </h2>
+            <p style={{ color: "var(--muted)", fontSize: 13, margin: "2px 0 0" }}>
+              {restaurant?.name}
+              {tableName ? ` · Table ${tableName}` : ""}
+            </p>
 
-          <div className="cm-done-box">
-            <div>
-              <strong>Order:</strong> {confirmation.displayId}
+            <div className="cm-done-box">
+              <div>
+                <strong>Order:</strong> {confirmation.displayId}
+              </div>
+              <div>
+                <strong>Status:</strong>{" "}
+                <span style={{ color: rejected ? "#A32D2D" : "var(--g)", fontWeight: 700 }}>
+                  {confirmation.status}
+                </span>
+              </div>
+              <div>
+                <strong>Total:</strong> ₹{Number(confirmation.totalAmount || 0)}
+              </div>
             </div>
-            <div>
-              <strong>Status:</strong>{" "}
-              <span style={{ color: rejected ? "#A32D2D" : "var(--g)", fontWeight: 700 }}>
-                {confirmation.status}
-              </span>
-            </div>
-            <div>
-              <strong>Total:</strong> ₹{Number(confirmation.totalAmount || 0)}
-            </div>
+
+            {!rejected && (
+              <div className="cm-steps">
+                {STATUS_STEPS.map((st, idx) => {
+                  const reached = activeIdx >= idx;
+                  return (
+                    <div className="cm-step-col" key={st}>
+                      <span className={`cm-dot ${reached ? "on" : ""}`} />
+                      <span className={`cm-step-lbl ${reached ? "on" : ""}`}>{st}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <button type="button" className="cm-submit" onClick={() => setConfirmation(null)}>
+              Order More
+            </button>
           </div>
-
-          {!rejected && (
-            <div className="cm-steps">
-              {STATUS_STEPS.map((st, idx) => {
-                const reached = activeIdx >= idx;
-                return (
-                  <div className="cm-step-col" key={st}>
-                    <span className={`cm-dot ${reached ? "on" : ""}`} />
-                    <span className={`cm-step-lbl ${reached ? "on" : ""}`}>{st}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          <button type="button" className="cm-submit" onClick={() => setConfirmation(null)}>
-            Order More
-          </button>
+          <BrandFooter />
         </div>
-        <BrandFooter />
       </div>
     );
   }
@@ -432,111 +508,117 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     <div className="cm">
       <style>{css}</style>
 
-      <div className="cm-top-brand">Aadik Techie</div>
+      <TopHeader restaurantName={restaurant?.name || "Menu"} tableName={tableName} />
 
-      <header className="cm-head">
-        <div>
-          <h1 className="cm-name">{restaurant?.name || "Menu"}</h1>
-          {tableName && <span className="cm-table-pill">Table {tableName}</span>}
+      <div className="cm-wrap">
+        <div className="cm-bar">
+          <div className="cm-bar-inner">
+            <input
+              className="cm-search"
+              type="search"
+              placeholder="Search dishes"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <div className="cm-chips">
+              {categories.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={`cm-chip ${c === category ? "on" : ""}`}
+                  onClick={() => setCategory(c)}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-      </header>
 
-      <div className="cm-bar">
-        <input
-          className="cm-search"
-          type="search"
-          placeholder="Search dishes"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <div className="cm-chips">
-          {categories.map((c) => (
-            <button
-              key={c}
-              type="button"
-              className={`cm-chip ${c === category ? "on" : ""}`}
-              onClick={() => setCategory(c)}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
+        {error && !showCart && <div className="cm-err">{error}</div>}
+
+        <main className="cm-list">
+          {visible.length === 0 && (
+            <p className="cm-empty" style={{ gridColumn: "1 / -1" }}>
+              No dishes match your search.
+            </p>
+          )}
+          {visible.map((i) => {
+            const nonVeg = isNonVegItem(i);
+            const dishPhoto =
+              i.imageUrl ||
+              galleryMap[`id:${String(i.id)}`] ||
+              galleryMap[`name:${(i.name || "").trim().toLowerCase()}`] ||
+              "";
+
+            return (
+              <div className="cm-item" key={i.id}>
+                {dishPhoto && (
+                  <img
+                    src={dishPhoto}
+                    alt={i.name}
+                    className="cm-thumb"
+                    loading="lazy"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                  />
+                )}
+                <div className="cm-info">
+                  <div className="cm-cat">
+                    <span className={`cm-veg ${nonVeg ? "non" : ""}`} />
+                    {i.category}
+                  </div>
+                  <div className="cm-iname">{i.name}</div>
+                  <div className="cm-price">₹{i.price}</div>
+                </div>
+                {qty[i.id] ? (
+                  <div className="cm-step">
+                    <button
+                      type="button"
+                      onClick={() => change(i.id, -1)}
+                      aria-label={`Remove one ${i.name}`}
+                    >
+                      −
+                    </button>
+                    <span>{qty[i.id]}</span>
+                    <button
+                      type="button"
+                      onClick={() => change(i.id, 1)}
+                      aria-label={`Add one ${i.name}`}
+                    >
+                      +
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="cm-add" onClick={() => change(i.id, 1)}>
+                    Add
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </main>
+
+        <BrandFooter />
       </div>
 
-      {error && <div className="cm-err">{error}</div>}
-
-      <main className="cm-list">
-        {visible.length === 0 && (
-          <p className="cm-empty">No dishes match your search.</p>
-        )}
-        {visible.map((i) => {
-          const nonVeg = isNonVegItem(i);
-          const dishPhoto =
-            i.imageUrl ||
-            galleryMap[`id:${i.id}`] ||
-            galleryMap[`name:${(i.name || "").trim().toLowerCase()}`] ||
-            "";
-
-          return (
-            <div className="cm-item" key={i.id}>
-              {dishPhoto && (
-                <img
-                  src={dishPhoto}
-                  alt={i.name}
-                  className="cm-thumb"
-                  loading="lazy"
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none";
-                  }}
-                />
-              )}
-              <div className="cm-info">
-                <div className="cm-cat">
-                  <span className={`cm-veg ${nonVeg ? "non" : ""}`} />
-                  {i.category}
-                </div>
-                <div className="cm-iname">{i.name}</div>
-                <div className="cm-price">₹{i.price}</div>
-              </div>
-              {qty[i.id] ? (
-                <div className="cm-step">
-                  <button
-                    type="button"
-                    onClick={() => change(i.id, -1)}
-                    aria-label={`Remove one ${i.name}`}
-                  >
-                    −
-                  </button>
-                  <span>{qty[i.id]}</span>
-                  <button
-                    type="button"
-                    onClick={() => change(i.id, 1)}
-                    aria-label={`Add one ${i.name}`}
-                  >
-                    +
-                  </button>
-                </div>
-              ) : (
-                <button type="button" className="cm-add" onClick={() => change(i.id, 1)}>
-                  Add
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </main>
-
-      <BrandFooter />
-
       {count > 0 && !showCart && (
-        <button type="button" className="cm-cart" onClick={() => setShowCart(true)}>
+        <button
+          type="button"
+          className="cm-cart"
+          onClick={() => {
+            setError("");
+            setShowCart(true);
+          }}
+        >
           <span>
             <small>
               {count} {count === 1 ? "item" : "items"}
             </small>
             <strong>₹{total}</strong>
           </span>
-          <span>View cart</span>
+          <span>View cart →</span>
         </button>
       )}
 
@@ -627,6 +709,12 @@ export default function PublicStorefront({ slug, tableName = "" }) {
               value={customerRequest}
               onChange={(e) => setCustomerRequest(e.target.value)}
             />
+
+            {error && (
+              <div className="cm-err" style={{ margin: "0 0 10px" }}>
+                {error}
+              </div>
+            )}
 
             <button type="submit" className="cm-submit" disabled={submitting}>
               {submitting ? "Placing order..." : `Place Order · ₹${total}`}
