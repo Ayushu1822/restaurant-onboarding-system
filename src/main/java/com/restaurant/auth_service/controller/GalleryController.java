@@ -62,8 +62,8 @@ public class GalleryController {
 
     @PostMapping("/map-to-menu")
     public ResponseEntity<GalleryImage> mapImageToMenu(@RequestBody Map<String, Object> payload) {
-        String imageId = (String) payload.get("imageId");
-        List<String> menuItemIds = (List<String>) payload.get("menuItemIds");
+        String imageId = String.valueOf(payload.get("imageId"));
+        List<?> menuItemIds = (payload.get("menuItemIds") instanceof List<?> list) ? list : List.of();
         GalleryImage updated = galleryService.mapImageToMenuItems(imageId, menuItemIds);
         return ResponseEntity.ok(updated);
     }

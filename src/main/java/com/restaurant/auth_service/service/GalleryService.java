@@ -48,7 +48,7 @@ public class GalleryService {
                 image.setFileType(file.getContentType());
                 image.setFileSize((file.getSize() / 1024) + " KB");
                 image.setRestaurantId(restaurantId);
-                
+
                 // Store binary bytes directly in the database
                 image.setImageData(file.getBytes());
 
@@ -57,7 +57,7 @@ public class GalleryService {
 
                 // Save to generate the ID/UUID
                 GalleryImage saved = galleryRepository.save(image);
-                
+
                 // Update with the actual streaming endpoint URL using the generated ID
                 saved.setFileUrl("/api/v1/gallery/image/" + saved.getId());
                 savedImages.add(galleryRepository.save(saved));
@@ -68,13 +68,16 @@ public class GalleryService {
         return savedImages;
     }
 
-    public GalleryImage mapImageToMenuItems(String imageId, List<String> menuItemIds) {
+    public GalleryImage mapImageToMenuItems(String imageId, List<?> menuItemIds) {
         GalleryImage image = galleryRepository.findById(imageId)
                 .orElseThrow(() -> new RuntimeException("Gallery image not found"));
 
-        List<Long> longIds = menuItemIds.stream()
-                .map(Long::valueOf)
-                .collect(Collectors.toList());
+        List<Long> longIds = (menuItemIds == null)
+                ? new ArrayList<>()
+                : menuItemIds.stream()
+                        .filter(id -> id != null && !String.valueOf(id).isBlank())
+                        .map(id -> Long.valueOf(String.valueOf(id)))
+                        .collect(Collectors.toList());
 
         List<MenuItem> menuItems = menuRepository.findAllById(longIds);
         image.getMappedMenuItems().clear();
