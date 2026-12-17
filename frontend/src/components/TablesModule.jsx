@@ -1,5 +1,6 @@
 // FILE: src/components/TablesModule.jsx
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -7,6 +8,22 @@ const API_BASE_URL = (
   import.meta.env?.VITE_API_URL ||
   'http://localhost:8080'
 ).replace(/\/$/, '');
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const isTextEntryElement = (el) => {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+};
+
+const getVisibleFocusable = (container) => {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+    el => el.offsetParent !== null && !el.hasAttribute('disabled')
+  );
+};
 
 function getLoggedInEmail() {
   return (
@@ -284,9 +301,33 @@ export default function TablesModule() {
   const recentOrderUpdatesRef = useRef({});
   const fetchingKitchenRef = useRef(false);
 
-  const showMsg = useCallback((text, type) => {
+  // Keyboard navigation & focus management refs
+  const areaGridRefs = useRef({});
+  const tableCardRefs = useRef({});
+  const tableModalRef = useRef(null);
+  const lastFocusedRef = useRef(null);
+  const menuGridRef = useRef(null);
+  const menuCardRefs = useRef([]);
+  const menuSearchRef = useRef(null);
+  const cartPanelRef = useRef(null);
+  const receiptPrintBtnRef = useRef(null);
+
+  const showMsg = useCallback((text, type = 'success') => {
     setMessage({ text, type });
     window.setTimeout(() => setMessage({ text: '', type: '' }), 4000);
+  }, []);
+
+  const openTableModal = useCallback((tableObj) => {
+    lastFocusedRef.current = document.activeElement;
+    setSelectedTable(tableObj);
+  }, []);
+
+  const closeTableModal = useCallback(() => {
+    setSelectedTable(null);
+    const target = lastFocusedRef.current;
+    if (target && typeof target.focus === 'function') {
+      window.setTimeout(() => target.focus(), 0);
+    }
   }, []);
 
   const markTableOrdersCleared = useCallback(async (tableId, tableName = '') => {
@@ -604,7 +645,7 @@ export default function TablesModule() {
   useEffect(() => {
     const userEmail = getLoggedInEmail();
     if (!userEmail) {
-      alert(t('tbNoLoggedInUserAlert'));
+      showMsg(t('tbNoLoggedInUserAlert'), 'error');
       setLoading(false);
       return;
     }
@@ -665,7 +706,7 @@ export default function TablesModule() {
       window.removeEventListener('kitchenOrderUpdated', handleKitchenStatusEvent);
       window.removeEventListener('storage', handleStorageUpdate);
     };
-  }, [fetchKitchenStatuses, hasKitchen, loadAllData, resolveTableIdFromEvent, t]);
+  }, [fetchKitchenStatuses, hasKitchen, loadAllData, resolveTableIdFromEvent, showMsg, t]);
 
   const computeAfterKotDiff = (currentCart, sentItems) => {
     if (!Array.isArray(sentItems) || sentItems.length === 0) {
@@ -842,7 +883,7 @@ export default function TablesModule() {
       : [...cartItems];
 
     if (itemsToSend.length === 0) {
-      alert(t('tbNoNewItemsKotAlert'));
+      showMsg(t('tbNoNewItemsKotAlert'), 'error');
       return;
     }
 
@@ -974,7 +1015,7 @@ export default function TablesModule() {
       })
       .catch(err => {
         console.error(err);
-        alert(t('tbSendKitchenErrorAlert'));
+        showMsg(t('tbSendKitchenErrorAlert'), 'error');
       });
   };
 
@@ -1013,7 +1054,7 @@ export default function TablesModule() {
 
     const printWindow = window.open('', '_blank', 'width=450,height=600');
     if (!printWindow) {
-      alert(t('popupBlockedToast'));
+      showMsg(t('popupBlockedToast'), 'error');
       return;
     }
 
@@ -1094,6 +1135,223 @@ export default function TablesModule() {
     printWindow.document.close();
   };
 
+  // Keep latest handlers in a ref for silent keyboard shortcuts
+  const shortcutsRef = useRef({});
+  shortcutsRef.current = {
+    handleBackToTables,
+    handleSaveActiveCart,
+    handlePrintReceipt,
+    closeTableModal
+  };
+
+  // Focus trap & Arrow/Escape navigation inside Table Control Modal
+  useEffect(() => {
+    if (!selectedTable || !tableModalRef.current) return undefined;
+    const modalNode = tableModalRef.current;
+    const focusables = getVisibleFocusable(modalNode);
+    if (focusables.length > 0) {
+      window.setTimeout(() => focusables[0].focus(), 0);
+    }
+
+    const onModalKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        shortcutsRef.current.closeTableModal();
+        return;
+      }
+
+      const items = getVisibleFocusable(modalNode);
+      if (items.length === 0) return;
+
+      if (e.key === 'Tab') {
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !modalNode.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !modalNode.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+
+      if (!isTextEntryElement(e.target)) {
+        const idx = items.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          items[(idx + 1 + items.length) % items.length]?.focus();
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          items[(idx - 1 + items.length) % items.length]?.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', onModalKeyDown);
+    return () => document.removeEventListener('keydown', onModalKeyDown);
+  }, [selectedTable]);
+
+  // Auto-focus Print button when Receipt Page opens
+  useEffect(() => {
+    if (showReceiptPage && completedOrderReceipt) {
+      window.setTimeout(() => receiptPrintBtnRef.current?.focus(), 0);
+    }
+  }, [showReceiptPage, completedOrderReceipt]);
+
+  // Global keyboard shortcuts across POS / Billing / Receipt views (silent, no UI hints)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (selectedTable) return;
+
+      if (showReceiptPage && completedOrderReceipt) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setShowReceiptPage(false);
+        } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'p') {
+          e.preventDefault();
+          shortcutsRef.current.handlePrintReceipt();
+        }
+        return;
+      }
+
+      if (activeOrderTable && showBillingPage) {
+        if (e.key === 'Escape') {
+          if (isTextEntryElement(e.target)) {
+            e.target.blur();
+          } else {
+            e.preventDefault();
+            setShowBillingPage(false);
+          }
+        }
+        return;
+      }
+
+      if (activeOrderTable) {
+        if (e.key === 'Escape') {
+          if (document.activeElement === menuSearchRef.current && menuSearchQuery) {
+            e.preventDefault();
+            setMenuSearchQuery('');
+          } else if (isTextEntryElement(e.target)) {
+            e.target.blur();
+          } else {
+            e.preventDefault();
+            shortcutsRef.current.handleBackToTables();
+          }
+          return;
+        }
+
+        if (e.altKey && !e.ctrlKey && !e.metaKey) {
+          const key = e.key.toLowerCase();
+          if (key === 'f') {
+            e.preventDefault();
+            menuSearchRef.current?.focus();
+          } else if (key === 's') {
+            e.preventDefault();
+            shortcutsRef.current.handleSaveActiveCart();
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedTable, showReceiptPage, completedOrderReceipt, activeOrderTable, showBillingPage, menuSearchQuery]);
+
+  // Horizontal button group ArrowLeft / ArrowRight navigation
+  const handleButtonGroupKeyDown = (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const buttons = Array.from(e.currentTarget.querySelectorAll('button:not([disabled])'));
+    const idx = buttons.indexOf(document.activeElement);
+    if (idx === -1 || buttons.length < 2) return;
+    e.preventDefault();
+    const nextIdx = e.key === 'ArrowRight'
+      ? (idx + 1) % buttons.length
+      : (idx - 1 + buttons.length) % buttons.length;
+    buttons[nextIdx]?.focus();
+  };
+
+  // Seamless 2D Arrow navigation across Floor Table Cards (including across areas)
+  const nonEmptyAreas = (areasAndTables.areas || []).filter(a => (a.tables || []).length > 0);
+
+  const handleTableCardKeyDown = (e, areaIdx, tableIdx, area, table) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openTableModal({ ...table, areaId: area.id, areaName: area.name });
+      return;
+    }
+
+    const areaTables = area.tables || [];
+    const gridEl = areaGridRefs.current[area.id];
+    let cols = 1;
+    if (gridEl) {
+      const gridCols = window.getComputedStyle(gridEl).gridTemplateColumns;
+      cols = Math.max(1, gridCols.split(' ').filter(Boolean).length);
+    }
+
+    const focusTable = (targetTable) => {
+      if (!targetTable) return;
+      const el = tableCardRefs.current[targetTable.id];
+      if (el) {
+        el.focus();
+        el.scrollIntoView({ block: 'nearest' });
+      }
+    };
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (tableIdx + 1 < areaTables.length) {
+        focusTable(areaTables[tableIdx + 1]);
+      } else if (areaIdx + 1 < nonEmptyAreas.length) {
+        focusTable(nonEmptyAreas[areaIdx + 1].tables[0]);
+      }
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (tableIdx > 0) {
+        focusTable(areaTables[tableIdx - 1]);
+      } else if (areaIdx > 0) {
+        const prevTables = nonEmptyAreas[areaIdx - 1].tables;
+        focusTable(prevTables[prevTables.length - 1]);
+      }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (tableIdx + cols < areaTables.length) {
+        focusTable(areaTables[tableIdx + cols]);
+      } else if (areaIdx + 1 < nonEmptyAreas.length) {
+        const colOffset = tableIdx % cols;
+        const nextTables = nonEmptyAreas[areaIdx + 1].tables;
+        focusTable(nextTables[Math.min(colOffset, nextTables.length - 1)]);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (tableIdx - cols >= 0) {
+        focusTable(areaTables[tableIdx - cols]);
+      } else if (areaIdx > 0) {
+        const colOffset = tableIdx % cols;
+        const prevArea = nonEmptyAreas[areaIdx - 1];
+        const prevTables = prevArea.tables;
+        const prevGridEl = areaGridRefs.current[prevArea.id];
+        let prevCols = 1;
+        if (prevGridEl) {
+          prevCols = Math.max(1, window.getComputedStyle(prevGridEl).gridTemplateColumns.split(' ').filter(Boolean).length);
+        }
+        const lastRowStart = Math.floor((prevTables.length - 1) / prevCols) * prevCols;
+        focusTable(prevTables[Math.min(lastRowStart + colOffset, prevTables.length - 1)]);
+      }
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      focusTable(nonEmptyAreas[0]?.tables?.[0]);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      const lastAreaTables = nonEmptyAreas[nonEmptyAreas.length - 1]?.tables || [];
+      focusTable(lastAreaTables[lastAreaTables.length - 1]);
+    }
+  };
+
+  // 2D Arrow navigation across POS Live Menu Grid
   const allTablesList = [];
   areasAndTables.areas.forEach(a => {
     (a.tables || []).forEach(tbl => allTablesList.push({ ...tbl, areaId: a.id, areaName: a.name }));
@@ -1108,6 +1366,116 @@ export default function TablesModule() {
           String(item.category || '').toLowerCase().includes(normalizedSearch)
       )
     : menuItems;
+
+  const handleMenuFoodKeyDown = (e, idx, food) => {
+    const total = filteredMenuItems.length;
+    if (total === 0) return;
+
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const existingInCart = cartItems.find(i => i.id === food.id);
+      const nextCart = existingInCart
+        ? cartItems.map(i => (i.id === food.id ? { ...i, qty: i.qty + 1 } : i))
+        : [...cartItems, { ...food, qty: 1 }];
+      syncCartState(activeOrderTable.id, nextCart);
+      return;
+    }
+
+    let cols = 1;
+    if (menuGridRef.current) {
+      cols = Math.max(
+        1,
+        window.getComputedStyle(menuGridRef.current).gridTemplateColumns.split(' ').filter(Boolean).length
+      );
+    }
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (idx + 1 < total) {
+        menuCardRefs.current[idx + 1]?.focus();
+      } else {
+        const cartFocusables = getVisibleFocusable(cartPanelRef.current);
+        cartFocusables[0]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (idx > 0) {
+        menuCardRefs.current[idx - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const nextIdx = Math.min(total - 1, idx + cols);
+      menuCardRefs.current[nextIdx]?.focus();
+      menuCardRefs.current[nextIdx]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (idx - cols >= 0) {
+        menuCardRefs.current[idx - cols]?.focus();
+        menuCardRefs.current[idx - cols]?.scrollIntoView({ block: 'nearest' });
+      } else {
+        menuSearchRef.current?.focus();
+      }
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      menuCardRefs.current[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      menuCardRefs.current[total - 1]?.focus();
+    }
+  };
+
+  // Cart panel vertical Arrow navigation between interactive controls (when not typing in note input)
+  const handleCartPanelKeyDown = (e) => {
+    if (isTextEntryElement(e.target)) return;
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'ArrowLeft') return;
+
+    const focusables = getVisibleFocusable(cartPanelRef.current);
+    const idx = focusables.indexOf(document.activeElement);
+    if (idx === -1) return;
+
+    if (e.key === 'ArrowLeft' && idx === 0 && menuCardRefs.current[0]) {
+      e.preventDefault();
+      menuCardRefs.current[0].focus();
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      focusables[(idx + 1) % focusables.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      focusables[(idx - 1 + focusables.length) % focusables.length]?.focus();
+    }
+  };
+
+  // Floating toast so validation & status feedback is always visible on all views
+  const floatingToastNode = message.text
+    ? createPortal(
+        <div
+          className="tb-portal-root"
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            backgroundColor: message.type === 'error' ? '#fef2f2' : '#f0fdf4',
+            color: message.type === 'error' ? '#991b1b' : '#166534',
+            border: `2px solid ${message.type === 'error' ? '#f87171' : '#4ade80'}`,
+            padding: '12px 20px',
+            borderRadius: '14px',
+            fontFamily: "'Manrope', system-ui, sans-serif",
+            fontWeight: 800,
+            fontSize: '13.5px',
+            boxShadow: '0 12px 28px rgba(15, 23, 42, 0.16)',
+            zIndex: 10000
+          }}
+        >
+          {message.text}
+        </div>,
+        document.body
+      )
+    : null;
 
   // ===================== POS + BILLING (full page, main content area) =====================
   if (activeOrderTable) {
@@ -1132,13 +1500,15 @@ export default function TablesModule() {
         const c = Number(cashAmount) || 0;
         const o = Number(onlineAmount) || 0;
         if (c + o !== totalAmount) {
-          return alert(
+          showMsg(
             t('tbSplitMismatchAlert')
               .replace('{cash}', c)
               .replace('{online}', o)
               .replace('{sum}', c + o)
-              .replace('{total}', totalAmount)
+              .replace('{total}', totalAmount),
+            'error'
           );
+          return;
         }
         await markTableOrdersCleared(activeOrderTable.id, activeOrderTable.name);
         handleSendKOT(`Cash: ₹${c} | Online: ₹${o}`);
@@ -1150,7 +1520,7 @@ export default function TablesModule() {
 
           <div className="tb-pos-header">
             <div className="tb-pos-header-left">
-              <button onClick={() => setShowBillingPage(false)} className="tb-back-btn">← Back to Order</button>
+              <button type="button" onClick={() => setShowBillingPage(false)} className="tb-back-btn">← Back to Order</button>
               <h3 className="tb-pos-title">Billing · {t('tbTablePrefix')} {activeOrderTable.name} ({activeOrderTable.areaName})</h3>
               <span className="tb-pos-captain">🧑‍✈️ {activeOrderTable.captain || t('tbUnassignedLabel')}</span>
             </div>
@@ -1208,8 +1578,9 @@ export default function TablesModule() {
               <p className="tb-split-total">{t('tbTotalBillAmount')}: <strong className="tb-green">₹{totalAmount}</strong></p>
 
               <div className="tb-block">
-                <label className="tb-label">{t('tbCashAmountLabel')} (₹):</label>
+                <label className="tb-label" htmlFor="tb-cash-input">{t('tbCashAmountLabel')} (₹):</label>
                 <input
+                  id="tb-cash-input"
                   type="number"
                   className="tb-input"
                   placeholder="0"
@@ -1224,8 +1595,9 @@ export default function TablesModule() {
               </div>
 
               <div className="tb-block tb-block-lg">
-                <label className="tb-label">{t('tbOnlineAmountLabel')} (₹):</label>
+                <label className="tb-label" htmlFor="tb-online-input">{t('tbOnlineAmountLabel')} (₹):</label>
                 <input
+                  id="tb-online-input"
                   type="number"
                   className="tb-input"
                   placeholder="0"
@@ -1239,12 +1611,14 @@ export default function TablesModule() {
                 />
               </div>
 
-              <div className="tb-btn-row tb-btn-row-wrap">
-                <button onClick={confirmSplit} className="tb-confirm-btn">{t('tbConfirmSplitBtn')}</button>
-                <button onClick={() => setShowBillingPage(false)} className="tb-light-btn">{t('cancelBtn')}</button>
+              <div className="tb-btn-row tb-btn-row-wrap" onKeyDown={handleButtonGroupKeyDown}>
+                <button type="button" onClick={confirmSplit} className="tb-confirm-btn">{t('tbConfirmSplitBtn')}</button>
+                <button type="button" onClick={() => setShowBillingPage(false)} className="tb-light-btn">{t('cancelBtn')}</button>
               </div>
             </div>
           </div>
+
+          {floatingToastNode}
         </div>
       );
     }
@@ -1254,9 +1628,9 @@ export default function TablesModule() {
       <div className="tb-pos">
         <style>{css}</style>
 
-        <div className="tb-pos-header">
+        <div className="tb-pos-header" onKeyDown={handleButtonGroupKeyDown}>
           <div className="tb-pos-header-left">
-            <button onClick={handleBackToTables} className="tb-back-btn">← Back to Tables</button>
+            <button type="button" onClick={handleBackToTables} className="tb-back-btn">← Back to Tables</button>
             <h3 className="tb-pos-title">{t('tbTablePrefix')} {activeOrderTable.name} ({activeOrderTable.areaName}) · Billing</h3>
             <span className="tb-pos-captain">🧑‍✈️ {activeOrderTable.captain || t('tbUnassignedLabel')}</span>
             {liveKitchenStatus && (
@@ -1266,15 +1640,9 @@ export default function TablesModule() {
             )}
           </div>
           <div className="tb-pos-header-right">
-            <button onClick={handleSaveActiveCart} className="tb-save-btn">💾 {t('tbSaveCartBtn')}</button>
+            <button type="button" onClick={handleSaveActiveCart} className="tb-save-btn">💾 {t('tbSaveCartBtn')}</button>
           </div>
         </div>
-
-        {message.text && (
-          <div className={`tb-alert tb-alert-pos ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
-            {message.text}
-          </div>
-        )}
 
         <div className="tb-pos-body">
           <div className="tb-menu-panel">
@@ -1282,9 +1650,16 @@ export default function TablesModule() {
               <h4 className="tb-panel-title tb-mb-0">{t('tbLiveMenuHeading')}</h4>
               <div className="tb-menu-search-wrap">
                 <input
+                  ref={menuSearchRef}
                   type="text"
                   value={menuSearchQuery}
                   onChange={e => setMenuSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown' && menuCardRefs.current[0]) {
+                      e.preventDefault();
+                      menuCardRefs.current[0].focus();
+                    }
+                  }}
                   placeholder="Search menu item..."
                   aria-label="Search menu items"
                   className="tb-menu-search-input"
@@ -1309,18 +1684,23 @@ export default function TablesModule() {
                   : t('tbNoMenuItemsHint')}
               </div>
             ) : (
-              <div className="tb-food-grid">
-                {filteredMenuItems.map(food => {
+              <div ref={menuGridRef} className="tb-food-grid">
+                {filteredMenuItems.map((food, idx) => {
                   const existingInCart = cartItems.find(i => i.id === food.id);
                   return (
                     <div
                       key={food.id}
+                      ref={(el) => { menuCardRefs.current[idx] = el; }}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`${food.name}, ₹${food.price}${existingInCart ? `, ${existingInCart.qty} in cart` : ''}`}
                       onClick={() => {
                         const nextCart = existingInCart
                           ? cartItems.map(i => (i.id === food.id ? { ...i, qty: i.qty + 1 } : i))
                           : [...cartItems, { ...food, qty: 1 }];
                         syncCartState(activeOrderTable.id, nextCart);
                       }}
+                      onKeyDown={(e) => handleMenuFoodKeyDown(e, idx, food)}
                       className="tb-food"
                     >
                       <div className="tb-food-name">
@@ -1339,7 +1719,7 @@ export default function TablesModule() {
             )}
           </div>
 
-          <div className="tb-cart-panel">
+          <div ref={cartPanelRef} className="tb-cart-panel" onKeyDown={handleCartPanelKeyDown}>
             <h4 className="tb-panel-title">{t('tbOrderReceiptTaxHeading')}</h4>
 
             <div className="tb-cart-list">
@@ -1358,8 +1738,10 @@ export default function TablesModule() {
                             <span className="tb-after-tag">Added</span>
                           )}
                         </div>
-                        <div className="tb-qty-wrap">
+                        <div className="tb-qty-wrap" onKeyDown={handleButtonGroupKeyDown}>
                           <button
+                            type="button"
+                            aria-label={`Decrease quantity of ${item.name}`}
                             onClick={() => {
                               const nextCart = cartItems
                                 .map((i, iIdx) => (iIdx === idx ? { ...i, qty: i.qty - 1 } : i))
@@ -1372,6 +1754,8 @@ export default function TablesModule() {
                           </button>
                           <span className="tb-qty-num">{item.qty}</span>
                           <button
+                            type="button"
+                            aria-label={`Increase quantity of ${item.name}`}
                             onClick={() => {
                               const nextCart = cartItems.map((i, iIdx) =>
                                 iIdx === idx ? { ...i, qty: i.qty + 1 } : i
@@ -1397,8 +1781,9 @@ export default function TablesModule() {
 
             <div className="tb-cart-foot">
               <div className="tb-block">
-                <label className="tb-label">{t('tbKitchenInstructionUpper')}</label>
+                <label className="tb-label" htmlFor="tb-kitchen-note">{t('tbKitchenInstructionUpper')}</label>
                 <input
+                  id="tb-kitchen-note"
                   type="text"
                   placeholder={t('tbKitchenNotePlaceholder')}
                   value={orderNote}
@@ -1424,8 +1809,9 @@ export default function TablesModule() {
                 </div>
               )}
 
-              <div className="tb-pay-col">
+              <div className="tb-pay-col" onKeyDown={handleButtonGroupKeyDown}>
                 <button
+                  type="button"
                   onClick={() => {
                     setCashAmount('');
                     setOnlineAmount(totalAmount.toString());
@@ -1437,6 +1823,7 @@ export default function TablesModule() {
                   💳 {t('tbSplitCashOnlineBtn')}
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleSendKOT('Cash/Online')}
                   disabled={cartItems.length === 0}
                   className="tb-kot-btn"
@@ -1451,6 +1838,8 @@ export default function TablesModule() {
             </div>
           </div>
         </div>
+
+        {floatingToastNode}
       </div>
     );
   }
@@ -1463,7 +1852,7 @@ export default function TablesModule() {
 
         <div className="tb-pos-header">
           <div className="tb-pos-header-left">
-            <button onClick={() => setShowReceiptPage(false)} className="tb-back-btn">← Back to Tables</button>
+            <button type="button" onClick={() => setShowReceiptPage(false)} className="tb-back-btn">← Back to Tables</button>
             <h3 className="tb-pos-title">🧾 {t('tbOrderReceiptKotTitle')}</h3>
           </div>
         </div>
@@ -1511,19 +1900,105 @@ export default function TablesModule() {
               <span>₹{completedOrderReceipt.totalAmount}</span>
             </div>
 
-            <div className="tb-btn-row tb-receipt-actions">
-              <button onClick={handlePrintReceipt} className="tb-print-btn">
+            <div className="tb-btn-row tb-receipt-actions" onKeyDown={handleButtonGroupKeyDown}>
+              <button
+                ref={receiptPrintBtnRef}
+                type="button"
+                onClick={handlePrintReceipt}
+                className="tb-print-btn"
+              >
                 🖨️ {t('tbPrintDownloadReceiptBtn')}
               </button>
-              <button onClick={() => setShowReceiptPage(false)} className="tb-done-btn">
+              <button type="button" onClick={() => setShowReceiptPage(false)} className="tb-done-btn">
                 {t('tbDoneBtn')}
               </button>
             </div>
           </div>
         </div>
+
+        {floatingToastNode}
       </div>
     );
   }
+
+  // Portaled Table Control Modal
+  const tableControlModalNode = selectedTable
+    ? createPortal(
+        <div
+          className="tb-overlay tb-portal-root"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tb-control-modal-title"
+          onClick={closeTableModal}
+        >
+          <div ref={tableModalRef} className="tb-modal" onClick={e => e.stopPropagation()}>
+            <div className="tb-modal-head">
+              <h3 id="tb-control-modal-title" className="tb-modal-title">
+                {t('tbTablePrefix')} {selectedTable.name} ({selectedTable.areaName}) {t('tbControlWord')}
+              </h3>
+              <button
+                type="button"
+                aria-label={t('closeBtn')}
+                onClick={closeTableModal}
+                className="tb-close-x"
+              >
+                ✕
+              </button>
+            </div>
+
+            {hasKitchen && (selectedTable.status || 'Available') !== 'Available' && kitchenOrderStatuses[selectedTable.id] && (
+              <div className="tb-block">
+                <label className="tb-label">KITCHEN ORDER STATUS</label>
+                <div className={`tb-kitchen-status-row is-${kitchenOrderStatuses[selectedTable.id].toLowerCase()}`}>
+                  🍳 {translateDbValue(kitchenOrderStatuses[selectedTable.id]) || kitchenOrderStatuses[selectedTable.id]}
+                </div>
+              </div>
+            )}
+
+            <div className="tb-block tb-block-lg">
+              <label className="tb-label" htmlFor="tb-captain-select">{t('tbAssignCaptainUpper')}</label>
+              <select
+                id="tb-captain-select"
+                className="tb-input tb-input-flush"
+                defaultValue={selectedTable.captain || 'Unassigned'}
+                onChange={(e) => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, selectedTable.status || 'Available', e.target.value, false)}
+              >
+                <option value="Unassigned">-- {t('tbSelectCaptainOption')} --</option>
+                {captainsList.map(c => (
+                  <option key={c.id || c._id || c.name} value={c.name}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <label className="tb-label">{t('tbActionsUpper')}</label>
+            <div className="tb-action-col">
+              <button
+                type="button"
+                onClick={async () => {
+                  await markTableOrdersCleared(selectedTable.id, selectedTable.name);
+                  handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Available', selectedTable.captain, false);
+                }}
+                className="tb-action-clear"
+              >
+                🟢 {t('tbClearTableBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Occupied', selectedTable.captain, true)}
+                className="tb-action-open"
+              >
+                🧾 Billing
+              </button>
+            </div>
+
+            <div className="tb-modal-foot">
+              <button type="button" onClick={closeTableModal} className="tb-close-btn">{t('closeBtn')}</button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )
+    : null;
 
   // ===================== Tables floor =====================
   return (
@@ -1539,31 +2014,27 @@ export default function TablesModule() {
           </div>
         </div>
 
-        {message.text && (
-          <div className={`tb-alert ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
-            {message.text}
-          </div>
-        )}
-
         {loading ? (
           <div className="tb-center">
             <span className="tb-spinner" aria-hidden="true" />
             {t('tbLoadingTables')}
           </div>
-        ) : areasAndTables.areas.length === 0 ? (
+        ) : nonEmptyAreas.length === 0 ? (
           <div className="tb-empty">{t('tbNoAreasFound')}</div>
         ) : (
-          areasAndTables.areas.map(area => {
+          nonEmptyAreas.map((area, areaIdx) => {
             const areaTables = area.tables || [];
-            if (areaTables.length === 0) return null;
 
             return (
               <div key={area.id} className="tb-area">
                 <div className="tb-area-head">
                   <span className="tb-area-chip">🪑 {area.name.toUpperCase()} {t('tbSectionWord')}</span>
                 </div>
-                <div className="tb-grid">
-                  {areaTables.map(table => {
+                <div
+                  ref={(el) => { areaGridRefs.current[area.id] = el; }}
+                  className="tb-grid"
+                >
+                  {areaTables.map((table, tableIdx) => {
                     const status = table.status || 'Available';
                     const captainName = table.captain || 'Unassigned';
                     const kitchenStatus = hasKitchen && status !== 'Available' ? kitchenOrderStatuses[table.id] : '';
@@ -1571,7 +2042,12 @@ export default function TablesModule() {
                     return (
                       <div
                         key={table.id}
-                        onClick={() => setSelectedTable({ ...table, areaId: area.id, areaName: area.name })}
+                        ref={(el) => { tableCardRefs.current[table.id] = el; }}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`${t('tbTablePrefix')} ${table.name}, ${translateDbValue(status)}, ${table.pax} ${t('tbPaxShort')}`}
+                        onClick={() => openTableModal({ ...table, areaId: area.id, areaName: area.name })}
+                        onKeyDown={(e) => handleTableCardKeyDown(e, areaIdx, tableIdx, area, table)}
                         className={`tb-table ${status === 'Available' ? 'is-available' : 'is-occupied'}`}
                       >
                         <div>
@@ -1600,62 +2076,8 @@ export default function TablesModule() {
         )}
       </div>
 
-      {selectedTable && (
-        <div className="tb-overlay" onClick={() => setSelectedTable(null)}>
-          <div className="tb-modal" onClick={e => e.stopPropagation()}>
-            <div className="tb-modal-head">
-              <h3 className="tb-modal-title">{t('tbTablePrefix')} {selectedTable.name} ({selectedTable.areaName}) {t('tbControlWord')}</h3>
-              <button onClick={() => setSelectedTable(null)} className="tb-close-x">✕</button>
-            </div>
-
-            {hasKitchen && (selectedTable.status || 'Available') !== 'Available' && kitchenOrderStatuses[selectedTable.id] && (
-              <div className="tb-block">
-                <label className="tb-label">KITCHEN ORDER STATUS</label>
-                <div className={`tb-kitchen-status-row is-${kitchenOrderStatuses[selectedTable.id].toLowerCase()}`}>
-                  🍳 {translateDbValue(kitchenOrderStatuses[selectedTable.id]) || kitchenOrderStatuses[selectedTable.id]}
-                </div>
-              </div>
-            )}
-
-            <div className="tb-block tb-block-lg">
-              <label className="tb-label">{t('tbAssignCaptainUpper')}</label>
-              <select
-                className="tb-input tb-input-flush"
-                defaultValue={selectedTable.captain || 'Unassigned'}
-                onChange={(e) => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, selectedTable.status || 'Available', e.target.value, false)}
-              >
-                <option value="Unassigned">-- {t('tbSelectCaptainOption')} --</option>
-                {captainsList.map(c => (
-                  <option key={c.id || c._id || c.name} value={c.name}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <label className="tb-label">{t('tbActionsUpper')}</label>
-            <div className="tb-action-col">
-              <button
-                onClick={async () => {
-                  await markTableOrdersCleared(selectedTable.id, selectedTable.name);
-                  handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Available', selectedTable.captain, false);
-                }}
-                className="tb-action-clear"
-              >
-                🟢 {t('tbClearTableBtn')}
-              </button>
-              <button
-                onClick={() => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Occupied', selectedTable.captain, true)}
-                className="tb-action-open"
-              >
-                🧾 Billing
-              </button>
-            </div>
-
-            <div className="tb-modal-foot">
-              <button onClick={() => setSelectedTable(null)} className="tb-close-btn">{t('closeBtn')}</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {tableControlModalNode}
+      {floatingToastNode}
     </div>
   );
 }
@@ -1663,7 +2085,7 @@ export default function TablesModule() {
 const css = `
 @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap');
 
-.tb, .tb-pos, .tb-root {
+.tb, .tb-pos, .tb-root, .tb-portal-root {
   --ink: #0f172a;
   --ink-soft: #334155;
   --ink-faint: #64748b;
@@ -1678,11 +2100,29 @@ const css = `
   font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 16px;
   color: var(--ink);
+  color-scheme: light;
   box-sizing: border-box;
 }
 .tb-root *, .tb-root *::before, .tb-root *::after,
 .tb *, .tb *::before, .tb *::after,
-.tb-pos *, .tb-pos *::before, .tb-pos *::after { box-sizing: border-box; }
+.tb-pos *, .tb-pos *::before, .tb-pos *::after,
+.tb-portal-root *, .tb-portal-root *::before, .tb-portal-root *::after { box-sizing: border-box; }
+
+/* Clear keyboard focus rings across all interactive elements */
+.tb-root button:focus-visible,
+.tb-root input:focus-visible,
+.tb-root select:focus-visible,
+.tb-root .tb-table:focus-visible,
+.tb-pos button:focus-visible,
+.tb-pos input:focus-visible,
+.tb-pos select:focus-visible,
+.tb-pos .tb-food:focus-visible,
+.tb-portal-root button:focus-visible,
+.tb-portal-root input:focus-visible,
+.tb-portal-root select:focus-visible {
+  outline: 3px solid #2563eb !important;
+  outline-offset: 2px;
+}
 
 .tb-root {
   position: relative;
@@ -1878,16 +2318,18 @@ const css = `
 .tb-table:hover .tb-table-cta { background: var(--green); color: #fff; }
 
 .tb-overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
-  background: rgba(15, 23, 42, 0.55);
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
   display: flex;
   justify-content: center;
   align-items: center;
   padding: 16px;
-  z-index: 1000;
+  z-index: 9999;
 }
 .tb-modal {
   width: min(480px, 100%);
@@ -2108,7 +2550,7 @@ const css = `
 .tb-back-btn:hover { background: rgba(255, 255, 255, 0.28); border-color: rgba(255, 255, 255, 0.6); }
 .tb-save-btn { background: #059669; border: 2px solid #10b981; }
 .tb-save-btn:hover { background: #047857; }
-.tb-back-btn:focus-visible, .tb-save-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.tb-back-btn:focus-visible, .tb-save-btn:focus-visible { outline: 3px solid #60a5fa !important; outline-offset: 2px; }
 
 .tb-pos-body {
   display: flex;
@@ -2345,7 +2787,7 @@ const css = `
   font-weight: 800;
   font-size: 15px;
   cursor: pointer;
-  transition: filter 0.15s ease;
+  transition: filter 0.18s ease;
 }
 .tb-confirm-btn:hover { filter: brightness(1.05); }
 
