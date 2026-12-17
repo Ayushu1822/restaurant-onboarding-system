@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -13,6 +14,25 @@ const PAYMENT_METHODS = [
   { id: 'Card', label: 'Card', icon: '💳' }
 ];
 
+const TIP_OPTIONS = [0, 20, 50, 100];
+const CASH_CHIPS = [100, 500, 1000];
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const isTextEntryElement = (el) => {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+};
+
+const getVisibleFocusable = (container) => {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+    el => el.offsetParent !== null && !el.hasAttribute('disabled')
+  );
+};
+
 export default function CounterPOS() {
   const { t, translateDbValue, getLocalizedField } = useLanguage();
   const [orderType, setOrderType] = useState(null); // 'Dine-In' or 'Takeaway'
@@ -23,6 +43,9 @@ export default function CounterPOS() {
 
   // Full-page billing view
   const [showBilling, setShowBilling] = useState(false);
+
+  // In-app toast notification (replaces browser alert)
+  const [toast, setToast] = useState(null);
 
   // Receipt Configuration state synced with Settings Module
   const [receiptConfig, setReceiptConfig] = useState({
@@ -96,6 +119,23 @@ export default function CounterPOS() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [lastCompletedOrder, setLastCompletedOrder] = useState(null);
 
+  // Refs for keyboard navigation & focus management
+  const modeCardRefs = useRef([]);
+  const menuGridRef = useRef(null);
+  const menuCardRefs = useRef([]);
+  const searchInputRef = useRef(null);
+  const cartPanelRef = useRef(null);
+  const customerModalRef = useRef(null);
+  const customerRowRefs = useRef([]);
+  const receiptPrintBtnRef = useRef(null);
+  const receiptDoneBtnRef = useRef(null);
+  const lastFocusedRef = useRef(null);
+
+  const showToast = useCallback((text, type = 'error') => {
+    setToast({ text, type });
+    window.setTimeout(() => setToast(null), 4000);
+  }, []);
+
   useEffect(() => {
     const userEmail = localStorage.getItem('userEmail') || '';
 
@@ -166,22 +206,32 @@ export default function CounterPOS() {
       .catch(err => console.log('Customers fetch error:', err));
   }, [getLocalizedField, t]);
 
-  const openCustomerModal = () => {
+  const openCustomerModal = useCallback(() => {
+    lastFocusedRef.current = document.activeElement;
     setRecentSearchQuery('');
     setShowAddForm(false);
     setShowCustomerModal(true);
-  };
+  }, []);
+
+  const closeCustomerModal = useCallback(() => {
+    setShowCustomerModal(false);
+    setShowAddForm(false);
+    const target = lastFocusedRef.current;
+    if (target && typeof target.focus === 'function') {
+      window.setTimeout(() => target.focus(), 0);
+    }
+  }, []);
 
   const handleSelectExistingCustomer = (c) => {
     setCustomerPhone(c.customerPhone || '');
     setCustomerName(c.customerName || '');
-    setShowCustomerModal(false);
+    closeCustomerModal();
   };
 
   const handleClearCustomer = () => {
     setCustomerPhone('');
     setCustomerName('');
-    setShowCustomerModal(false);
+    closeCustomerModal();
   };
 
   const handleStartAddCustomer = () => {
@@ -199,8 +249,7 @@ export default function CounterPOS() {
     const phone = newCustPhone.trim();
 
     if (!name && !phone) {
-      setShowAddForm(false);
-      setShowCustomerModal(false);
+      closeCustomerModal();
       return;
     }
 
@@ -225,8 +274,7 @@ export default function CounterPOS() {
     setCustomerPhone(phone);
     setNewCustName('');
     setNewCustPhone('');
-    setShowAddForm(false);
-    setShowCustomerModal(false);
+    closeCustomerModal();
   };
 
   const handleAddToCart = (item) => {
@@ -272,13 +320,20 @@ export default function CounterPOS() {
     : 0;
 
   // POS -> Billing page
-  const handleProceedToBilling = () => {
-    if (cart.length === 0) return alert(t('posCartEmptyAlert'));
+  const handleProceedToBilling = useCallback(() => {
+    if (cart.length === 0) {
+      showToast(t('posCartEmptyAlert'), 'error');
+      return;
+    }
     setShowBilling(true);
-  };
+  }, [cart.length, showToast, t]);
 
-  const handleCheckout = () => {
-    if (cart.length === 0) return alert(t('posCartEmptyAlert'));
+  const handleCheckout = useCallback(() => {
+    if (cart.length === 0) {
+      showToast(t('posCartEmptyAlert'), 'error');
+      return;
+    }
+    if (isSubmitting) return;
 
     setIsSubmitting(true);
     const userEmail = localStorage.getItem('userEmail') || '';
@@ -349,10 +404,15 @@ export default function CounterPOS() {
         setShowBilling(false);
         setLastCompletedOrder({ ...orderPayload, id: orderPayload.displayId });
       });
-  };
+  }, [
+    cart, isSubmitting, pay1Method, pay1Collect, pay1Ref, pay1Note,
+    pay2Method, pay2Collect, pay2Ref, pay2Note, splitPayment, orderType,
+    customerName, customerPhone, subtotal, tax, numericTip, grandTotal,
+    showToast, t, translateDbValue
+  ]);
 
   // Leaves the receipt page and resets everything back to the mode selector
-  const handleExitReceipt = () => {
+  const handleExitReceipt = useCallback(() => {
     setLastCompletedOrder(null);
     setShowBilling(false);
     setCart([]);
@@ -370,23 +430,23 @@ export default function CounterPOS() {
     setPay2CashReceived('');
     setPay2Ref('');
     setPay2Note('');
-  };
+  }, []);
 
-  const isFieldOn = (key, defVal = true) => {
+  const isFieldOn = useCallback((key, defVal = true) => {
     if (receiptConfig.toggles && receiptConfig.toggles[key] !== undefined) {
       return receiptConfig.toggles[key];
     }
     return receiptConfig[key] !== undefined ? receiptConfig[key] : defVal;
-  };
+  }, [receiptConfig]);
 
   const receiptFooter = receiptConfig.footerText || receiptConfig.footerNote || '';
 
-  const handlePrintReceipt = () => {
+  const handlePrintReceipt = useCallback(() => {
     if (!lastCompletedOrder) return;
 
     const printWindow = window.open('', '_blank', 'width=450,height=600');
     if (!printWindow) {
-      alert(t('popupBlockedToast'));
+      showToast(t('popupBlockedToast'), 'error');
       return;
     }
 
@@ -466,7 +526,7 @@ export default function CounterPOS() {
       </html>
     `);
     printWindow.document.close();
-  };
+  }, [lastCompletedOrder, receiptConfig, receiptFooter, isFieldOn, showToast, t, translateDbValue]);
 
   const filteredMenu = menuItems.filter(item => {
     const isLive = (item.status || 'LIVE') === 'LIVE';
@@ -492,38 +552,304 @@ export default function CounterPOS() {
     (c.customerPhone || '').toLowerCase().includes(searchQ)
   );
 
+  // Auto-focus first mode card when on Mode Selector
+  useEffect(() => {
+    if (!orderType && modeCardRefs.current[0]) {
+      window.setTimeout(() => modeCardRefs.current[0]?.focus(), 0);
+    }
+  }, [orderType]);
+
+  // Auto-focus Print button on Receipt page
+  useEffect(() => {
+    if (lastCompletedOrder && receiptPrintBtnRef.current) {
+      window.setTimeout(() => receiptPrintBtnRef.current?.focus(), 0);
+    }
+  }, [lastCompletedOrder]);
+
+  // Customer Modal Tab Focus Trap & Escape
+  useEffect(() => {
+    if (!showCustomerModal || !customerModalRef.current) return undefined;
+
+    const modalNode = customerModalRef.current;
+    const handleModalKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (showAddForm) setShowAddForm(false);
+        else closeCustomerModal();
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        const focusables = getVisibleFocusable(modalNode);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !modalNode.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !modalNode.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    modalNode.addEventListener('keydown', handleModalKeyDown);
+    return () => modalNode.removeEventListener('keydown', handleModalKeyDown);
+  }, [showCustomerModal, showAddForm, closeCustomerModal]);
+
+  // Global Keyboard Shortcuts per view
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (showCustomerModal) return;
+
+      // Mode Selector shortcuts
+      if (!orderType) {
+        if (e.altKey && !e.ctrlKey && !e.metaKey) {
+          if (e.key === '1') {
+            e.preventDefault();
+            setOrderType('Dine-In');
+          } else if (e.key === '2') {
+            e.preventDefault();
+            setOrderType('Takeaway');
+          }
+        }
+        return;
+      }
+
+      // Receipt view shortcuts
+      if (lastCompletedOrder) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          handleExitReceipt();
+        } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'p') {
+          e.preventDefault();
+          handlePrintReceipt();
+        }
+        return;
+      }
+
+      // Billing view shortcuts
+      if (showBilling) {
+        if (e.key === 'Escape') {
+          if (!isTextEntryElement(e.target)) {
+            e.preventDefault();
+            setShowBilling(false);
+          } else {
+            e.target.blur();
+          }
+          return;
+        }
+        if (e.altKey && !e.ctrlKey && !e.metaKey) {
+          const key = e.key.toLowerCase();
+          if (key === 'p') {
+            e.preventDefault();
+            handleCheckout();
+          } else if (key === 'c') {
+            e.preventDefault();
+            openCustomerModal();
+          }
+        }
+        return;
+      }
+
+      // Main POS workspace shortcuts
+      if (e.key === 'Escape') {
+        if (document.activeElement === searchInputRef.current && searchQuery) {
+          e.preventDefault();
+          setSearchQuery('');
+        } else if (!isTextEntryElement(e.target)) {
+          e.preventDefault();
+          setOrderType(null);
+        } else {
+          e.target.blur();
+        }
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'b') {
+          e.preventDefault();
+          handleProceedToBilling();
+        } else if (key === 'c') {
+          e.preventDefault();
+          openCustomerModal();
+        } else if (key === 'f') {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    showCustomerModal,
+    orderType,
+    lastCompletedOrder,
+    showBilling,
+    searchQuery,
+    handleExitReceipt,
+    handlePrintReceipt,
+    handleCheckout,
+    handleProceedToBilling,
+    openCustomerModal
+  ]);
+
+  // Arrow-key navigation inside horizontal button groups (tips, methods, cash chips)
+  const handleButtonGroupKeyDown = (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const buttons = Array.from(e.currentTarget.querySelectorAll('button:not([disabled])'));
+    const idx = buttons.indexOf(document.activeElement);
+    if (idx === -1 || buttons.length < 2) return;
+    e.preventDefault();
+    const nextIdx = e.key === 'ArrowRight'
+      ? (idx + 1) % buttons.length
+      : (idx - 1 + buttons.length) % buttons.length;
+    buttons[nextIdx]?.focus();
+  };
+
+  // 2D Grid Arrow-key navigation across POS Menu Cards
+  const handleMenuCardKeyDown = (e, idx, item) => {
+    const total = filteredMenu.length;
+    if (total === 0) return;
+
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleAddToCart(item);
+      return;
+    }
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (idx + 1 < total) {
+        menuCardRefs.current[idx + 1]?.focus();
+      } else {
+        const cartFocusables = getVisibleFocusable(cartPanelRef.current);
+        cartFocusables[0]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (idx > 0) {
+        menuCardRefs.current[idx - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      let cols = 1;
+      if (menuGridRef.current) {
+        const gridCols = window.getComputedStyle(menuGridRef.current).gridTemplateColumns;
+        cols = Math.max(1, gridCols.split(' ').filter(Boolean).length);
+      }
+      const nextIdx = e.key === 'ArrowDown'
+        ? Math.min(total - 1, idx + cols)
+        : Math.max(0, idx - cols);
+      menuCardRefs.current[nextIdx]?.focus();
+      menuCardRefs.current[nextIdx]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      menuCardRefs.current[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      menuCardRefs.current[total - 1]?.focus();
+    }
+  };
+
   const customerModal = showCustomerModal && (
-    <div className="cp-overlay" onClick={() => setShowCustomerModal(false)}>
-      <div className="cp-modal" onClick={e => e.stopPropagation()}>
+    <div
+      className="cp-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cp-cust-modal-title"
+      onClick={closeCustomerModal}
+    >
+      <div
+        ref={customerModalRef}
+        className="cp-modal"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="cp-modal-head">
           <button
-            onClick={() => (showAddForm ? setShowAddForm(false) : setShowCustomerModal(false))}
+            type="button"
+            onClick={() => (showAddForm ? setShowAddForm(false) : closeCustomerModal())}
             className="cp-back-btn cp-back-light"
           >
             ← Back
           </button>
-          <h3 className="cp-modal-title">{showAddForm ? 'Add New Customer' : 'Select Customer'}</h3>
-          <button onClick={() => setShowCustomerModal(false)} className="cp-close-x">✕</button>
+          <h3 id="cp-cust-modal-title" className="cp-modal-title">
+            {showAddForm ? 'Add New Customer' : 'Select Customer'}
+          </h3>
+          <button
+            type="button"
+            aria-label="Close customer modal"
+            onClick={closeCustomerModal}
+            className="cp-close-x"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="cp-kbd-hint cp-kbd-modal" aria-label="Customer dialog keyboard shortcuts">
+          <span>⌨️ <kbd>Tab</kbd> Navigate</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> Customers</span>
+          <span><kbd>Enter</kbd> Select</span>
+          <span><kbd>Esc</kbd> Close</span>
         </div>
 
         {!showAddForm ? (
           <>
             <input
+              type="text"
+              aria-label="Search customer by name or phone"
               className="cp-input"
               placeholder="🔍 Search by name or phone"
               value={recentSearchQuery}
               onChange={e => setRecentSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown' && customerRowRefs.current[0]) {
+                  e.preventDefault();
+                  customerRowRefs.current[0].focus();
+                }
+              }}
               autoFocus
             />
 
-            <button onClick={handleStartAddCustomer} className="cp-save-btn cp-add-cust-top">
+            <button
+              type="button"
+              onClick={handleStartAddCustomer}
+              className="cp-save-btn cp-add-cust-top"
+            >
               + Add New Customer
             </button>
 
             {customerResults.length > 0 ? (
-              <div className="cp-recent-list cp-result-list">
+              <div className="cp-recent-list cp-result-list" role="listbox" aria-label="Saved customers">
                 {customerResults.slice(0, 50).map((c, idx) => (
-                  <div key={c.customerPhone || idx} onClick={() => handleSelectExistingCustomer(c)} className="cp-recent-row">
+                  <div
+                    key={c.customerPhone || idx}
+                    ref={(el) => { customerRowRefs.current[idx] = el; }}
+                    tabIndex={0}
+                    role="option"
+                    aria-selected={customerPhone === c.customerPhone && customerName === c.customerName}
+                    onClick={() => handleSelectExistingCustomer(c)}
+                    onKeyDown={(e) => {
+                      const limit = Math.min(customerResults.length, 50);
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleSelectExistingCustomer(c);
+                      } else if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        customerRowRefs.current[(idx + 1) % limit]?.focus();
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        customerRowRefs.current[(idx - 1 + limit) % limit]?.focus();
+                      }
+                    }}
+                    className="cp-recent-row"
+                  >
                     <div className="cp-recent-info">
                       <div className="cp-recent-name">{c.customerName || c.customerPhone}</div>
                       <div className="cp-recent-phone">{c.customerPhone}</div>
@@ -538,15 +864,17 @@ export default function CounterPOS() {
             )}
 
             {(customerPhone || customerName) && (
-              <button onClick={handleClearCustomer} className="cp-new-btn cp-remove-cust">
+              <button type="button" onClick={handleClearCustomer} className="cp-new-btn cp-remove-cust">
                 Remove selected customer
               </button>
             )}
           </>
         ) : (
           <form onSubmit={handleSaveCustomerProfile} className="cp-form">
-            <label className="cp-label">Customer Name (optional)</label>
+            <label className="cp-label" htmlFor="cp-new-cust-name">Customer Name (optional)</label>
             <input
+              id="cp-new-cust-name"
+              type="text"
               className="cp-input"
               placeholder={t('posFullNamePlaceholder')}
               value={newCustName}
@@ -554,8 +882,10 @@ export default function CounterPOS() {
               autoFocus
             />
 
-            <label className="cp-label">Phone Number (optional)</label>
+            <label className="cp-label" htmlFor="cp-new-cust-phone">Phone Number (optional)</label>
             <input
+              id="cp-new-cust-phone"
+              type="tel"
               className="cp-input"
               placeholder={t('posTenDigitMobile')}
               value={newCustPhone}
@@ -569,6 +899,33 @@ export default function CounterPOS() {
     </div>
   );
 
+  const toastNode = toast
+    ? createPortal(
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            backgroundColor: toast.type === 'error' ? '#fef2f2' : '#ecfdf5',
+            color: toast.type === 'error' ? '#991b1b' : '#065f46',
+            border: `2px solid ${toast.type === 'error' ? '#fca5a5' : '#6ee7b7'}`,
+            padding: '12px 20px',
+            borderRadius: '12px',
+            fontFamily: "'Manrope', system-ui, sans-serif",
+            fontWeight: 800,
+            fontSize: '13px',
+            boxShadow: '0 10px 25px rgba(0, 0, 0, 0.14)',
+            zIndex: 10000
+          }}
+        >
+          {toast.text}
+        </div>,
+        document.body
+      )
+    : null;
+
   // ===================== MODE SELECTOR =====================
   if (!orderType) {
     return (
@@ -580,19 +937,59 @@ export default function CounterPOS() {
           <p className="cp-select-sub">{t('posSelectChannelSub')}</p>
 
           <div className="cp-mode-row">
-            <div onClick={() => setOrderType('Dine-In')} className="cp-mode">
+            <div
+              ref={(el) => { modeCardRefs.current[0] = el; }}
+              tabIndex={0}
+              role="button"
+              aria-label={t('posDineInMode')}
+              onClick={() => setOrderType('Dine-In')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setOrderType('Dine-In');
+                } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  modeCardRefs.current[1]?.focus();
+                }
+              }}
+              className="cp-mode"
+            >
               <span className="cp-mode-icon">🪑</span>
               <div className="cp-mode-name">{t('posDineInMode')}</div>
               <div className="cp-mode-sub">{t('posTableServiceCounter')}</div>
             </div>
 
-            <div onClick={() => setOrderType('Takeaway')} className="cp-mode is-takeaway">
+            <div
+              ref={(el) => { modeCardRefs.current[1] = el; }}
+              tabIndex={0}
+              role="button"
+              aria-label={t('posTakeawayMode')}
+              onClick={() => setOrderType('Takeaway')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setOrderType('Takeaway');
+                } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  modeCardRefs.current[0]?.focus();
+                }
+              }}
+              className="cp-mode is-takeaway"
+            >
               <span className="cp-mode-icon">🛍️</span>
               <div className="cp-mode-name">{t('posTakeawayMode')}</div>
               <div className="cp-mode-sub">{t('posCounterParcelPickup')}</div>
             </div>
           </div>
+
+          <div className="cp-kbd-hint cp-kbd-center" aria-label="Keyboard navigation shortcuts">
+            <span>⌨️ <kbd>Tab</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
+            <span><kbd>Enter</kbd> Select</span>
+            <span><kbd>Alt</kbd>+<kbd>1</kbd> Dine-In</span>
+            <span><kbd>Alt</kbd>+<kbd>2</kbd> Takeaway</span>
+          </div>
         </div>
+        {toastNode}
       </div>
     );
   }
@@ -605,8 +1002,15 @@ export default function CounterPOS() {
 
         <div className="cp-page-head">
           <div className="cp-page-head-left">
-            <button onClick={handleExitReceipt} className="cp-back-btn">← Back</button>
+            <button type="button" onClick={handleExitReceipt} className="cp-back-btn">← Back</button>
             <h2 className="cp-title">🧾 {t('receiptOrderId')}: {lastCompletedOrder.id}</h2>
+          </div>
+
+          <div className="cp-kbd-hint" aria-label="Receipt keyboard shortcuts">
+            <span>⌨️ <kbd>Tab</kbd> / <kbd>←</kbd><kbd>→</kbd> Navigate</span>
+            <span><kbd>Enter</kbd> Select</span>
+            <span><kbd>Alt</kbd>+<kbd>P</kbd> Print</span>
+            <span><kbd>Esc</kbd> Done</span>
           </div>
         </div>
 
@@ -665,16 +1069,27 @@ export default function CounterPOS() {
               <span className="cp-green">₹{Number(lastCompletedOrder.totalAmount).toFixed(2)}</span>
             </div>
 
-            <div className="cp-btn-row">
-              <button onClick={handlePrintReceipt} className="cp-print-btn">
+            <div className="cp-btn-row" onKeyDown={handleButtonGroupKeyDown}>
+              <button
+                ref={receiptPrintBtnRef}
+                type="button"
+                onClick={handlePrintReceipt}
+                className="cp-print-btn"
+              >
                 🖨️ {t('posPrintDownloadBillBtn')}
               </button>
-              <button onClick={handleExitReceipt} className="cp-done-btn">
+              <button
+                ref={receiptDoneBtnRef}
+                type="button"
+                onClick={handleExitReceipt}
+                className="cp-done-btn"
+              >
                 {t('tbDoneBtn')}
               </button>
             </div>
           </div>
         </div>
+        {toastNode}
       </div>
     );
   }
@@ -693,12 +1108,27 @@ export default function CounterPOS() {
 
         <div className="cp-page-head">
           <div className="cp-page-head-left">
-            <button onClick={() => setShowBilling(false)} className="cp-back-btn">← Back to Order</button>
+            <button type="button" onClick={() => setShowBilling(false)} className="cp-back-btn">← Back to Order</button>
             <h2 className="cp-title">Billing ({translateDbValue(orderType)})</h2>
           </div>
-          <button onClick={openCustomerModal} className={`cp-customer-btn ${customerLabel ? 'has-customer' : ''}`}>
-            {customerLabel ? `👤 ${customerLabel}` : `+ ${t('posAddCustomerBtn')}`}
-          </button>
+
+          <div className="cp-head-tools">
+            <div className="cp-kbd-hint" aria-label="Billing keyboard shortcuts">
+              <span>⌨️ <kbd>Tab</kbd> / <kbd>←</kbd><kbd>→</kbd> Navigate</span>
+              <span><kbd>Enter</kbd> Select</span>
+              <span><kbd>Alt</kbd>+<kbd>P</kbd> Complete</span>
+              <span><kbd>Alt</kbd>+<kbd>C</kbd> Customer</span>
+              <span><kbd>Esc</kbd> Back</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={openCustomerModal}
+              className={`cp-customer-btn ${customerLabel ? 'has-customer' : ''}`}
+            >
+              {customerLabel ? `👤 ${customerLabel}` : `+ ${t('posAddCustomerBtn')}`}
+            </button>
+          </div>
         </div>
 
         <div className="cp-page-body">
@@ -745,8 +1175,8 @@ export default function CounterPOS() {
               {/* Tip Card */}
               <div className="cp-slip-card">
                 <div className="cp-slip-label">TIP (OPTIONAL)</div>
-                <div className="cp-tip-row">
-                  {[0, 20, 50, 100].map(val => (
+                <div className="cp-tip-row" onKeyDown={handleButtonGroupKeyDown}>
+                  {TIP_OPTIONS.map(val => (
                     <button
                       key={val}
                       type="button"
@@ -760,6 +1190,7 @@ export default function CounterPOS() {
                     <span>₹</span>
                     <input
                       type="number"
+                      aria-label="Custom tip amount"
                       min="0"
                       value={tipAmount}
                       onChange={e => setTipAmount(e.target.value)}
@@ -778,6 +1209,7 @@ export default function CounterPOS() {
                 <label className="cp-switch">
                   <input
                     type="checkbox"
+                    aria-label={t('posSplitPaymentTitle')}
                     checked={splitPayment}
                     onChange={e => {
                       const checked = e.target.checked;
@@ -797,7 +1229,7 @@ export default function CounterPOS() {
                   <span className="cp-slip-label">{splitPayment ? 'PAYMENT 1' : 'PAYMENT METHOD'}</span>
                 </div>
 
-                <div className="cp-method-grid">
+                <div className="cp-method-grid" onKeyDown={handleButtonGroupKeyDown}>
                   {PAYMENT_METHODS.map(m => (
                     <button
                       key={m.id}
@@ -814,8 +1246,8 @@ export default function CounterPOS() {
                 {pay1Method === 'Cash' && (
                   <div className="cp-cash-section">
                     <div className="cp-field-sub">Cash received</div>
-                    <div className="cp-cash-chips">
-                      {[100, 500, 1000].map(amt => (
+                    <div className="cp-cash-chips" onKeyDown={handleButtonGroupKeyDown}>
+                      {CASH_CHIPS.map(amt => (
                         <button
                           key={amt}
                           type="button"
@@ -837,6 +1269,7 @@ export default function CounterPOS() {
                       <span className="cp-prefix">₹</span>
                       <input
                         type="number"
+                        aria-label="Cash received amount"
                         min="0"
                         placeholder={`Amount received (due ₹${pay1Collect.toFixed(0)})`}
                         value={pay1CashReceived}
@@ -856,6 +1289,7 @@ export default function CounterPOS() {
                       <span className="cp-prefix">₹</span>
                       <input
                         type="number"
+                        aria-label="Payment 1 amount"
                         min="0"
                         max={grandTotal}
                         placeholder="Enter amount"
@@ -871,6 +1305,7 @@ export default function CounterPOS() {
                     <div className="cp-form-row">
                       <span className="cp-form-row-label">Txn / Auth #</span>
                       <input
+                        aria-label="Payment 1 transaction reference"
                         className="cp-plain-input"
                         placeholder="Optional"
                         value={pay1Ref}
@@ -880,6 +1315,7 @@ export default function CounterPOS() {
                     <div className="cp-form-row">
                       <span className="cp-form-row-label">Notes</span>
                       <input
+                        aria-label="Payment 1 notes"
                         className="cp-plain-input"
                         placeholder="Optional"
                         value={pay1Note}
@@ -902,7 +1338,7 @@ export default function CounterPOS() {
                     <span className="cp-balance-badge">Balance · auto</span>
                   </div>
 
-                  <div className="cp-method-grid">
+                  <div className="cp-method-grid" onKeyDown={handleButtonGroupKeyDown}>
                     {PAYMENT_METHODS.map(m => (
                       <button
                         key={m.id}
@@ -919,6 +1355,7 @@ export default function CounterPOS() {
                   <div className="cp-form-row">
                     <span className="cp-form-row-label">Payment amount</span>
                     <input
+                      aria-label="Payment 2 balance amount"
                       className="cp-plain-input cp-readonly-input"
                       value={`₹${pay2Collect.toFixed(2)}`}
                       readOnly
@@ -928,8 +1365,8 @@ export default function CounterPOS() {
                   {pay2Method === 'Cash' ? (
                     <div className="cp-cash-section">
                       <div className="cp-field-sub">Cash received</div>
-                      <div className="cp-cash-chips">
-                        {[100, 500, 1000].map(amt => (
+                      <div className="cp-cash-chips" onKeyDown={handleButtonGroupKeyDown}>
+                        {CASH_CHIPS.map(amt => (
                           <button
                             key={amt}
                             type="button"
@@ -951,6 +1388,7 @@ export default function CounterPOS() {
                         <span className="cp-prefix">₹</span>
                         <input
                           type="number"
+                          aria-label="Payment 2 cash received"
                           min="0"
                           placeholder={`Amount received (due ₹${pay2Collect.toFixed(0)})`}
                           value={pay2CashReceived}
@@ -966,6 +1404,7 @@ export default function CounterPOS() {
                       <div className="cp-form-row">
                         <span className="cp-form-row-label">Txn / Auth #</span>
                         <input
+                          aria-label="Payment 2 transaction reference"
                           className="cp-plain-input"
                           placeholder="Optional"
                           value={pay2Ref}
@@ -975,6 +1414,7 @@ export default function CounterPOS() {
                       <div className="cp-form-row">
                         <span className="cp-form-row-label">Notes</span>
                         <input
+                          aria-label="Payment 2 notes"
                           className="cp-plain-input"
                           placeholder="Optional"
                           value={pay2Note}
@@ -991,17 +1431,18 @@ export default function CounterPOS() {
               )}
 
               {/* Action Buttons */}
-              <div className="cp-btn-row cp-btn-row-wrap">
-                <button onClick={handleCheckout} disabled={isSubmitting} className="cp-checkout-btn">
+              <div className="cp-btn-row cp-btn-row-wrap" onKeyDown={handleButtonGroupKeyDown}>
+                <button type="button" onClick={handleCheckout} disabled={isSubmitting} className="cp-checkout-btn">
                   {isSubmitting ? t('posProcessingDots') : t('posCompleteOrderPrintBtn')}
                 </button>
-                <button onClick={() => setShowBilling(false)} className="cp-new-btn">{t('cancelBtn')}</button>
+                <button type="button" onClick={() => setShowBilling(false)} className="cp-new-btn">{t('cancelBtn')}</button>
               </div>
             </div>
           </div>
         </div>
 
         {customerModal}
+        {toastNode}
       </div>
     );
   }
@@ -1015,7 +1456,7 @@ export default function CounterPOS() {
       <div className="cp-menu">
         <div className="cp-head">
           <div className="cp-head-left">
-            <button onClick={() => setOrderType(null)} className="cp-back-btn">← Back</button>
+            <button type="button" onClick={() => setOrderType(null)} className="cp-back-btn">← Back</button>
             <div>
               <h2 className="cp-title">{t('navCounterPos')} ({translateDbValue(orderType)})</h2>
               <span className="cp-subtitle"><i className="cp-live" />{t('posLiveMenuTaxSynced')}</span>
@@ -1023,12 +1464,30 @@ export default function CounterPOS() {
           </div>
           <div className="cp-head-tools">
             <input
+              ref={searchInputRef}
+              type="text"
+              aria-label={t('posSearchDishesPlaceholder')}
               className="cp-search"
               placeholder={`🔍 ${t('posSearchDishesPlaceholder')}`}
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown' && menuCardRefs.current[0]) {
+                  e.preventDefault();
+                  menuCardRefs.current[0].focus();
+                }
+              }}
             />
           </div>
+        </div>
+
+        <div className="cp-kbd-hint cp-kbd-pos" aria-label="POS keyboard shortcuts">
+          <span>⌨️ <kbd>Tab</kbd> / <kbd>↑↓←→</kbd> Menu</span>
+          <span><kbd>Enter</kbd> Add Item</span>
+          <span><kbd>Alt</kbd>+<kbd>F</kbd> Search</span>
+          <span><kbd>Alt</kbd>+<kbd>C</kbd> Customer</span>
+          <span><kbd>Alt</kbd>+<kbd>B</kbd> Billing</span>
+          <span><kbd>Esc</kbd> Back</span>
         </div>
 
         {/* Clean card grid (no tax chip on item boxes) */}
@@ -1039,8 +1498,8 @@ export default function CounterPOS() {
               {t('posNoLiveMenuItems')}
             </div>
           ) : (
-            <div className="cp-grid">
-              {filteredMenu.map(item => {
+            <div ref={menuGridRef} className="cp-grid">
+              {filteredMenu.map((item, idx) => {
                 const itemId = item.id || item.menuId;
                 const itemName = item.name || item.itemName;
                 const itemPrice = item.unitPrice || item.price;
@@ -1049,7 +1508,12 @@ export default function CounterPOS() {
                 return (
                   <div
                     key={itemId}
+                    ref={(el) => { menuCardRefs.current[idx] = el; }}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${itemName}, ₹${itemPrice}${cartItem ? `, ${cartItem.qty} in cart` : ''}`}
                     onClick={() => handleAddToCart(item)}
+                    onKeyDown={(e) => handleMenuCardKeyDown(e, idx, item)}
                     className={`cp-card ${cartItem ? 'is-in-cart' : ''}`}
                   >
                     <div className="cp-card-name">
@@ -1068,10 +1532,11 @@ export default function CounterPOS() {
       </div>
 
       {/* Right Cart Sidebar */}
-      <div className="cp-cart">
+      <div ref={cartPanelRef} className="cp-cart">
         <div className="cp-cart-head">
           <h3 className="cp-cart-title">{t('posCurrentBill')}</h3>
           <button
+            type="button"
             onClick={openCustomerModal}
             className={`cp-customer-btn ${customerLabel ? 'has-customer' : ''}`}
           >
@@ -1090,14 +1555,30 @@ export default function CounterPOS() {
                     <div className="cp-cart-name">{item.name}</div>
                     <div className="cp-cart-meta">₹{item.price} {t('posEach')}</div>
                   </div>
-                  <div className="cp-qty-wrap">
-                    <button onClick={() => handleUpdateQty(item.id, -1)} className="cp-qty-btn">-</button>
+                  <div className="cp-qty-wrap" onKeyDown={handleButtonGroupKeyDown}>
+                    <button
+                      type="button"
+                      aria-label={`Decrease quantity of ${item.name}`}
+                      onClick={() => handleUpdateQty(item.id, -1)}
+                      className="cp-qty-btn"
+                    >
+                      -
+                    </button>
                     <span className="cp-qty-num">{item.qty}</span>
-                    <button onClick={() => handleUpdateQty(item.id, 1)} className="cp-qty-btn">+</button>
+                    <button
+                      type="button"
+                      aria-label={`Increase quantity of ${item.name}`}
+                      onClick={() => handleUpdateQty(item.id, 1)}
+                      className="cp-qty-btn"
+                    >
+                      +
+                    </button>
                   </div>
                   <div className="cp-cart-line">₹{item.price * item.qty}</div>
                 </div>
                 <input
+                  type="text"
+                  aria-label={`Note for ${item.name}`}
                   className="cp-item-note-input"
                   placeholder="Add note for this item (optional)..."
                   value={item.note || ''}
@@ -1122,13 +1603,19 @@ export default function CounterPOS() {
             <span className="cp-green">₹{totalAmount.toFixed(2)}</span>
           </div>
 
-          <button onClick={handleProceedToBilling} disabled={cart.length === 0} className="cp-checkout-btn">
+          <button
+            type="button"
+            onClick={handleProceedToBilling}
+            disabled={cart.length === 0}
+            className="cp-checkout-btn"
+          >
             Proceed to Billing →
           </button>
         </div>
       </div>
 
       {customerModal}
+      {toastNode}
     </div>
   );
 }
@@ -1147,10 +1634,49 @@ const css = `
   font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 16px;
   color: var(--ink);
+  color-scheme: light;
   box-sizing: border-box;
 }
 .cp *, .cp *::before, .cp *::after, .cp-select *, .cp-select *::before, .cp-select *::after { box-sizing: border-box; }
 .cp-green { color: var(--teal-d); }
+
+/* ---------- Keyboard Shortcut Bar ---------- */
+.cp-kbd-hint {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: rgba(255, 255, 255, 0.94);
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--teal-bd);
+}
+.cp-kbd-hint kbd {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.cp-kbd-center {
+  margin-top: 22px;
+  justify-content: center;
+}
+.cp-kbd-pos {
+  margin-bottom: 12px;
+  width: fit-content;
+  max-width: 100%;
+}
+.cp-kbd-modal {
+  margin-bottom: 12px;
+  width: 100%;
+}
 
 /* ---------- Animated colour-shifting background orbs ---------- */
 .cp, .cp-select { background: var(--canvas); overflow: hidden; }
@@ -1214,7 +1740,7 @@ const css = `
 /* ======================== POS LAYOUT ======================== */
 .cp { display: flex; flex: 1; width: 100%; height: 100%; min-height: 0; }
 .cp-menu { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: clamp(12px, 1.6vw, 20px); overflow: hidden; }
-.cp-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; animation: cp-rise .5s var(--ease) both; }
+.cp-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 10px; animation: cp-rise .5s var(--ease) both; }
 .cp-head-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .cp-title { margin: 0; font-size: clamp(20px, 2.3vw, 26px); font-weight: 800; letter-spacing: -.02em; }
 .cp-subtitle { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-faint); font-weight: 700; }
@@ -1329,8 +1855,9 @@ const css = `
 .cp-split-toggle-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .cp-split-title { font-weight: 800; font-size: 15px; color: var(--ink); }
 .cp-split-sub { font-size: 12px; color: var(--ink-faint); font-weight: 600; margin-top: 2px; }
-.cp-switch { position: relative; display: inline-block; width: 46px; height: 26px; flex-shrink: 0; }
-.cp-switch input { opacity: 0; width: 0; height: 0; }
+.cp-switch { position: relative; display: inline-block; width: 46px; height: 26px; flex-shrink: 0; border-radius: 26px; }
+.cp-switch input { opacity: 0; width: 100%; height: 100%; position: absolute; inset: 0; margin: 0; cursor: pointer; z-index: 2; }
+.cp-switch:has(input:focus-visible) { outline: 3px solid #2563eb; outline-offset: 3px; }
 .cp-slider { position: absolute; cursor: pointer; inset: 0; background-color: #cbd5e1; transition: .25s; border-radius: 26px; }
 .cp-slider::before { position: absolute; content: ""; height: 20px; width: 20px; left: 3px; bottom: 3px; background-color: #fff; transition: .25s; border-radius: 50%; box-shadow: 0 2px 5px rgba(0, 0, 0, .2); }
 .cp-switch input:checked + .cp-slider { background-color: #ef4444; }
@@ -1394,7 +1921,7 @@ const css = `
   background: linear-gradient(#fff, #fff) padding-box, linear-gradient(120deg, var(--teal-l), var(--gold-l), var(--teal), var(--gold-l), var(--teal-l)) border-box; background-size: 100% 100%, 300% 300%;
   box-shadow: 0 30px 64px rgba(0, 0, 0, .35), 0 0 50px rgba(20, 184, 166, .28);
   animation: cp-pop .32s var(--ease) both, cp-border 6s linear infinite; scrollbar-width: thin; scrollbar-color: #5eead4 transparent; }
-.cp-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.cp-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
 .cp-modal-title { margin: 0; flex: 1; font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
 .cp-close-x { font-family: inherit; background: #f1f5f9; border: 2px solid var(--bd-soft); width: 38px; height: 38px; border-radius: 50%; font-size: 15px; font-weight: 800; color: var(--ink-faint); cursor: pointer; flex-shrink: 0; transition: background .2s, color .2s, transform .25s, border-color .2s; }
 .cp-close-x:hover { background: #fee2e2; color: var(--red); border-color: #fca5a5; transform: rotate(90deg); }
@@ -1436,7 +1963,15 @@ const css = `
 @keyframes cp-blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
 @keyframes cp-ring { 0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, .7); } 70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); } 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
 
-.cp button:focus-visible, .cp-select .cp-mode:focus-visible { outline: 3px solid rgba(13, 148, 136, .6); outline-offset: 2px; }
+/* Clear keyboard focus ring across all interactive elements */
+.cp button:focus-visible,
+.cp input:focus-visible,
+.cp .cp-card:focus-visible,
+.cp .cp-recent-row:focus-visible,
+.cp-select .cp-mode:focus-visible {
+  outline: 3px solid #2563eb !important;
+  outline-offset: 2px;
+}
 
 /* ======================== RESPONSIVE ======================== */
 @media (max-width: 1024px) { .cp-cart { width: 340px; } }
