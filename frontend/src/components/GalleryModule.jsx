@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useLanguage } from './LanguageContext';
 
 const API_BASE_URL = (
@@ -21,11 +22,24 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
   // Upload modal state
   const [uploadFiles, setUploadFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   // Menu mapping state
   const [menuItems, setMenuItems] = useState([]);
   const [menuSearch, setMenuSearch] = useState('');
   const [selectedMenuItemIds, setSelectedMenuItemIds] = useState([]);
+
+  // Keyboard navigation state
+  const [focusedImageIndex, setFocusedImageIndex] = useState(-1);
+  const [focusedMenuIndex, setFocusedMenuIndex] = useState(0);
+
+  // Refs
+  const searchInputRef = useRef(null);
+  const menuSearchInputRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const gridRef = useRef(null);
+  const cardRefs = useRef([]);
+  const menuRowRefs = useRef([]);
 
   // Local state to store mapped menu item names per image for instant UI reflection
   const [imageMenuMap, setImageMenuMap] = useState({});
@@ -68,6 +82,17 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
     localStorage.setItem(`imageMenuMap_${activeRestaurantId}`, JSON.stringify(imageMenuMap));
   }, [imageMenuMap, activeRestaurantId]);
 
+  // Lock background scrolling whenever a modal is open
+  useEffect(() => {
+    if (isUploadModalOpen || isMapModalOpen) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = prevOverflow;
+      };
+    }
+  }, [isUploadModalOpen, isMapModalOpen]);
+
   const fetchImages = useCallback(async () => {
     if (!activeRestaurantId) return;
     try {
@@ -99,16 +124,72 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
     fetchMenuItems();
   }, [fetchImages, fetchMenuItems]);
 
-  const toggleSelectImage = (id) => {
+  const safeImages = useMemo(() => (Array.isArray(images) ? images : []), [images]);
+  const safeMenuItems = useMemo(() => (Array.isArray(menuItems) ? menuItems : []), [menuItems]);
+  const safeSelectedIds = useMemo(() => (Array.isArray(selectedImageIds) ? selectedImageIds : []), [selectedImageIds]);
+  const safeSelectedMenuIds = useMemo(() => (Array.isArray(selectedMenuItemIds) ? selectedMenuItemIds : []), [selectedMenuItemIds]);
+
+  const filteredMenuItems = useMemo(() => {
+    return safeMenuItems.filter((item) => {
+      const itemName =
+        getLocalizedField(item, 'itemName') ||
+        getLocalizedField(item, 'name') ||
+        item?.itemName ||
+        item?.name ||
+        item?.dishName ||
+        item?.dish_name ||
+        '';
+      return itemName.toLowerCase().includes((menuSearch || '').toLowerCase());
+    });
+  }, [safeMenuItems, menuSearch, getLocalizedField]);
+
+  // Reset menu highlight when filter changes or modal opens
+  useEffect(() => {
+    if (isMapModalOpen) {
+      setFocusedMenuIndex(0);
+      setTimeout(() => menuSearchInputRef.current?.focus(), 40);
+    }
+  }, [isMapModalOpen, menuSearch]);
+
+  // Keep focused grid card scrolled into view
+  useEffect(() => {
+    if (focusedImageIndex >= 0 && cardRefs.current[focusedImageIndex]) {
+      cardRefs.current[focusedImageIndex].scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest',
+        behavior: 'smooth'
+      });
+    }
+  }, [focusedImageIndex]);
+
+  // Keep focused menu item scrolled into view inside Map modal
+  useEffect(() => {
+    if (isMapModalOpen && focusedMenuIndex >= 0 && menuRowRefs.current[focusedMenuIndex]) {
+      menuRowRefs.current[focusedMenuIndex].scrollIntoView({
+        block: 'nearest',
+        behavior: 'smooth'
+      });
+    }
+  }, [focusedMenuIndex, isMapModalOpen]);
+
+  const toggleSelectImage = useCallback((id) => {
     setSelectedImageIds((prev) =>
       Array.isArray(prev) && prev.includes(id)
         ? prev.filter((item) => item !== id)
         : [...(Array.isArray(prev) ? prev : []), id]
     );
-  };
+  }, []);
+
+  const toggleSelectMenuItem = useCallback((itemId) => {
+    setSelectedMenuItemIds((prev) => {
+      const safePrev = Array.isArray(prev) ? prev : [];
+      return safePrev.includes(itemId)
+        ? safePrev.filter((id) => id !== itemId)
+        : [...safePrev, itemId];
+    });
+  }, []);
 
   const handleSelectAll = (e) => {
-    const safeImages = Array.isArray(images) ? images : [];
     if (e.target.checked) {
       setSelectedImageIds(safeImages.map((img) => img.id));
     } else {
@@ -116,25 +197,24 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
     }
   };
 
-  const handleDeleteSelected = async () => {
-    const safeSelected = Array.isArray(selectedImageIds) ? selectedImageIds : [];
-    if (safeSelected.length === 0) return;
-    if (!window.confirm(t('glDeleteSelectedConfirm').replace('{count}', String(safeSelected.length)))) return;
+  const handleDeleteSelected = useCallback(async () => {
+    if (safeSelectedIds.length === 0) return;
+    if (!window.confirm(t('glDeleteSelectedConfirm').replace('{count}', String(safeSelectedIds.length)))) return;
     try {
       await Promise.all(
-        safeSelected.map((id) => fetch(`${API_BASE_URL}/api/v1/gallery/${id}`, { method: 'DELETE' }))
+        safeSelectedIds.map((id) => fetch(`${API_BASE_URL}/api/v1/gallery/${id}`, { method: 'DELETE' }))
       );
       setSelectedImageIds([]);
       fetchImages();
     } catch (err) {
       console.error('Failed to delete images', err);
     }
-  };
+  }, [safeSelectedIds, t, fetchImages]);
 
-  const handleUploadSubmit = async (e) => {
-    e.preventDefault();
+  const handleUploadSubmit = useCallback(async (e) => {
+    e?.preventDefault?.();
     const safeFiles = Array.isArray(uploadFiles) ? uploadFiles : [];
-    if (safeFiles.length === 0 || !activeRestaurantId) return;
+    if (safeFiles.length === 0 || !activeRestaurantId || uploading) return;
     setUploading(true);
 
     const formData = new FormData();
@@ -164,12 +244,10 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
     } finally {
       setUploading(false);
     }
-  };
+  }, [uploadFiles, activeRestaurantId, uploading, fetchImages, t]);
 
-  const openMapModal = () => {
-    const safeImages = Array.isArray(images) ? images : [];
-    const safeSelected = Array.isArray(selectedImageIds) ? selectedImageIds : [];
-    const firstImg = safeImages.find((img) => img.id === safeSelected[0]);
+  const openMapModal = useCallback(() => {
+    const firstImg = safeImages.find((img) => img.id === safeSelectedIds[0]);
 
     if (firstImg) {
       const preselectedIds = [];
@@ -186,26 +264,26 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
     } else {
       setSelectedMenuItemIds([]);
     }
+    setMenuSearch('');
     setIsMapModalOpen(true);
-  };
+  }, [safeImages, safeSelectedIds]);
 
-  const handleMapSubmit = async () => {
-    const safeSelected = Array.isArray(selectedImageIds) ? selectedImageIds : [];
-    if (safeSelected.length === 0) return;
+  const handleMapSubmit = useCallback(async () => {
+    if (safeSelectedIds.length === 0) return;
     try {
-      for (const imageId of safeSelected) {
+      for (const imageId of safeSelectedIds) {
         await fetch(`${API_BASE_URL}/api/v1/gallery/map-to-menu`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             imageId: imageId,
-            menuItemIds: selectedMenuItemIds
+            menuItemIds: safeSelectedMenuIds
           })
         });
       }
 
-      const selectedNames = menuItems
-        .filter((m) => selectedMenuItemIds.includes(m.id || m.menuItemId))
+      const selectedNames = safeMenuItems
+        .filter((m) => safeSelectedMenuIds.includes(m.id || m.menuItemId))
         .map(
           (m) =>
             getLocalizedField(m, 'itemName') ||
@@ -219,7 +297,7 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
 
       setImageMenuMap((prev) => {
         const nextMap = { ...prev };
-        for (const imageId of safeSelected) {
+        for (const imageId of safeSelectedIds) {
           nextMap[imageId] = selectedNames;
         }
         return nextMap;
@@ -234,16 +312,390 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
       console.error('Mapping failed', err);
       alert(t('glMapErrorAlert'));
     }
-  };
+  }, [safeSelectedIds, safeSelectedMenuIds, safeMenuItems, getLocalizedField, fetchImages, t]);
 
-  const safeImages = Array.isArray(images) ? images : [];
-  const safeMenuItems = Array.isArray(menuItems) ? menuItems : [];
-  const safeSelectedIds = Array.isArray(selectedImageIds) ? selectedImageIds : [];
-  const safeSelectedMenuIds = Array.isArray(selectedMenuItemIds) ? selectedMenuItemIds : [];
+  // Estimate current grid column count for ArrowUp / ArrowDown navigation
+  const getGridColumnCount = useCallback(() => {
+    if (!gridRef.current) return 1;
+    const style = window.getComputedStyle(gridRef.current);
+    const cols = style.gridTemplateColumns?.split(' ').filter(Boolean).length;
+    return cols && cols > 0 ? cols : 1;
+  }, []);
+
+  // Global keyboard shortcuts for Gallery Grid & Modals
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const tag = e.target?.tagName?.toLowerCase();
+      const isTyping = tag === 'input' || tag === 'textarea' || e.target?.isContentEditable;
+
+      // 1. Map to Menu Modal keyboard controls
+      if (isMapModalOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setIsMapModalOpen(false);
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          handleMapSubmit();
+          return;
+        }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setFocusedMenuIndex((prev) =>
+            filteredMenuItems.length === 0 ? 0 : (prev + 1) % filteredMenuItems.length
+          );
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setFocusedMenuIndex((prev) =>
+            filteredMenuItems.length === 0
+              ? 0
+              : (prev - 1 + filteredMenuItems.length) % filteredMenuItems.length
+          );
+          return;
+        }
+        if (e.key === 'Enter' || (e.key === ' ' && !isTyping)) {
+          const item = filteredMenuItems[focusedMenuIndex];
+          if (item) {
+            e.preventDefault();
+            toggleSelectMenuItem(item.id || item.menuItemId);
+          }
+          return;
+        }
+        return;
+      }
+
+      // 2. Upload Modal keyboard controls
+      if (isUploadModalOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setIsUploadModalOpen(false);
+          return;
+        }
+        if (e.key === 'Enter' && !isTyping) {
+          e.preventDefault();
+          if (uploadFiles.length > 0 && !uploading && activeRestaurantId) {
+            handleUploadSubmit();
+          } else {
+            fileInputRef.current?.click();
+          }
+          return;
+        }
+        return;
+      }
+
+      // 3. Gallery Grid keyboard controls
+      if (e.key === 'Escape') {
+        if (isTyping) {
+          e.target.blur();
+        } else if (safeSelectedIds.length > 0) {
+          e.preventDefault();
+          setSelectedImageIds([]);
+        }
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        if (safeSelectedIds.length === safeImages.length) {
+          setSelectedImageIds([]);
+        } else {
+          setSelectedImageIds(safeImages.map((img) => img.id));
+        }
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'u') {
+        e.preventDefault();
+        setIsUploadModalOpen(true);
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'm' && safeSelectedIds.length > 0) {
+        e.preventDefault();
+        openMapModal();
+        return;
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && safeSelectedIds.length > 0) {
+        e.preventDefault();
+        handleDeleteSelected();
+        return;
+      }
+
+      if (safeImages.length === 0) return;
+
+      const cols = getGridColumnCount();
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setFocusedImageIndex((prev) => (prev < 0 ? 0 : Math.min(prev + 1, safeImages.length - 1)));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setFocusedImageIndex((prev) => (prev <= 0 ? 0 : prev - 1));
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setFocusedImageIndex((prev) => (prev < 0 ? 0 : Math.min(prev + cols, safeImages.length - 1)));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setFocusedImageIndex((prev) => (prev < 0 ? 0 : Math.max(prev - cols, 0)));
+      } else if (e.key === ' ' || e.key === 'Enter') {
+        if (focusedImageIndex >= 0 && safeImages[focusedImageIndex]) {
+          e.preventDefault();
+          toggleSelectImage(safeImages[focusedImageIndex].id);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    isMapModalOpen,
+    isUploadModalOpen,
+    filteredMenuItems,
+    focusedMenuIndex,
+    focusedImageIndex,
+    safeImages,
+    safeSelectedIds,
+    uploadFiles,
+    uploading,
+    activeRestaurantId,
+    getGridColumnCount,
+    toggleSelectImage,
+    toggleSelectMenuItem,
+    openMapModal,
+    handleMapSubmit,
+    handleUploadSubmit,
+    handleDeleteSelected
+  ]);
+
+  const handleDropFiles = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const dropped = Array.from(e.dataTransfer?.files || []).filter((f) =>
+      ['image/png', 'image/jpeg', 'image/webp'].includes(f.type)
+    );
+    if (dropped.length > 0) {
+      setUploadFiles((prev) => [...prev, ...dropped].slice(0, 10));
+    }
+  };
 
   const activeImage =
     safeImages.find((img) => img.id === safeSelectedIds[0]) ||
     safeImages[0] || { fileName: 'image.png', fileUrl: '' };
+
+  // Portaled Upload Modal (guarantees full-viewport blur over sidebar & header)
+  const uploadModalPortal = isUploadModalOpen
+    ? createPortal(
+        <div
+          className="gl-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsUploadModalOpen(false);
+          }}
+        >
+          <div className="gl-modal">
+            <div className="gl-modal-header">
+              <div>
+                <h3 className="gl-modal-title">{t('glUploadModalTitle')}</h3>
+                <p className="gl-modal-sub">{t('glUploadModalSub')}</p>
+              </div>
+              <button className="gl-close-btn" onClick={() => setIsUploadModalOpen(false)}>✕</button>
+            </div>
+
+            <div
+              className={`gl-dropzone ${isDragging ? 'is-dragging' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDropFiles}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="image/png, image/jpeg, image/webp"
+                onChange={(e) => setUploadFiles(Array.from(e.target.files || []).slice(0, 10))}
+                id="fileInputHidden"
+                className="gl-hidden-input"
+              />
+              <label htmlFor="fileInputHidden" className="gl-drop-label">
+                <div className="gl-drop-icon">⬆</div>
+                <strong>{t('glDropPrompt')}</strong>
+                <span className="gl-drop-count">{uploadFiles.length}/10 {t('glSelectedWord')}</span>
+              </label>
+            </div>
+
+            {uploadFiles.length > 0 && (
+              <div className="gl-file-chips">
+                {uploadFiles.map((file, idx) => (
+                  <span key={`${file.name}-${idx}`} className="gl-file-chip">
+                    <span className="gl-file-chip-name">{file.name}</span>
+                    <button
+                      type="button"
+                      className="gl-file-chip-remove"
+                      onClick={() => setUploadFiles((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="gl-modal-footer">
+              <span className="gl-kbd-hint">
+                <kbd>Enter</kbd> {uploadFiles.length > 0 ? t('glUploadBtn') : 'Choose'} · <kbd>Esc</kbd> Close
+              </span>
+              <div className="gl-footer-btns">
+                <button className="gl-secondary-btn" onClick={() => setIsUploadModalOpen(false)}>
+                  {t('cancelBtn')}
+                </button>
+                <button
+                  className="gl-primary-btn"
+                  onClick={handleUploadSubmit}
+                  disabled={uploading || uploadFiles.length === 0 || !activeRestaurantId}
+                >
+                  {uploading ? t('glUploadingDots') : t('glUploadBtn')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )
+    : null;
+
+  // Portaled Map-to-Menu Modal (guarantees full-viewport blur over sidebar & header)
+  const mapModalPortal = isMapModalOpen
+    ? createPortal(
+        <div
+          className="gl-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsMapModalOpen(false);
+          }}
+        >
+          <div className="gl-modal gl-modal-wide">
+            <div className="gl-modal-header">
+              <div>
+                <h3 className="gl-modal-title">{t('glMapModalTitle')}</h3>
+                <p className="gl-modal-sub">{t('glMapModalSub')}</p>
+              </div>
+              <button className="gl-close-btn" onClick={() => setIsMapModalOpen(false)}>✕</button>
+            </div>
+
+            <div className="gl-preview">
+              {(() => {
+                const rawPrevUrl = activeImage.fileUrl || activeImage.file_url || '';
+                const prevUrl = rawPrevUrl.startsWith('http')
+                  ? rawPrevUrl
+                  : `${API_BASE_URL}${rawPrevUrl.startsWith('/') ? '' : '/'}${rawPrevUrl}`;
+                return (
+                  <img
+                    src={prevUrl}
+                    alt={t('glPreviewAlt')}
+                    className="gl-preview-img"
+                    onError={(e) => {
+                      e.target.src = 'https://placehold.co/50x50?text=Img';
+                    }}
+                  />
+                );
+              })()}
+              <div className="gl-preview-text">
+                <strong className="gl-preview-name">{activeImage.fileName || activeImage.file_name}</strong>
+                <span className="gl-preview-meta">
+                  {safeSelectedMenuIds.length === 0
+                    ? t('glNoMenuItemsSelected')
+                    : t('glMenuItemsSelectedCount').replace('{count}', String(safeSelectedMenuIds.length))}
+                </span>
+              </div>
+            </div>
+
+            <div className="gl-menu-search">
+              <span>🔍</span>
+              <input
+                ref={menuSearchInputRef}
+                type="text"
+                placeholder={t('glSearchMenuItemsPlaceholder')}
+                value={menuSearch}
+                onChange={(e) => setMenuSearch(e.target.value)}
+                className="gl-search-input"
+              />
+            </div>
+
+            <div className="gl-checklist">
+              {filteredMenuItems.map((item, idx) => {
+                const itemId = item.id || item.menuItemId;
+                const itemName =
+                  getLocalizedField(item, 'itemName') ||
+                  getLocalizedField(item, 'name') ||
+                  item.itemName ||
+                  item.name ||
+                  item.dishName ||
+                  item.dish_name ||
+                  t('glUnnamedDish');
+                const isChecked = safeSelectedMenuIds.includes(itemId);
+                const isKbdActive = idx === focusedMenuIndex;
+                return (
+                  <label
+                    key={itemId}
+                    ref={(el) => {
+                      menuRowRefs.current[idx] = el;
+                    }}
+                    className={`gl-check-row ${isChecked ? 'is-checked' : ''} ${isKbdActive ? 'is-kbd-active' : ''}`}
+                    onMouseEnter={() => setFocusedMenuIndex(idx)}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleSelectMenuItem(itemId)}
+                      className="gl-check-box"
+                    />
+                    <span className="gl-check-name">{itemName}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="gl-modal-footer">
+              <div className="gl-footer-left">
+                <span className="gl-footer-note">
+                  {safeSelectedMenuIds.length === 0
+                    ? t('glNothingToMapYet')
+                    : t('glMappedCountText').replace('{count}', String(safeSelectedMenuIds.length))}
+                </span>
+                <span className="gl-kbd-hint">
+                  <kbd>↑</kbd><kbd>↓</kbd> Move · <kbd>Enter</kbd> Select · <kbd>Ctrl+Enter</kbd> Save · <kbd>Esc</kbd> Close
+                </span>
+              </div>
+              <div className="gl-footer-btns">
+                <button className="gl-secondary-btn" onClick={() => setIsMapModalOpen(false)}>
+                  {t('cancelBtn')}
+                </button>
+                <button className="gl-primary-btn" onClick={handleMapSubmit}>
+                  {t('glMapImagesBtn')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )
+    : null;
 
   return (
     <div className="gl">
@@ -265,12 +717,14 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
         <div className="gl-search-box">
           <span>🔍</span>
           <input
+            ref={searchInputRef}
             type="text"
             placeholder={t('glSearchFilePlaceholder')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="gl-search-input"
           />
+          <kbd className="gl-search-kbd">/</kbd>
         </div>
         <div className="gl-toolbar-right">
           <span className="gl-library-info">{t('glInLibraryInfo').replace('{count}', String(safeImages.length))}</span>
@@ -286,10 +740,22 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
         </div>
       </div>
 
+      {/* Subtle Keyboard Shortcuts Bar */}
+      <div className="gl-kbd-bar">
+        <span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> Navigate</span>
+        <span><kbd>Space</kbd> / <kbd>Enter</kbd> Select</span>
+        <span><kbd>Ctrl+A</kbd> All</span>
+        <span><kbd>U</kbd> Upload</span>
+        <span><kbd>M</kbd> Map</span>
+        <span><kbd>Del</kbd> Delete</span>
+        <span><kbd>Esc</kbd> Clear</span>
+      </div>
+
       {/* Image Grid */}
-      <div className="gl-grid">
-        {safeImages.map((img) => {
+      <div className="gl-grid" ref={gridRef}>
+        {safeImages.map((img, index) => {
           const isSelected = safeSelectedIds.includes(img.id);
+          const isFocused = index === focusedImageIndex;
           const rawUrl = img.fileUrl || img.file_url || '';
           const imageUrl = rawUrl.startsWith('http')
             ? rawUrl
@@ -313,8 +779,16 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
           return (
             <div
               key={img.id}
-              className={`gl-card ${isSelected ? 'is-selected' : ''}`}
-              onClick={() => toggleSelectImage(img.id)}
+              ref={(el) => {
+                cardRefs.current[index] = el;
+              }}
+              tabIndex={0}
+              className={`gl-card ${isSelected ? 'is-selected' : ''} ${isFocused ? 'is-kbd-focused' : ''}`}
+              onClick={() => {
+                setFocusedImageIndex(index);
+                toggleSelectImage(img.id);
+              }}
+              onFocus={() => setFocusedImageIndex(index)}
             >
               <div className="gl-card-img-wrap">
                 <img
@@ -376,166 +850,9 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
         </div>
       )}
 
-      {/* Upload Modal */}
-      {isUploadModalOpen && (
-        <div className="gl-overlay">
-          <div className="gl-modal">
-            <div className="gl-modal-header">
-              <div>
-                <h3 className="gl-modal-title">{t('glUploadModalTitle')}</h3>
-                <p className="gl-modal-sub">{t('glUploadModalSub')}</p>
-              </div>
-              <button className="gl-close-btn" onClick={() => setIsUploadModalOpen(false)}>✕</button>
-            </div>
-
-            <div className="gl-dropzone">
-              <input
-                type="file"
-                multiple
-                accept="image/png, image/jpeg"
-                onChange={(e) => setUploadFiles(Array.from(e.target.files || []))}
-                id="fileInputHidden"
-                className="gl-hidden-input"
-              />
-              <label htmlFor="fileInputHidden" className="gl-drop-label">
-                <div className="gl-drop-icon">⬆</div>
-                <strong>{t('glDropPrompt')}</strong>
-                <span className="gl-drop-count">{uploadFiles.length}/10 {t('glSelectedWord')}</span>
-              </label>
-            </div>
-
-            <div className="gl-modal-footer">
-              <button className="gl-secondary-btn" onClick={() => setIsUploadModalOpen(false)}>
-                {t('cancelBtn')}
-              </button>
-              <button
-                className="gl-primary-btn"
-                onClick={handleUploadSubmit}
-                disabled={uploading || uploadFiles.length === 0 || !activeRestaurantId}
-              >
-                {uploading ? t('glUploadingDots') : t('glUploadBtn')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Map to Menu Modal */}
-      {isMapModalOpen && (
-        <div className="gl-overlay">
-          <div className="gl-modal gl-modal-wide">
-            <div className="gl-modal-header">
-              <div>
-                <h3 className="gl-modal-title">{t('glMapModalTitle')}</h3>
-                <p className="gl-modal-sub">{t('glMapModalSub')}</p>
-              </div>
-              <button className="gl-close-btn" onClick={() => setIsMapModalOpen(false)}>✕</button>
-            </div>
-
-            <div className="gl-preview">
-              {(() => {
-                const rawPrevUrl = activeImage.fileUrl || activeImage.file_url || '';
-                const prevUrl = rawPrevUrl.startsWith('http')
-                  ? rawPrevUrl
-                  : `${API_BASE_URL}${rawPrevUrl.startsWith('/') ? '' : '/'}${rawPrevUrl}`;
-                return (
-                  <img
-                    src={prevUrl}
-                    alt={t('glPreviewAlt')}
-                    className="gl-preview-img"
-                    onError={(e) => {
-                      e.target.src = 'https://placehold.co/50x50?text=Img';
-                    }}
-                  />
-                );
-              })()}
-              <div className="gl-preview-text">
-                <strong className="gl-preview-name">{activeImage.fileName || activeImage.file_name}</strong>
-                <span className="gl-preview-meta">
-                  {safeSelectedMenuIds.length === 0
-                    ? t('glNoMenuItemsSelected')
-                    : t('glMenuItemsSelectedCount').replace('{count}', String(safeSelectedMenuIds.length))}
-                </span>
-              </div>
-            </div>
-
-            <div className="gl-menu-search">
-              <span>🔍</span>
-              <input
-                type="text"
-                placeholder={t('glSearchMenuItemsPlaceholder')}
-                value={menuSearch}
-                onChange={(e) => setMenuSearch(e.target.value)}
-                className="gl-search-input"
-              />
-            </div>
-
-            <div className="gl-checklist">
-              {safeMenuItems
-                .filter((item) => {
-                  const itemName =
-                    getLocalizedField(item, 'itemName') ||
-                    getLocalizedField(item, 'name') ||
-                    item?.itemName ||
-                    item?.name ||
-                    item?.dishName ||
-                    item?.dish_name ||
-                    '';
-                  return itemName.toLowerCase().includes((menuSearch || '').toLowerCase());
-                })
-                .map((item) => {
-                  const itemId = item.id || item.menuItemId;
-                  const itemName =
-                    getLocalizedField(item, 'itemName') ||
-                    getLocalizedField(item, 'name') ||
-                    item.itemName ||
-                    item.name ||
-                    item.dishName ||
-                    item.dish_name ||
-                    t('glUnnamedDish');
-                  const isChecked = safeSelectedMenuIds.includes(itemId);
-                  return (
-                    <label
-                      key={itemId}
-                      className={`gl-check-row ${isChecked ? 'is-checked' : ''}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => {
-                          setSelectedMenuItemIds((prev) => {
-                            const safePrev = Array.isArray(prev) ? prev : [];
-                            return safePrev.includes(itemId)
-                              ? safePrev.filter((id) => id !== itemId)
-                              : [...safePrev, itemId];
-                          });
-                        }}
-                        className="gl-check-box"
-                      />
-                      <span className="gl-check-name">{itemName}</span>
-                    </label>
-                  );
-                })}
-            </div>
-
-            <div className="gl-modal-footer">
-              <span className="gl-footer-note">
-                {safeSelectedMenuIds.length === 0
-                  ? t('glNothingToMapYet')
-                  : t('glMappedCountText').replace('{count}', String(safeSelectedMenuIds.length))}
-              </span>
-              <div className="gl-footer-btns">
-                <button className="gl-secondary-btn" onClick={() => setIsMapModalOpen(false)}>
-                  {t('cancelBtn')}
-                </button>
-                <button className="gl-primary-btn" onClick={handleMapSubmit}>
-                  {t('glMapImagesBtn')}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Full-screen Portaled Modals */}
+      {uploadModalPortal}
+      {mapModalPortal}
     </div>
   );
 }
@@ -543,7 +860,8 @@ export default function GalleryModule({ restaurantId: propRestaurantId = '' }) {
 const css = `
 @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap');
 
-.gl {
+.gl,
+.gl-overlay {
   --ink: #111827;
   --ink-soft: #374151;
   --ink-faint: #6b7280;
@@ -554,19 +872,25 @@ const css = `
   --green-dark: #047857;
   --coral: #ff5a5f;
   --coral-dark: #e8434a;
-
-  padding: clamp(16px, 3vw, 32px);
-  min-height: 100vh;
-  box-sizing: border-box;
   font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 15px;
   color: var(--ink);
+}
+
+.gl {
+  padding: clamp(16px, 3vw, 32px);
+  min-height: 100vh;
+  box-sizing: border-box;
   background:
     radial-gradient(900px 420px at 100% -10%, rgba(5, 201, 138, 0.1), transparent 60%),
     radial-gradient(700px 380px at -10% 0%, rgba(255, 90, 95, 0.07), transparent 60%),
     var(--canvas);
 }
-.gl *, .gl *::before, .gl *::after { box-sizing: border-box; }
+
+.gl *, .gl *::before, .gl *::after,
+.gl-overlay *, .gl-overlay *::before, .gl-overlay *::after {
+  box-sizing: border-box;
+}
 
 /* ---------- Header ---------- */
 .gl-header {
@@ -617,7 +941,7 @@ const css = `
   padding: 16px 22px;
   border: 1px solid var(--line);
   border-radius: 18px;
-  margin-bottom: 26px;
+  margin-bottom: 12px;
   box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 10px 26px -14px rgba(17, 24, 39, 0.12);
   animation: gl-rise 0.5s 0.08s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -647,6 +971,17 @@ const css = `
   background: transparent;
 }
 .gl-search-input::placeholder { color: #9ca3af; font-weight: 600; }
+.gl-search-kbd {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-faint);
+  background: #fff;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  padding: 2px 7px;
+  box-shadow: 0 1px 0 #d1d5db;
+}
 
 .gl-toolbar-right { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; color: var(--ink-faint); font-size: 14px; font-weight: 700; }
 .gl-select-all {
@@ -663,6 +998,39 @@ const css = `
 .gl-select-all:hover { background: #ecfdf5; }
 .gl-check-accent { width: 18px; height: 18px; accent-color: var(--green); cursor: pointer; }
 
+/* ---------- Keyboard shortcuts bar ---------- */
+.gl-kbd-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding: 0 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-faint);
+}
+.gl-kbd-bar kbd,
+.gl-kbd-hint kbd {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  background: #fff;
+  border: 1px solid #d1d5db;
+  border-radius: 5px;
+  padding: 1px 6px;
+  margin-right: 3px;
+  box-shadow: 0 1px 0 #d1d5db;
+}
+.gl-kbd-hint {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  margin-top: 4px;
+}
+
 /* ---------- Grid ---------- */
 .gl-grid {
   display: grid;
@@ -678,6 +1046,7 @@ const css = `
   border-radius: 18px;
   overflow: hidden;
   cursor: pointer;
+  outline: none;
   box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 10px 24px -14px rgba(17, 24, 39, 0.16);
   transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
   animation: gl-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -694,9 +1063,17 @@ const css = `
   border-color: #c9d3de;
   box-shadow: 0 2px 4px rgba(17, 24, 39, 0.05), 0 22px 40px -16px rgba(17, 24, 39, 0.26);
 }
+.gl-card.is-kbd-focused {
+  border-color: #111827;
+  box-shadow: 0 0 0 4px rgba(17, 24, 39, 0.16), 0 16px 32px -14px rgba(17, 24, 39, 0.24);
+  transform: translateY(-4px);
+}
 .gl-card.is-selected {
   border-color: var(--green);
   box-shadow: 0 0 0 4px rgba(5, 201, 138, 0.22), 0 18px 36px -16px rgba(5, 201, 138, 0.45);
+}
+.gl-card.is-selected.is-kbd-focused {
+  box-shadow: 0 0 0 4px rgba(5, 201, 138, 0.4), 0 0 0 7px rgba(17, 24, 39, 0.18);
 }
 
 .gl-card-img-wrap { position: relative; height: 190px; background: #eef1f4; overflow: hidden; }
@@ -819,30 +1196,33 @@ const css = `
 .gl-delete-btn:hover { transform: translateY(-2px); filter: brightness(1.07); box-shadow: 0 12px 22px rgba(255, 90, 95, 0.4); }
 .gl-delete-btn:active { transform: translateY(0) scale(0.97); }
 
-/* ---------- Modals ---------- */
+/* ---------- Full-Screen Portaled Modals ---------- */
 .gl-overlay {
   position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  background: rgba(17, 24, 39, 0.6);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100dvw;
+  height: 100dvh;
+  background: rgba(17, 24, 39, 0.58);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   display: grid;
   place-items: center;
   padding: 16px;
-  z-index: 1000;
-  animation: gl-fade 0.25s ease both;
+  z-index: 99999;
+  animation: gl-fade 0.22s ease both;
 }
 .gl-modal {
   background: #fff;
   width: min(600px, 100%);
-  max-height: 92vh;
+  max-height: 92dvh;
   overflow-y: auto;
   border-radius: 24px;
   padding: clamp(20px, 3vw, 32px);
-  box-shadow: 0 30px 64px rgba(0, 0, 0, 0.3);
-  animation: gl-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  box-shadow: 0 30px 64px rgba(0, 0, 0, 0.32);
+  animation: gl-pop 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .gl-modal-wide { width: min(680px, 100%); }
 
@@ -872,10 +1252,15 @@ const css = `
   border-radius: 18px;
   background: #f9fafb;
   cursor: pointer;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
 }
-.gl-dropzone:hover { border-color: var(--green); background: #f0fdf9; transform: scale(1.01); }
+.gl-dropzone:hover,
+.gl-dropzone.is-dragging {
+  border-color: var(--green);
+  background: #f0fdf9;
+  transform: scale(1.01);
+}
 .gl-hidden-input { display: none; }
 .gl-drop-label {
   display: flex;
@@ -885,7 +1270,7 @@ const css = `
   cursor: pointer;
   color: var(--ink-soft);
   font-size: 16px;
-  padding: 48px 20px;
+  padding: 44px 20px;
   text-align: center;
 }
 .gl-drop-icon {
@@ -901,6 +1286,41 @@ const css = `
 }
 .gl-drop-count { font-size: 14px; color: var(--ink-faint); font-weight: 700; }
 
+.gl-file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.gl-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f3f4f6;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 10px 5px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  max-width: 100%;
+}
+.gl-file-chip-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gl-file-chip-remove {
+  border: none;
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+  font-weight: 800;
+  padding: 0 2px;
+}
+.gl-file-chip-remove:hover { color: #dc2626; }
+
 @keyframes gl-float {
   0%, 100% { transform: translateY(0); }
   50%      { transform: translateY(-6px); }
@@ -915,6 +1335,7 @@ const css = `
   border-top: 1px solid var(--line);
   padding-top: 18px;
 }
+.gl-footer-left { display: flex; flex-direction: column; }
 .gl-footer-note { font-size: 14px; color: var(--ink-faint); font-weight: 700; }
 .gl-footer-btns { display: flex; gap: 10px; }
 
@@ -996,8 +1417,18 @@ const css = `
   transition: background 0.18s ease, padding-left 0.18s ease;
 }
 .gl-check-row:last-child { border-bottom: none; }
-.gl-check-row:hover { background: #f9fafb; padding-left: 24px; }
-.gl-check-row.is-checked { background: #fff1f1; box-shadow: inset 4px 0 0 var(--coral); }
+.gl-check-row:hover,
+.gl-check-row.is-kbd-active {
+  background: #f3f4f6;
+  padding-left: 24px;
+}
+.gl-check-row.is-checked {
+  background: #fff1f1;
+  box-shadow: inset 4px 0 0 var(--coral);
+}
+.gl-check-row.is-checked.is-kbd-active {
+  background: #ffe4e6;
+}
 .gl-check-box { width: 18px; height: 18px; accent-color: var(--coral); cursor: pointer; flex-shrink: 0; }
 .gl-check-name { font-size: 15px; font-weight: 700; color: #1f2937; }
 
@@ -1029,6 +1460,7 @@ const css = `
   .gl-upload-btn { width: 100%; }
   .gl-search-box { max-width: none; width: 100%; }
   .gl-toolbar-right { width: 100%; justify-content: space-between; }
+  .gl-kbd-bar { display: none; }
   .gl-grid { gap: 16px; }
   .gl-card-img-wrap { height: 170px; }
   .gl-floating { flex-direction: column; gap: 10px; width: calc(100vw - 24px); padding: 14px 16px; }
@@ -1039,7 +1471,8 @@ const css = `
 
 /* ---------- Reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .gl *, .gl *::before, .gl *::after {
+  .gl *, .gl *::before, .gl *::after,
+  .gl-overlay *, .gl-overlay *::before, .gl-overlay *::after {
     animation: none !important;
     transition: none !important;
   }
