@@ -53,25 +53,26 @@ public class OrderController {
     // ✅ FETCH ALL ORDERS (Active + Completed) STRICTLY FILTERED BY RESTAURANT EMAIL
     @GetMapping
     public List<Order> getOrdersByEmail(@RequestParam(required = false) String email) {
-        List<Order> allOrders = orderRepository.findAll();
+        if (email == null || email.trim().isEmpty()) {
+            return List.of();
+        }
 
-        List<Order> filteredOrders = allOrders.stream().filter(o -> {
-            if (email != null && !email.trim().isEmpty()) {
-                if (o.getRestaurantEmail() == null || !o.getRestaurantEmail().equalsIgnoreCase(email)) {
-                    return false;
-                }
-            } else {
-                return false;
-            }
-            return true;
-        }).collect(Collectors.toList());
+        String targetEmail = email.trim();
+        List<Order> filteredOrders = orderRepository.findAll().stream()
+            .filter(o -> o.getRestaurantEmail() != null
+                    && o.getRestaurantEmail().trim().equalsIgnoreCase(targetEmail))
+            .collect(Collectors.toList());
 
-        System.out.println("📦 FETCHED ALL ORDERS FOR EMAIL: " + email + " — Count: " + filteredOrders.size());
+        System.out.println("📦 FETCHED ALL ORDERS FOR EMAIL: " + targetEmail + " — Count: " + filteredOrders.size());
         return filteredOrders;
     }
 
     @PostMapping
     public Order createOrder(@RequestBody Order newOrder) {
+        if (newOrder.getRestaurantEmail() != null) {
+            newOrder.setRestaurantEmail(newOrder.getRestaurantEmail().trim());
+        }
+
         if (newOrder.getStatus() == null || newOrder.getStatus().trim().isEmpty()) {
             newOrder.setStatus(STATUS_NEW);
         }
@@ -103,10 +104,18 @@ public class OrderController {
             @RequestParam String email,
             @RequestBody Order incomingOrder) {
         try {
+            if (email == null || email.trim().isEmpty()) {
+                return ResponseEntity.badRequest().build();
+            }
+            String targetEmail = email.trim();
+
             Optional<Order> activeOrderOpt = orderRepository.findAll().stream()
-                .filter(o -> o.getRestaurantEmail() != null && o.getRestaurantEmail().equalsIgnoreCase(email))
-                .filter(o -> o.getDisplayId() != null && o.getDisplayId().equalsIgnoreCase("Table " + tableName))
-                .filter(o -> !"Completed".equalsIgnoreCase(o.getStatus()) && !"Settled".equalsIgnoreCase(o.getStatus()))
+                .filter(o -> o.getRestaurantEmail() != null
+                        && o.getRestaurantEmail().trim().equalsIgnoreCase(targetEmail))
+                .filter(o -> o.getDisplayId() != null
+                        && o.getDisplayId().equalsIgnoreCase("Table " + tableName))
+                .filter(o -> !"Completed".equalsIgnoreCase(o.getStatus())
+                        && !"Settled".equalsIgnoreCase(o.getStatus()))
                 .findFirst();
 
             if (activeOrderOpt.isPresent()) {
@@ -114,17 +123,15 @@ public class OrderController {
 
                 if (incomingOrder.getItems() != null) {
                     for (OrderItem incomingItem : incomingOrder.getItems()) {
-                        // Check if this item already exists in the active table order
                         Optional<OrderItem> existingItemOpt = existingOrder.getItems().stream()
-                            .filter(i -> i.getItemName() != null && i.getItemName().equalsIgnoreCase(incomingItem.getItemName()))
+                            .filter(i -> i.getItemName() != null
+                                    && i.getItemName().equalsIgnoreCase(incomingItem.getItemName()))
                             .findFirst();
 
                         if (existingItemOpt.isPresent()) {
-                            // Item already exists -> Update quantity instead of creating a duplicate row
                             OrderItem existingItem = existingItemOpt.get();
                             existingItem.setQuantity(existingItem.getQuantity() + incomingItem.getQuantity());
                         } else {
-                            // Brand new item -> Add to order items list
                             incomingItem.setItemId(UUID.randomUUID());
                             incomingItem.setOrder(existingOrder);
                             existingOrder.getItems().add(incomingItem);
@@ -150,7 +157,10 @@ public class OrderController {
                 return ResponseEntity.ok(updatedOrder);
             }
 
-            // Fallback: Create new order if no active order found
+            // Fallback: Ensure tenant email is attached before creating a new order
+            if (incomingOrder.getRestaurantEmail() == null || incomingOrder.getRestaurantEmail().trim().isEmpty()) {
+                incomingOrder.setRestaurantEmail(targetEmail);
+            }
             Order created = createOrder(incomingOrder);
             return ResponseEntity.ok(created);
 
@@ -220,13 +230,14 @@ public class OrderController {
         return ResponseEntity.notFound().build();
     }
 
+    // ✅ Match strictly by unique orderId so "Table T1" can never collide across restaurants
     private Optional<Order> findOrderById(String id) {
+        if (id == null || id.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String cleanedId = id.trim();
         return orderRepository.findAll().stream()
-            .filter(o -> {
-                String oid = o.getOrderId() != null ? o.getOrderId().toString() : "";
-                String dispId = o.getDisplayId() != null ? o.getDisplayId() : "";
-                return oid.equalsIgnoreCase(id) || dispId.equalsIgnoreCase(id);
-            })
+            .filter(o -> o.getOrderId() != null && o.getOrderId().toString().equalsIgnoreCase(cleanedId))
             .findFirst();
     }
 
@@ -267,8 +278,6 @@ public class OrderController {
     // ⏱️ AUTO-APPROVAL (online orders only)
     // =====================================================================
 
-    // Same rule the dashboard uses: anything that is not Counter / POS / Walk-in is online.
-    // Table / dine-in orders are also excluded so they are never auto-approved.
     private boolean isOnlineOrder(Order order) {
         String ch = (order.getChannel() != null && !order.getChannel().trim().isEmpty())
                 ? order.getChannel()
@@ -283,7 +292,6 @@ public class OrderController {
         return true;
     }
 
-    /** Called before saving a new order: approves it now, or sets the approve-at time, per the branch's saved setting. */
     private void applyAutoApproval(Order order) {
         if (!isOnlineOrder(order) || order.getRestaurantEmail() == null) return;
         if (!STATUS_NEW.equalsIgnoreCase(order.getStatus())) return;
@@ -308,19 +316,16 @@ public class OrderController {
         }
     }
 
-    // Reads "key": true/false from a flat JSON string
     private boolean readBool(String json, String key, boolean def) {
         Matcher m = Pattern.compile("\"" + key + "\"\\s*:\\s*(true|false)").matcher(json);
         return m.find() ? Boolean.parseBoolean(m.group(1)) : def;
     }
 
-    // Reads "key": 123 (or "123") from a flat JSON string
     private long readLong(String json, String key, long def) {
         Matcher m = Pattern.compile("\"" + key + "\"\\s*:\\s*\"?(\\d+)\"?").matcher(json);
         return m.find() ? Long.parseLong(m.group(1)) : def;
     }
 
-    /** Runs every 5 seconds and approves online orders whose time limit has passed. */
     @Scheduled(fixedDelay = 5000)
     public void approveDueOrders() {
         List<Order> due = orderRepository.findByStatusAndAutoApproveAtLessThanEqual(STATUS_NEW, Instant.now());

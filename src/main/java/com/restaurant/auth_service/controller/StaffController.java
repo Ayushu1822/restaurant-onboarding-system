@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping({"/api/staff", "/api/v1/staff"})
@@ -25,22 +26,33 @@ public class StaffController {
     @Autowired
     private StaffRepository staffRepository;
 
-    // Get all staff, filtered by restaurant email with fallback for legacy data
+    // ✅ Strictly isolated per restaurant email (no cross-account fallback)
     @GetMapping
     public List<Staff> getAllStaff(@RequestParam(required = false) String email) {
-        if (email != null && !email.trim().isEmpty()) {
-            List<Staff> matchingStaff = staffRepository.findByRestaurantEmail(email);
-            if (matchingStaff.isEmpty()) {
-                return staffRepository.findAll();
-            }
-            return matchingStaff;
+        if (email == null || email.trim().isEmpty()) {
+            return List.of();
         }
-        return staffRepository.findAll();
+        String targetEmail = email.trim();
+        return staffRepository.findAll().stream()
+                .filter(s -> s.getRestaurantEmail() != null
+                        && s.getRestaurantEmail().trim().equalsIgnoreCase(targetEmail))
+                .collect(Collectors.toList());
     }
 
-    // Create new staff / captain / manager
+    // ✅ Create new staff / captain / manager tied to restaurant email
     @PostMapping
-    public Staff createStaff(@RequestBody Staff staff) {
+    public ResponseEntity<Staff> createStaff(
+            @RequestBody Staff staff,
+            @RequestParam(required = false) String email) {
+        if ((staff.getRestaurantEmail() == null || staff.getRestaurantEmail().trim().isEmpty())
+                && email != null && !email.trim().isEmpty()) {
+            staff.setRestaurantEmail(email.trim());
+        }
+        if (staff.getRestaurantEmail() == null || staff.getRestaurantEmail().trim().isEmpty()) {
+            return ResponseEntity.badRequest().build();
+        }
+        staff.setRestaurantEmail(staff.getRestaurantEmail().trim());
+
         if (staff.getRole() == null || staff.getRole().trim().isEmpty()) {
             staff.setRole("CAPTAIN");
         }
@@ -50,10 +62,10 @@ public class StaffController {
         if (staff.getUserIdCode() == null || staff.getUserIdCode().trim().isEmpty()) {
             staff.setUserIdCode("U01");
         }
-        return staffRepository.save(staff);
+        return ResponseEntity.ok(staffRepository.save(staff));
     }
 
-    // Update existing staff (Fixes 405 Method Not Allowed error)
+    // ✅ Update existing staff (preserve original restaurantEmail if omitted)
     @PutMapping("/{id}")
     public ResponseEntity<Staff> updateStaff(@PathVariable UUID id, @RequestBody Staff staffDetails) {
         return staffRepository.findById(id)
@@ -73,23 +85,29 @@ public class StaffController {
                     if (staffDetails.getStatus() != null) {
                         staff.setStatus(staffDetails.getStatus());
                     }
-                    if (staffDetails.getRestaurantEmail() != null) {
-                        staff.setRestaurantEmail(staffDetails.getRestaurantEmail());
+                    if (staffDetails.getRestaurantEmail() != null && !staffDetails.getRestaurantEmail().trim().isEmpty()) {
+                        staff.setRestaurantEmail(staffDetails.getRestaurantEmail().trim());
                     }
-                    
+
                     Staff updatedStaff = staffRepository.save(staff);
                     return ResponseEntity.ok(updatedStaff);
                 })
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    // Delete staff by ID
+    // ✅ Delete staff by ID (verifies email match if provided)
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteStaff(@PathVariable UUID id) {
-        if (staffRepository.existsById(id)) {
+    public ResponseEntity<Void> deleteStaff(
+            @PathVariable UUID id,
+            @RequestParam(required = false) String email) {
+        return staffRepository.findById(id).map(staff -> {
+            if (email != null && !email.trim().isEmpty()
+                    && (staff.getRestaurantEmail() == null
+                        || !staff.getRestaurantEmail().trim().equalsIgnoreCase(email.trim()))) {
+                return ResponseEntity.status(403).<Void>build();
+            }
             staffRepository.deleteById(id);
-            return ResponseEntity.ok().build();
-        }
-        return ResponseEntity.notFound().build();
+            return ResponseEntity.ok().<Void>build();
+        }).orElse(ResponseEntity.notFound().build());
     }
 }

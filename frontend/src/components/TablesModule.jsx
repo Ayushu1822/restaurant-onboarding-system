@@ -225,8 +225,6 @@ export default function TablesModule() {
   const [selectedTable, setSelectedTable] = useState(null);
   const [activeOrderTable, setActiveOrderTable] = useState(null);
 
-  // Phone view (<= 680px): the table control modal becomes a bottom sheet,
-  // and the POS/billing cart becomes a full page reached via a bottom order bar
   const [isMobile, setIsMobile] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 680px)').matches
   );
@@ -360,9 +358,7 @@ export default function TablesModule() {
   const markTableOrdersCleared = useCallback(async (tableId, tableName = '') => {
     const email = getLoggedInEmail();
     const keys = getTableStorageKeys(email, tableId);
-    const activeOrderId =
-      localStorage.getItem(keys.orderIdKey) ||
-      localStorage.getItem(`table_order_id_${tableId}`);
+    const activeOrderId = localStorage.getItem(keys.orderIdKey);
 
     const nowMs = Date.now();
     clearedTablesRef.current[tableId] = nowMs;
@@ -372,12 +368,14 @@ export default function TablesModule() {
     const clearedSet = new Set(Array.isArray(existingCleared) ? existingCleared.map(String) : []);
     if (activeOrderId) clearedSet.add(String(activeOrderId));
 
+    // Remove account-scoped keys
     localStorage.removeItem(keys.orderIdKey);
     localStorage.removeItem(keys.cartKey);
     localStorage.removeItem(keys.lastSentKey);
     localStorage.removeItem(keys.afterKotKey);
     localStorage.removeItem(keys.afterKotHistoryKey);
 
+    // Clean up any legacy unscoped keys from older builds
     localStorage.removeItem(`table_order_id_${tableId}`);
     localStorage.removeItem(`table_cart_${tableId}`);
     localStorage.removeItem(`table_last_sent_${tableId}`);
@@ -555,7 +553,6 @@ export default function TablesModule() {
 
       setLiveTableOrders(nextLiveOrdersMap);
 
-      // Automatically mark Available/Reserved tables as Occupied when a live QR order arrives
       if (tablesToAutoOccupy.size > 0 && areasRef.current?.areas) {
         const autoUpdated = {
           ...areasRef.current,
@@ -756,7 +753,6 @@ export default function TablesModule() {
     };
   }, [fetchKitchenStatuses, loadAllData, resolveTableIdFromEvent, showMsg, t]);
 
-  // Track phone-size screens (<= 680px)
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 680px)');
     const onChange = (e) => {
@@ -783,6 +779,7 @@ export default function TablesModule() {
     return diffs;
   };
 
+  // ✅ Strictly account-scoped localStorage sync (no global unscoped keys)
   const syncCartState = (tableId, nextCart, nextSentSnapshot = sentSnapshotItems) => {
     const email = getLoggedInEmail();
     const keys = getTableStorageKeys(email, tableId);
@@ -790,19 +787,14 @@ export default function TablesModule() {
 
     setCartItems(nextCart);
     localStorage.setItem(keys.cartKey, JSON.stringify(nextCart));
-    localStorage.setItem(`table_cart_${tableId}`, JSON.stringify(nextCart));
 
     if (hasInitialKotSent) {
-      const savedHistory = safeParseJson(
-        localStorage.getItem(keys.afterKotHistoryKey) || localStorage.getItem(`table_after_kot_history_${tableId}`),
-        []
-      );
+      const savedHistory = safeParseJson(localStorage.getItem(keys.afterKotHistoryKey), []);
       const currentDelta = computeAfterKotDiff(nextCart, nextSentSnapshot);
       const cumulativeDisplay = mergeCumulativeAddedItems(savedHistory, currentDelta);
 
       setAddedAfterKotItems(cumulativeDisplay);
       localStorage.setItem(keys.afterKotKey, JSON.stringify(cumulativeDisplay));
-      localStorage.setItem(`table_after_kot_${tableId}`, JSON.stringify(cumulativeDisplay));
     } else {
       setAddedAfterKotItems([]);
     }
@@ -879,22 +871,11 @@ export default function TablesModule() {
         setShowMobileCart(false);
         setMenuSearchQuery('');
 
-        const savedCart = safeParseJson(
-          localStorage.getItem(keys.cartKey) || localStorage.getItem(`table_cart_${foundTable.id}`),
-          []
-        );
-        const savedSent = safeParseJson(
-          localStorage.getItem(keys.lastSentKey) || localStorage.getItem(`table_last_sent_${foundTable.id}`),
-          []
-        );
-        const savedHistory = safeParseJson(
-          localStorage.getItem(keys.afterKotHistoryKey) || localStorage.getItem(`table_after_kot_history_${foundTable.id}`),
-          []
-        );
-        const savedAfterKot = safeParseJson(
-          localStorage.getItem(keys.afterKotKey) || localStorage.getItem(`table_after_kot_${foundTable.id}`),
-          []
-        );
+        // ✅ Read strictly from email-scoped keys only
+        const savedCart = safeParseJson(localStorage.getItem(keys.cartKey), []);
+        const savedSent = safeParseJson(localStorage.getItem(keys.lastSentKey), []);
+        const savedHistory = safeParseJson(localStorage.getItem(keys.afterKotHistoryKey), []);
+        const savedAfterKot = safeParseJson(localStorage.getItem(keys.afterKotKey), []);
 
         let safeCart = Array.isArray(savedCart) ? savedCart : [];
         let safeSent = Array.isArray(savedSent) ? savedSent : [];
@@ -920,8 +901,6 @@ export default function TablesModule() {
           safeSent = safeCart.map(item => ({ ...item }));
           localStorage.setItem(keys.cartKey, JSON.stringify(safeCart));
           localStorage.setItem(keys.lastSentKey, JSON.stringify(safeSent));
-          localStorage.setItem(`table_cart_${foundTable.id}`, JSON.stringify(safeCart));
-          localStorage.setItem(`table_last_sent_${foundTable.id}`, JSON.stringify(safeSent));
         }
 
         const hasInitialKotSent = safeSent.length > 0;
@@ -1009,19 +988,9 @@ export default function TablesModule() {
   const handleSendKOT = (paymentMode = 'Cash/Online') => {
     const userEmail = getLoggedInEmail();
     const keys = getTableStorageKeys(userEmail, activeOrderTable.id);
-    const activeOrderId =
-      localStorage.getItem(keys.orderIdKey) ||
-      localStorage.getItem(`table_order_id_${activeOrderTable.id}`);
-
-    const lastSentItems = safeParseJson(
-      localStorage.getItem(keys.lastSentKey) || localStorage.getItem(`table_last_sent_${activeOrderTable.id}`),
-      []
-    );
-
-    const existingHistory = safeParseJson(
-      localStorage.getItem(keys.afterKotHistoryKey) || localStorage.getItem(`table_after_kot_history_${activeOrderTable.id}`),
-      []
-    );
+    const activeOrderId = localStorage.getItem(keys.orderIdKey);
+    const lastSentItems = safeParseJson(localStorage.getItem(keys.lastSentKey), []);
+    const existingHistory = safeParseJson(localStorage.getItem(keys.afterKotHistoryKey), []);
 
     const isSubsequentOrder = Boolean(activeOrderId && Array.isArray(lastSentItems) && lastSentItems.length > 0);
     const itemsToSend = isSubsequentOrder
@@ -1103,17 +1072,12 @@ export default function TablesModule() {
         delete clearedTablesRef.current[activeOrderTable.id];
         localStorage.removeItem(keys.clearedAtKey);
 
+        // ✅ Write strictly to email-scoped keys only
         localStorage.setItem(keys.orderIdKey, String(orderId));
         localStorage.setItem(keys.lastSentKey, JSON.stringify(updatedSentSnapshot));
         localStorage.setItem(keys.cartKey, JSON.stringify(updatedSentSnapshot));
         localStorage.setItem(keys.afterKotHistoryKey, JSON.stringify(updatedCumulativeHistory));
         localStorage.setItem(keys.afterKotKey, JSON.stringify(updatedCumulativeHistory));
-
-        localStorage.setItem(`table_order_id_${activeOrderTable.id}`, String(orderId));
-        localStorage.setItem(`table_last_sent_${activeOrderTable.id}`, JSON.stringify(updatedSentSnapshot));
-        localStorage.setItem(`table_cart_${activeOrderTable.id}`, JSON.stringify(updatedSentSnapshot));
-        localStorage.setItem(`table_after_kot_history_${activeOrderTable.id}`, JSON.stringify(updatedCumulativeHistory));
-        localStorage.setItem(`table_after_kot_${activeOrderTable.id}`, JSON.stringify(updatedCumulativeHistory));
 
         if (hasKitchen) {
           setKitchenOrderStatuses(prev => ({
@@ -1171,10 +1135,8 @@ export default function TablesModule() {
     const email = getLoggedInEmail();
     const keys = getTableStorageKeys(email, activeOrderTable.id);
     localStorage.setItem(keys.cartKey, JSON.stringify(cartItems));
-    localStorage.setItem(`table_cart_${activeOrderTable.id}`, JSON.stringify(cartItems));
     if (sentSnapshotItems.length > 0) {
       localStorage.setItem(keys.afterKotKey, JSON.stringify(addedAfterKotItems));
-      localStorage.setItem(`table_after_kot_${activeOrderTable.id}`, JSON.stringify(addedAfterKotItems));
     }
   };
 
@@ -1283,7 +1245,6 @@ export default function TablesModule() {
     printWindow.document.close();
   };
 
-  // Keep latest handlers in a ref for silent keyboard shortcuts
   const shortcutsRef = useRef({});
   shortcutsRef.current = {
     handleBackToTables,
@@ -1343,14 +1304,12 @@ export default function TablesModule() {
     return () => document.removeEventListener('keydown', onModalKeyDown);
   }, [selectedTable, showReserveForm]);
 
-  // Auto-focus Print button when Receipt Page opens
   useEffect(() => {
     if (showReceiptPage && completedOrderReceipt) {
       window.setTimeout(() => receiptPrintBtnRef.current?.focus(), 0);
     }
   }, [showReceiptPage, completedOrderReceipt]);
 
-  // Global keyboard shortcuts across POS / Billing / Receipt views (silent, no UI hints)
   useEffect(() => {
     const onKeyDown = (e) => {
       if (selectedTable) return;
@@ -1409,7 +1368,6 @@ export default function TablesModule() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedTable, showReceiptPage, completedOrderReceipt, activeOrderTable, showBillingPage, menuSearchQuery]);
 
-  // Horizontal button group ArrowLeft / ArrowRight navigation
   const handleButtonGroupKeyDown = (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const buttons = Array.from(e.currentTarget.querySelectorAll('button:not([disabled])'));
@@ -1422,7 +1380,6 @@ export default function TablesModule() {
     buttons[nextIdx]?.focus();
   };
 
-  // Seamless 2D Arrow navigation across Floor Table Cards (including across areas)
   const nonEmptyAreas = (areasAndTables.areas || []).filter(a => (a.tables || []).length > 0);
 
   const handleTableCardKeyDown = (e, areaIdx, tableIdx, area, table) => {
@@ -1499,12 +1456,12 @@ export default function TablesModule() {
     }
   };
 
-  // 2D Arrow navigation across POS Live Menu Grid
   const allTablesList = [];
   areasAndTables.areas.forEach(a => {
     (a.tables || []).forEach(tbl => allTablesList.push({ ...tbl, areaId: a.id, areaName: a.name }));
   });
   const availableCount = allTablesList.filter(tbl => (tbl.status || 'Available') === 'Available').length;
+  const occupiedCount = allTablesList.filter(tbl => tbl.status === 'Occupied').length;
   const reservedCount = allTablesList.filter(tbl => tbl.status === 'Reserved').length;
 
   const normalizedSearch = menuSearchQuery.trim().toLowerCase();
@@ -1573,7 +1530,6 @@ export default function TablesModule() {
     }
   };
 
-  // Cart panel vertical Arrow navigation between interactive controls (when not typing in note input)
   const handleCartPanelKeyDown = (e) => {
     if (isTextEntryElement(e.target)) return;
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'ArrowLeft') return;
@@ -1597,7 +1553,6 @@ export default function TablesModule() {
     }
   };
 
-  // Floating toast so validation & status feedback is always visible on all views
   const floatingToastNode = message.text
     ? createPortal(
         <div
@@ -1627,7 +1582,7 @@ export default function TablesModule() {
       )
     : null;
 
-  // ===================== POS + BILLING (full page, main content area) =====================
+  // ===================== POS + BILLING =====================
   if (activeOrderTable) {
     const subtotal = cartItems.reduce((acc, item) => acc + (item.price * item.qty), 0);
     const totalTaxAmount = cartItems.reduce((acc, item) => acc + ((item.price * item.qty * item.taxRate) / 100), 0);
@@ -1881,7 +1836,6 @@ export default function TablesModule() {
             )}
           </div>
 
-          {/* Phone only: bottom order bar (tap to open the full-page order/cart) */}
           {isMobile && !showMobileCart && cartItems.length > 0 && (
             <button type="button" className="tb-cartbar" onClick={() => setShowMobileCart(true)}>
               <span>🧾 {cartCount} {cartCount === 1 ? 'item' : 'items'} · ₹{totalAmount}</span>
@@ -2095,7 +2049,7 @@ export default function TablesModule() {
     );
   }
 
-  // Portaled Table Control Modal (a centered dialog on desktop, a bottom sheet on phones)
+  // Portaled Table Control Modal
   const selectedLiveOrder = selectedTable ? liveTableOrders[selectedTable.id] : null;
   const tableControlModalNode = selectedTable
     ? createPortal(
@@ -2283,7 +2237,7 @@ export default function TablesModule() {
       )
     : null;
 
-  // ===================== Tables floor =====================
+  // ===================== Compact Tables Floor =====================
   return (
     <div className="tb-root">
       <style>{css}</style>
@@ -2291,13 +2245,20 @@ export default function TablesModule() {
         <div className="tb-header">
           <div>
             <h2 className="tb-title">{t('tbFloorTitle')}</h2>
-            <p className="tb-subtitle">
-              <strong className="tb-green">{availableCount}/{allTablesList.length} {t('tbTablesOpenCount')}</strong>
-              {reservedCount > 0 && (
-                <> · <strong className="tb-amber">{reservedCount} Reserved</strong></>
-              )}
-              {' '}· {t('tbSyncedLiveSettings')}
-            </p>
+            <p className="tb-subtitle">{t('tbSyncedLiveSettings')}</p>
+          </div>
+          <div className="tb-summary-pills">
+            <span className="tb-sum-pill is-avail">
+              <span className="tb-dot is-avail" /> {availableCount} {t('tbTablesOpenCount')}
+            </span>
+            <span className="tb-sum-pill is-occ">
+              <span className="tb-dot is-occ" /> {occupiedCount} Occupied
+            </span>
+            {reservedCount > 0 && (
+              <span className="tb-sum-pill is-res">
+                <span className="tb-dot is-res" /> {reservedCount} Reserved
+              </span>
+            )}
           </div>
         </div>
 
@@ -2316,6 +2277,7 @@ export default function TablesModule() {
               <div key={area.id} className="tb-area">
                 <div className="tb-area-head">
                   <span className="tb-area-chip">🪑 {area.name.toUpperCase()} {t('tbSectionWord')}</span>
+                  <span className="tb-area-count">{areaTables.length} tables</span>
                 </div>
                 <div
                   ref={(el) => { areaGridRefs.current[area.id] = el; }}
@@ -2345,34 +2307,50 @@ export default function TablesModule() {
                         onKeyDown={(e) => handleTableCardKeyDown(e, areaIdx, tableIdx, area, table)}
                         className={`tb-table ${statusClass}`}
                       >
-                        <div>
+                        <div className="tb-table-body">
                           <div className="tb-table-top">
                             <span className="tb-table-name">{table.name}</span>
                             <span className="tb-status">{translateDbValue(status)}</span>
                           </div>
-                          <div className="tb-capacity">👥 {t('tbCapacityLabel')}: {table.pax} {t('tbPaxShort')}</div>
-                          <div className={`tb-captain-pill ${captainName !== 'Unassigned' ? 'is-assigned' : ''}`}>
-                            🧑‍✈️ {t('tbCaptainLabel')}: {captainName === 'Unassigned' ? t('tbUnassignedLabel') : captainName}
+
+                          <div className="tb-meta-row">
+                            <span className="tb-meta-item" title={t('tbCapacityLabel')}>
+                              👥 {table.pax} {t('tbPaxShort')}
+                            </span>
+                            <span
+                              className={`tb-captain-chip ${captainName !== 'Unassigned' ? 'is-assigned' : ''}`}
+                              title={`${t('tbCaptainLabel')}: ${captainName}`}
+                            >
+                              🧑‍✈️ {captainName === 'Unassigned' ? t('tbUnassignedLabel') : captainName}
+                            </span>
                           </div>
 
-                          {status === 'Reserved' && table.reservation && (
-                            <div className="tb-reserve-pill">
-                              📅 {table.reservation.guestName} · {table.reservation.time}
-                            </div>
-                          )}
+                          {( (status === 'Reserved' && table.reservation) || isQrLive || kitchenStatus ) && (
+                            <div className="tb-status-stack">
+                              {status === 'Reserved' && table.reservation && (
+                                <div className="tb-mini-badge is-reserve" title={`${table.reservation.guestName} · ${table.reservation.time}`}>
+                                  <span>📅 {table.reservation.guestName}</span>
+                                  <strong>{table.reservation.time}</strong>
+                                </div>
+                              )}
 
-                          {isQrLive && (
-                            <div className="tb-qr-pill">
-                              📱 QR Order Active · ₹{Number(liveOrder.totalAmount || 0)}
-                            </div>
-                          )}
+                              {isQrLive && (
+                                <div className="tb-mini-badge is-qr">
+                                  <span>📱 QR Order</span>
+                                  <strong>₹{Number(liveOrder.totalAmount || 0)}</strong>
+                                </div>
+                              )}
 
-                          {kitchenStatus && (
-                            <div className={`tb-kitchen-status-row is-${kitchenStatus.toLowerCase()}`}>
-                              🍳 Kitchen: <strong>{translateDbValue(kitchenStatus) || kitchenStatus}</strong>
+                              {kitchenStatus && (
+                                <div className={`tb-mini-badge is-k-${kitchenStatus.toLowerCase()}`}>
+                                  <span>🍳 Kitchen</span>
+                                  <strong>{translateDbValue(kitchenStatus) || kitchenStatus}</strong>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
+
                         <div className="tb-table-cta">{t('tbManageTableCta')} ›</div>
                       </div>
                     );
@@ -2407,7 +2385,7 @@ const css = `
   --amber: #d97706;
 
   font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: 16px;
+  font-size: 14px;
   color: var(--ink);
   color-scheme: light;
   box-sizing: border-box;
@@ -2450,12 +2428,12 @@ const css = `
   flex: 1;
   height: 100%;
   min-height: 0;
-  padding: clamp(16px, 3vw, 32px);
-  padding-bottom: 80px;
+  padding: clamp(14px, 2.2vw, 24px);
+  padding-bottom: 64px;
   overflow-y: auto;
   background:
-    radial-gradient(900px 420px at 100% -10%, rgba(37, 99, 235, 0.08), transparent 60%),
-    radial-gradient(700px 380px at -10% 0%, rgba(5, 150, 105, 0.08), transparent 60%),
+    radial-gradient(900px 420px at 100% -10%, rgba(37, 99, 235, 0.06), transparent 60%),
+    radial-gradient(700px 380px at -10% 0%, rgba(5, 150, 105, 0.06), transparent 60%),
     var(--canvas);
 }
 
@@ -2464,43 +2442,59 @@ const css = `
 .tb-mb { margin-bottom: 16px !important; }
 .tb-mb-0 { margin-bottom: 0 !important; }
 
+/* ---------- Compact Header & Summary Pills ---------- */
 .tb-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 26px;
-}
-.tb-title { margin: 0; font-size: clamp(26px, 3.4vw, 34px); font-weight: 800; letter-spacing: -0.03em; color: var(--ink); }
-.tb-subtitle { margin: 6px 0 0 0; color: var(--ink-faint); font-size: 15px; font-weight: 600; }
-
-.tb-alert {
-  padding: 14px 18px;
-  border-radius: 14px;
+  gap: 12px;
   margin-bottom: 20px;
-  font-size: 15px;
-  font-weight: 800;
-  border: 2px solid;
 }
-.tb-alert.is-success { background: #f0fdf4; color: #166534; border-color: #4ade80; }
-.tb-alert.is-error { background: #fef2f2; color: #991b1b; border-color: #f87171; }
-.tb-alert-pos { margin: 12px 20px 0 20px; }
+.tb-title { margin: 0; font-size: clamp(20px, 2.4vw, 26px); font-weight: 800; letter-spacing: -0.025em; color: var(--ink); }
+.tb-subtitle { margin: 3px 0 0 0; color: var(--ink-faint); font-size: 13px; font-weight: 600; }
+
+.tb-summary-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tb-sum-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: #fff;
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+.tb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.tb-dot.is-avail { background: #10b981; }
+.tb-dot.is-occ { background: #ef4444; }
+.tb-dot.is-res { background: #f59e0b; }
 
 .tb-center {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   text-align: center;
-  padding: 60px 20px;
+  padding: 48px 20px;
   color: var(--ink-faint);
   font-weight: 700;
-  font-size: 16px;
+  font-size: 14px;
 }
 .tb-spinner {
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 3px solid var(--line);
   border-top-color: var(--blue);
@@ -2508,29 +2502,44 @@ const css = `
 }
 .tb-empty {
   text-align: center;
-  padding: 56px 24px;
+  padding: 40px 20px;
   color: var(--ink-faint);
   font-weight: 700;
-  font-size: 16px;
+  font-size: 14px;
   background: #fff;
-  border-radius: 20px;
+  border-radius: 16px;
   border: 2px dashed #cbd5e1;
 }
 
-.tb-area { margin-bottom: 32px; }
-.tb-area-head { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+/* ---------- Compact Floor Areas & Table Cards ---------- */
+.tb-area { margin-bottom: 22px; }
+.tb-area-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
 .tb-area-chip {
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 800;
   color: var(--green-dark);
   background: #ecfdf5;
-  padding: 8px 16px;
-  border-radius: 10px;
-  border: 1.5px solid #10b981;
-  letter-spacing: 0.03em;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid #10b981;
+  letter-spacing: 0.04em;
+}
+.tb-area-count {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-faint);
 }
 
-.tb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 22px; }
+.tb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr));
+  gap: 12px;
+}
 
 .tb-table {
   --accent: #10b981;
@@ -2538,82 +2547,153 @@ const css = `
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 190px;
+  min-height: 122px;
   background: var(--surface);
-  border-radius: 22px;
-  padding: 24px 24px 22px 30px;
+  border-radius: 14px;
+  padding: 12px 12px 10px 16px;
   border: 1px solid var(--line);
   overflow: hidden;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 26px -14px rgba(15, 23, 42, 0.14);
-  transition: transform 0.18s ease, border-color 0.18s ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -6px rgba(15, 23, 42, 0.1);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
-.tb-table.is-occupied { --accent: #ef4444; }
-.tb-table.is-reserved { --accent: #f59e0b; }
+.tb-table.is-occupied { --accent: #ef4444; background: #fffdfd; }
+.tb-table.is-reserved { --accent: #f59e0b; background: #fffdf7; }
 .tb-table::before {
   content: '';
   position: absolute;
   inset: 0 auto 0 0;
-  width: 7px;
+  width: 5px;
   background: var(--accent);
-  transition: width 0.18s ease;
+  transition: width 0.16s ease;
 }
 .tb-table:hover {
-  transform: translateY(-4px);
-  border-color: var(--green);
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: 0 8px 18px -8px rgba(15, 23, 42, 0.18);
 }
-.tb-table:hover::before { width: 10px; }
+.tb-table:hover::before { width: 7px; }
 
-.tb-table-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
-.tb-table-name { font-size: 28px; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
+.tb-table-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tb-table-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.tb-table-name {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .tb-status {
   background: #d1fae5;
   color: #065f46;
-  padding: 6px 14px;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 10.5px;
   font-weight: 800;
-  border: 1.5px solid #34d399;
+  border: 1px solid #34d399;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .tb-table.is-occupied .tb-status { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
 .tb-table.is-reserved .tb-status { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
 
-.tb-capacity { font-size: 15px; color: var(--ink-faint); font-weight: 700; margin-bottom: 12px; }
-.tb-captain-pill {
-  font-size: 14px;
+.tb-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-faint);
+}
+.tb-meta-item {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.tb-captain-chip {
+  max-width: 115px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 700;
   color: #94a3b8;
-  font-weight: 800;
   background: #f8fafc;
-  padding: 9px 14px;
-  border-radius: 12px;
+  padding: 2px 7px;
+  border-radius: 6px;
   border: 1px solid var(--line);
 }
-.tb-captain-pill.is-assigned { color: var(--green); background: #ecfdf5; border-color: #a7f3d0; }
-
-.tb-reserve-pill {
-  margin-top: 10px;
-  font-size: 13px;
-  font-weight: 800;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: #fffbeb;
-  border: 1.5px solid #fcd34d;
-  color: #92400e;
+.tb-captain-chip.is-assigned {
+  color: var(--green-dark);
+  background: #ecfdf5;
+  border-color: #a7f3d0;
 }
 
-.tb-qr-pill {
-  margin-top: 10px;
-  font-size: 13px;
-  font-weight: 800;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: #eff6ff;
-  border: 1.5px solid #93c5fd;
-  color: #1d4ed8;
+.tb-status-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
 }
+.tb-mini-badge {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: var(--ink-soft);
+}
+.tb-mini-badge span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-mini-badge strong {
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.tb-mini-badge.is-reserve { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+.tb-mini-badge.is-qr { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+.tb-mini-badge.is-k-new { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+.tb-mini-badge.is-k-preparing { background: #fffbeb; border-color: #fcd34d; color: #b45309; }
+.tb-mini-badge.is-k-completed { background: #ecfdf5; border-color: #6ee7b7; color: #047857; }
 
+.tb-table-cta {
+  width: 100%;
+  text-align: center;
+  padding: 5px 0;
+  background: #f1f5f9;
+  color: var(--ink-soft);
+  border-radius: 8px;
+  font-weight: 800;
+  font-size: 11.5px;
+  margin-top: 10px;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+.tb-table:hover .tb-table-cta { background: var(--accent); color: #fff; }
+
+/* Kitchen row inside modal */
 .tb-kitchen-status-row {
-  margin-top: 10px;
+  margin-top: 4px;
   font-size: 13px;
   font-weight: 800;
   padding: 8px 12px;
@@ -2622,36 +2702,11 @@ const css = `
   background: #f8fafc;
   color: #334155;
 }
-.tb-kitchen-status-row.is-new {
-  background: #eff6ff;
-  border-color: #93c5fd;
-  color: #1d4ed8;
-}
-.tb-kitchen-status-row.is-preparing {
-  background: #fffbeb;
-  border-color: #fcd34d;
-  color: #b45309;
-}
-.tb-kitchen-status-row.is-completed {
-  background: #ecfdf5;
-  border-color: #6ee7b7;
-  color: #047857;
-}
+.tb-kitchen-status-row.is-new { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+.tb-kitchen-status-row.is-preparing { background: #fffbeb; border-color: #fcd34d; color: #b45309; }
+.tb-kitchen-status-row.is-completed { background: #ecfdf5; border-color: #6ee7b7; color: #047857; }
 
-.tb-table-cta {
-  width: 100%;
-  text-align: center;
-  padding: 12px 0;
-  background: #f1f5f9;
-  color: var(--ink-soft);
-  border-radius: 12px;
-  font-weight: 800;
-  font-size: 14px;
-  margin-top: 18px;
-  transition: background 0.18s ease, color 0.18s ease;
-}
-.tb-table:hover .tb-table-cta { background: var(--green); color: #fff; }
-
+/* ---------- Modal ---------- */
 .tb-overlay {
   position: fixed;
   inset: 0;
@@ -2667,12 +2722,12 @@ const css = `
   z-index: 9999;
 }
 .tb-modal {
-  width: min(480px, 100%);
+  width: min(460px, 100%);
   max-height: 92vh;
   overflow-y: auto;
   background: #fff;
-  padding: clamp(20px, 3vw, 32px);
-  border-radius: 26px;
+  padding: clamp(18px, 2.6vw, 26px);
+  border-radius: 22px;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.24);
   border: 1px solid var(--line);
   text-align: left;
@@ -2683,18 +2738,18 @@ const css = `
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
-.tb-modal-title { margin: 0; color: var(--ink); font-weight: 800; font-size: 21px; letter-spacing: -0.02em; line-height: 1.3; }
+.tb-modal-title { margin: 0; color: var(--ink); font-weight: 800; font-size: 19px; letter-spacing: -0.02em; line-height: 1.3; }
 
 .tb-close-x {
   font-family: inherit;
   background: #f1f5f9;
   border: none;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--ink-faint);
   cursor: pointer;
@@ -2706,57 +2761,57 @@ const css = `
 .tb-reserve-box {
   background: #fffbeb;
   border: 1.5px solid #fcd34d;
-  border-radius: 14px;
-  padding: 14px 16px;
-  margin-bottom: 18px;
-  font-size: 14px;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  font-size: 13px;
   color: #78350f;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 .tb-reserve-title {
   font-weight: 800;
-  font-size: 13px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: #b45309;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .tb-qr-box {
   background: #eff6ff;
   border: 1.5px solid #93c5fd;
-  border-radius: 14px;
-  padding: 14px 16px;
-  margin-bottom: 18px;
-  font-size: 14px;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  font-size: 13px;
   color: #1e3a8a;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 .tb-qr-title {
   font-weight: 800;
-  font-size: 13px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: #1d4ed8;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .tb-reserve-form {
   display: flex;
   flex-direction: column;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 
-.tb-label { font-size: 12px; font-weight: 800; color: var(--ink-faint); display: block; margin-bottom: 7px; letter-spacing: 0.02em; }
-.tb-block { margin-bottom: 16px; }
-.tb-block-lg { margin-bottom: 22px; }
+.tb-label { font-size: 11.5px; font-weight: 800; color: var(--ink-faint); display: block; margin-bottom: 6px; letter-spacing: 0.03em; }
+.tb-block { margin-bottom: 14px; }
+.tb-block-lg { margin-bottom: 18px; }
 
 .tb-input {
   width: 100%;
   font-family: inherit;
-  padding: 13px 16px;
-  border-radius: 12px;
+  padding: 11px 14px;
+  border-radius: 10px;
   border: 2px solid #d5dde8;
-  margin-bottom: 14px;
-  font-size: 15px;
+  margin-bottom: 12px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--ink);
   background: #f8fafc;
@@ -2769,15 +2824,15 @@ const css = `
 .tb-input:hover { border-color: #b6c3d4; }
 .tb-input:focus { border-color: var(--green); background: #fff; }
 
-.tb-action-col { display: flex; flex-direction: column; gap: 12px; margin-bottom: 22px; }
+.tb-action-col { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
 .tb-action-clear,
 .tb-action-open,
 .tb-action-reserve {
   font-family: inherit;
-  padding: 15px;
-  border-radius: 14px;
+  padding: 13px;
+  border-radius: 12px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
   transition: transform 0.18s ease, filter 0.18s ease;
 }
@@ -2788,13 +2843,13 @@ const css = `
 .tb-action-open:hover,
 .tb-action-reserve:hover { transform: translateY(-2px); filter: brightness(0.98); }
 
-.tb-modal-foot { display: flex; justify-content: flex-end; gap: 10px; border-top: 1.5px solid var(--line); padding-top: 16px; }
+.tb-modal-foot { display: flex; justify-content: flex-end; gap: 10px; border-top: 1.5px solid var(--line); padding-top: 14px; }
 .tb-close-btn {
   font-family: inherit;
-  padding: 12px 20px;
-  border-radius: 12px;
+  padding: 10px 18px;
+  border-radius: 10px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
   transition: background 0.18s ease;
   background: #f1f5f9;
@@ -2803,17 +2858,17 @@ const css = `
 }
 .tb-close-btn:hover { background: #e2e8f0; }
 
-.tb-btn-row { display: flex; gap: 12px; }
+.tb-btn-row { display: flex; gap: 10px; }
 .tb-btn-row-wrap { flex-wrap: wrap; }
 .tb-light-btn {
   font-family: inherit;
-  padding: 13px 20px;
+  padding: 12px 18px;
   background: #f1f5f9;
   color: var(--ink-soft);
   border: 2px solid #cbd5e1;
   border-radius: 12px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
   transition: background 0.18s ease;
 }
@@ -2825,7 +2880,7 @@ const css = `
   border-radius: 14px;
   border: 1.5px solid var(--line);
   text-align: left;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.55;
   font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   margin-bottom: 22px;
@@ -2835,31 +2890,31 @@ const css = `
 .tb-receipt-line { border-top: 1px dashed #94a3b8; margin: 12px 0; }
 .tb-receipt-bold { font-weight: 800; margin-bottom: 6px; }
 .tb-receipt-row { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 3px; }
-.tb-receipt-total { font-weight: 800; font-size: 16px; margin-top: 8px; }
+.tb-receipt-total { font-weight: 800; font-size: 15px; margin-top: 8px; }
 
 .tb-print-btn {
   flex: 1;
   font-family: inherit;
-  padding: 14px;
+  padding: 13px;
   background: linear-gradient(135deg, #3b82f6, #1d4ed8);
   color: #fff;
   border: none;
   border-radius: 12px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
   transition: filter 0.18s ease;
 }
 .tb-print-btn:hover { filter: brightness(1.06); }
 .tb-done-btn {
   font-family: inherit;
-  padding: 14px 24px;
+  padding: 13px 22px;
   background: linear-gradient(135deg, #10b981, #047857);
   color: #fff;
   border: none;
   border-radius: 12px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
   transition: filter 0.18s ease;
 }
@@ -2887,26 +2942,26 @@ const css = `
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 14px 24px;
+  padding: 12px 22px;
   background: linear-gradient(135deg, #0f172a, #1e293b);
   color: #fff;
   flex-shrink: 0;
 }
-.tb-pos-header-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-width: 0; }
+.tb-pos-header-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
 .tb-pos-header-right { display: flex; gap: 10px; flex-wrap: wrap; }
-.tb-pos-title { margin: 0; font-size: clamp(17px, 2vw, 21px); font-weight: 800; letter-spacing: -0.01em; }
+.tb-pos-title { margin: 0; font-size: clamp(16px, 1.8vw, 19px); font-weight: 800; letter-spacing: -0.01em; }
 .tb-pos-captain {
   background: var(--green);
   color: #fff;
-  padding: 7px 14px;
+  padding: 5px 12px;
   border-radius: 999px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
 }
 .tb-kitchen-badge {
-  padding: 7px 14px;
+  padding: 5px 12px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   background: #334155;
   color: #fff;
@@ -2919,16 +2974,16 @@ const css = `
 .tb-save-btn {
   font-family: inherit;
   color: #fff;
-  padding: 10px 18px;
-  border-radius: 12px;
+  padding: 8px 15px;
+  border-radius: 10px;
   cursor: pointer;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 13.5px;
   transition: background 0.18s ease;
 }
-.tb-back-btn { background: rgba(255, 255, 255, 0.14); border: 2px solid rgba(255, 255, 255, 0.3); }
+.tb-back-btn { background: rgba(255, 255, 255, 0.14); border: 1.5px solid rgba(255, 255, 255, 0.3); }
 .tb-back-btn:hover { background: rgba(255, 255, 255, 0.28); border-color: rgba(255, 255, 255, 0.6); }
-.tb-save-btn { background: #059669; border: 2px solid #10b981; }
+.tb-save-btn { background: #059669; border: 1.5px solid #10b981; }
 .tb-save-btn:hover { background: #047857; }
 .tb-back-btn:focus-visible, .tb-save-btn:focus-visible { outline: 3px solid #60a5fa !important; outline-offset: 2px; }
 
@@ -2940,14 +2995,14 @@ const css = `
   background: #f8fafc;
 }
 
-.tb-menu-panel { flex: 1.4; min-width: 0; padding: 24px; border-right: 2px solid var(--line); }
+.tb-menu-panel { flex: 1.4; min-width: 0; padding: 20px; border-right: 2px solid var(--line); }
 .tb-cart-panel {
-  flex: 0 0 min(430px, 38%);
-  min-width: 320px;
+  flex: 0 0 min(410px, 38%);
+  min-width: 310px;
   position: sticky;
-  top: 66px;
+  top: 62px;
   align-self: flex-start;
-  height: calc(100vh - 120px);
+  height: calc(100vh - 115px);
   min-height: 420px;
   overflow: hidden;
   background: #fff;
@@ -2959,13 +3014,13 @@ const css = `
 .tb-cart-foot { flex-shrink: 0; border-top: 2px solid var(--line); padding-top: 8px; }
 .tb-cart-foot .tb-block { margin-bottom: 8px; }
 .tb-cart-foot .tb-label { margin-bottom: 4px; font-size: 11px; }
-.tb-cart-foot .tb-input { padding: 8px 12px; font-size: 14px; border-radius: 10px; }
+.tb-cart-foot .tb-input { padding: 8px 12px; font-size: 13.5px; border-radius: 10px; }
 .tb-cart-foot .tb-totals { border-top: none; padding-top: 0; margin-bottom: 8px; font-size: 13px; }
 .tb-cart-foot .tb-totals-row { margin-bottom: 3px; }
 .tb-cart-foot .tb-totals-row.is-faint { margin-bottom: 6px; }
-.tb-cart-foot .tb-totals-grand { font-size: 18px; padding-top: 6px; }
+.tb-cart-foot .tb-totals-grand { font-size: 17px; padding-top: 6px; }
 .tb-cart-foot .tb-pay-col { flex-direction: row; gap: 8px; }
-.tb-cart-foot .tb-pay-col button { flex: 1; padding: 11px 8px; font-size: 14px; border-radius: 12px; }
+.tb-cart-foot .tb-pay-col button { flex: 1; padding: 11px 8px; font-size: 13.5px; border-radius: 12px; }
 .tb-cart-panel .tb-cart-list { gap: 8px; margin-bottom: 8px; }
 .tb-cart-panel .tb-cart-item { padding: 10px 12px; }
 
@@ -2975,30 +3030,28 @@ const css = `
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 .tb-menu-search-wrap {
   position: relative;
   display: flex;
   align-items: center;
-  min-width: min(260px, 100%);
+  min-width: min(250px, 100%);
 }
 .tb-menu-search-input {
   width: 100%;
   font-family: inherit;
-  padding: 10px 34px 10px 14px;
-  border-radius: 12px;
+  padding: 9px 32px 9px 13px;
+  border-radius: 10px;
   border: 2px solid #cbd5e1;
   background: #fff;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--ink);
   outline: none;
   transition: border-color 0.18s ease;
 }
-.tb-menu-search-input:focus {
-  border-color: var(--green);
-}
+.tb-menu-search-input:focus { border-color: var(--green); }
 .tb-search-clear-btn {
   position: absolute;
   right: 8px;
@@ -3014,22 +3067,22 @@ const css = `
 }
 .tb-search-clear-btn:hover { background: #fee2e2; color: var(--red); }
 
-.tb-panel-title { margin: 0 0 16px 0; font-size: 13px; font-weight: 800; color: var(--ink-faint); letter-spacing: 0.06em; }
+.tb-panel-title { margin: 0 0 14px 0; font-size: 12px; font-weight: 800; color: var(--ink-faint); letter-spacing: 0.06em; }
 
-.tb-food-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 16px; }
+.tb-food-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 175px), 1fr)); gap: 12px; }
 .tb-food {
   background: #fff;
-  padding: 18px;
-  border-radius: 18px;
-  border: 2px solid var(--line);
+  padding: 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
   cursor: pointer;
   transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 .tb-food:hover { border-color: var(--green); background: #f0fdf9; transform: translateY(-2px); }
-.tb-food-name { font-size: 16px; font-weight: 800; color: #1e293b; margin-bottom: 10px; }
-.tb-food-in-cart { color: var(--green); font-size: 13px; }
+.tb-food-name { font-size: 14.5px; font-weight: 800; color: #1e293b; margin-bottom: 8px; }
+.tb-food-in-cart { color: var(--green); font-size: 12.5px; }
 .tb-food-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tb-food-price { font-size: 18px; font-weight: 800; color: var(--green); }
+.tb-food-price { font-size: 16px; font-weight: 800; color: var(--green); }
 
 .tb-after-tag {
   margin-left: 8px;
@@ -3038,40 +3091,40 @@ const css = `
   border: 1px solid #fcd34d;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
 }
 
-.tb-cart-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.tb-cart-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .tb-cart-empty {
   text-align: center;
   color: #94a3b8;
-  font-size: 15px;
-  padding: 44px 20px;
+  font-size: 14px;
+  padding: 36px 18px;
   background: #f8fafc;
-  border-radius: 18px;
+  border-radius: 14px;
   border: 2px dashed #cbd5e1;
   font-weight: 700;
 }
 .tb-cart-item {
-  padding: 14px 16px;
+  padding: 12px 14px;
   background: #f8fafc;
-  border-radius: 14px;
+  border-radius: 12px;
   border: 1.5px solid var(--line);
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 .tb-cart-item:hover { border-color: #a7f3d0; background: #f0fdf9; }
-.tb-cart-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
-.tb-cart-name { font-size: 16px; font-weight: 800; color: var(--ink); }
-.tb-qty-wrap { display: flex; align-items: center; gap: 10px; }
+.tb-cart-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+.tb-cart-name { font-size: 14.5px; font-weight: 800; color: var(--ink); }
+.tb-qty-wrap { display: flex; align-items: center; gap: 8px; }
 .tb-qty-btn {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   font-family: inherit;
-  font-size: 17px;
+  font-size: 16px;
   background: #e2e8f0;
   border: 1.5px solid #cbd5e1;
-  border-radius: 10px;
+  border-radius: 8px;
   font-weight: 800;
   cursor: pointer;
   display: flex;
@@ -3080,35 +3133,35 @@ const css = `
   transition: background 0.15s ease, color 0.15s ease;
 }
 .tb-qty-btn:hover { background: var(--green); color: #fff; border-color: var(--green); }
-.tb-qty-num { font-size: 16px; font-weight: 800; width: 26px; text-align: center; }
-.tb-cart-bottom { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--ink-faint); font-weight: 700; }
+.tb-qty-num { font-size: 14.5px; font-weight: 800; width: 24px; text-align: center; }
+.tb-cart-bottom { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-faint); font-weight: 700; }
 
-.tb-totals { border-top: 2px solid var(--line); padding-top: 16px; margin-bottom: 18px; font-size: 15px; font-weight: 800; color: var(--ink-soft); }
-.tb-totals-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
-.tb-totals-row.is-faint { color: var(--ink-faint); margin-bottom: 12px; }
+.tb-totals { border-top: 2px solid var(--line); padding-top: 14px; margin-bottom: 16px; font-size: 14px; font-weight: 800; color: var(--ink-soft); }
+.tb-totals-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+.tb-totals-row.is-faint { color: var(--ink-faint); margin-bottom: 10px; }
 .tb-totals-grand {
   display: flex;
   justify-content: space-between;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 800;
   color: var(--ink);
   border-top: 2px dashed #cbd5e1;
-  padding-top: 12px;
+  padding-top: 10px;
 }
 
-.tb-pay-col { display: flex; flex-direction: column; gap: 12px; }
+.tb-pay-col { display: flex; flex-direction: column; gap: 10px; }
 .tb-kot-btn,
 .tb-split-btn {
   font-family: inherit;
   color: #fff;
   border: none;
-  border-radius: 14px;
+  border-radius: 12px;
   font-weight: 800;
   cursor: pointer;
   transition: filter 0.15s ease;
 }
-.tb-kot-btn { padding: 16px; font-size: 16px; background: linear-gradient(135deg, #10b981, #047857); }
-.tb-split-btn { padding: 15px; font-size: 15px; background: linear-gradient(135deg, #3b82f6, #1d4ed8); }
+.tb-kot-btn { padding: 14px; font-size: 15px; background: linear-gradient(135deg, #10b981, #047857); }
+.tb-split-btn { padding: 13px; font-size: 14px; background: linear-gradient(135deg, #3b82f6, #1d4ed8); }
 .tb-kot-btn:hover:not(:disabled) { filter: brightness(1.05); }
 .tb-split-btn:hover:not(:disabled) { filter: brightness(1.05); }
 .tb-kot-btn:disabled { background: #cbd5e1; cursor: not-allowed; }
@@ -3118,54 +3171,54 @@ const css = `
 .tb-bill-body {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: 24px;
+  gap: 20px;
   align-items: start;
-  padding: 24px;
+  padding: 20px;
   flex: 1 0 auto;
 }
 .tb-bill-summary,
 .tb-bill-pay {
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 22px;
-  padding: 24px;
+  border-radius: 18px;
+  padding: 20px;
   box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.14);
 }
-.tb-bill-list { display: flex; flex-direction: column; margin-bottom: 18px; }
+.tb-bill-list { display: flex; flex-direction: column; margin-bottom: 16px; }
 .tb-bill-row {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 14px;
-  padding: 14px 0;
+  padding: 12px 0;
   border-bottom: 1.5px solid var(--line);
 }
 .tb-bill-row:last-child { border-bottom: none; }
 .tb-bill-row-main { min-width: 0; }
-.tb-bill-row-sub { margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--ink-faint); }
-.tb-bill-row-amt { font-size: 17px; font-weight: 800; color: var(--ink); white-space: nowrap; }
+.tb-bill-row-sub { margin-top: 3px; font-size: 12.5px; font-weight: 700; color: var(--ink-faint); }
+.tb-bill-row-amt { font-size: 15.5px; font-weight: 800; color: var(--ink); white-space: nowrap; }
 .tb-bill-note {
   background: #f8fafc;
   border: 1.5px solid var(--line);
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 18px;
-  font-size: 14px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--ink-soft);
 }
-.tb-split-total { font-size: 15px; color: var(--ink-faint); font-weight: 700; margin: 0 0 16px 0; }
-.tb-split-total strong { font-size: 20px; }
+.tb-split-total { font-size: 14px; color: var(--ink-faint); font-weight: 700; margin: 0 0 14px 0; }
+.tb-split-total strong { font-size: 18px; }
 .tb-confirm-btn {
   flex: 1;
   font-family: inherit;
-  padding: 14px;
+  padding: 12px;
   background: linear-gradient(135deg, #10b981, #047857);
   color: #fff;
   border: none;
   border-radius: 12px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
   transition: filter 0.18s ease;
 }
@@ -3176,17 +3229,17 @@ const css = `
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding: 24px;
+  padding: 20px;
   flex: 1 0 auto;
 }
 .tb-receipt-wide {
-  width: min(560px, 100%);
+  width: min(520px, 100%);
   background: #fff;
   margin-bottom: 0;
-  padding: 26px;
+  padding: 24px;
   box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.14);
 }
-.tb-receipt-actions { margin-top: 22px; }
+.tb-receipt-actions { margin-top: 20px; }
 
 @keyframes tb-spin { to { transform: rotate(360deg); } }
 
@@ -3210,37 +3263,35 @@ const css = `
 }
 @media (max-width: 640px) {
   .tb-pos-header { padding: 12px 14px; }
-  .tb-menu-panel, .tb-cart-panel, .tb-bill-body, .tb-receipt-page { padding: 16px; }
-  .tb-bill-summary, .tb-bill-pay { padding: 18px; }
+  .tb-menu-panel, .tb-cart-panel, .tb-bill-body, .tb-receipt-page { padding: 14px; }
+  .tb-bill-summary, .tb-bill-pay { padding: 16px; }
   .tb-btn-row { flex-direction: column; }
 }
 
-/* ======================== PHONES ONLY (<= 680px): compact, thumb-friendly view ======================== */
+/* ======================== PHONES ONLY (<= 680px) ======================== */
 @media (max-width: 680px) {
-  .tb, .tb-pos, .tb-portal-root { font-size: 14px; }
+  .tb, .tb-pos, .tb-portal-root { font-size: 13px; }
 
-  /* Floor view: two-column compact table cards */
   .tb { padding: 10px; padding-bottom: 70px; background: #f3f5f9; }
-  .tb-header { margin-bottom: 12px; gap: 6px; }
+  .tb-header { margin-bottom: 12px; gap: 8px; }
   .tb-title { font-size: 18px; }
-  .tb-subtitle { font-size: 12px; margin-top: 2px; }
+  .tb-subtitle { font-size: 11.5px; margin-top: 2px; }
+  .tb-sum-pill { padding: 4px 9px; font-size: 11px; }
   .tb-area { margin-bottom: 16px; }
   .tb-area-head { margin-bottom: 8px; }
-  .tb-area-chip { font-size: 11px; padding: 5px 11px; border-radius: 8px; }
+  .tb-area-chip { font-size: 10.5px; padding: 4px 9px; border-radius: 7px; }
   .tb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .tb-table { min-height: 0; border-radius: 14px; padding: 8px 8px 8px 14px; }
-  .tb-table::before { width: 5px; }
+  .tb-table { min-height: 92px; border-radius: 12px; padding: 9px 9px 9px 13px; }
+  .tb-table::before { width: 4px; }
   .tb-table:hover { transform: none; }
-  .tb-table-top { margin-bottom: 6px; }
-  .tb-table-name { font-size: 16px; }
-  .tb-status { padding: 1px 8px; font-size: 11px; }
-  .tb-capacity { font-size: 11px; margin-bottom: 6px; }
-  .tb-captain-pill { font-size: 11px; padding: 3px 7px; border-radius: 9px; }
-  .tb-reserve-pill, .tb-qr-pill, .tb-kitchen-status-row { margin-top: 6px; font-size: 11px; padding: 3px 7px; border-radius: 9px; }
+  .tb-table-name { font-size: 15px; }
+  .tb-status { padding: 1px 7px; font-size: 10px; }
+  .tb-meta-row { font-size: 10.5px; }
+  .tb-captain-chip { font-size: 10px; padding: 1px 6px; max-width: 86px; }
+  .tb-mini-badge { font-size: 10px; padding: 2px 6px; }
   .tb-table-cta { display: none; }
-  .tb-empty { padding: 28px 16px; font-size: 13px; border-radius: 14px; }
+  .tb-empty { padding: 26px 14px; font-size: 13px; border-radius: 12px; }
 
-  /* Table control modal becomes a bottom sheet */
   .tb-overlay { align-items: flex-end; padding: 0; background: rgba(15, 23, 42, 0.5); }
   .tb-modal { width: 100%; max-height: 88dvh; border-radius: 20px 20px 0 0; padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)); animation: tb-sheet-up .22s ease both; }
   .tb-sheet-handle { width: 36px; height: 4px; border-radius: 4px; background: #cbd5e1; margin: 2px auto 10px; }
@@ -3250,7 +3301,6 @@ const css = `
   .tb-input { padding: 10px 12px; font-size: 13px; margin-bottom: 10px; border-radius: 10px; }
   .tb-action-clear, .tb-action-open, .tb-action-reserve { padding: 12px; font-size: 13px; border-radius: 11px; }
 
-  /* POS / Billing full pages */
   .tb-pos-header { position: sticky; padding: 8px 10px; gap: 6px; }
   .tb-pos-header-left { gap: 8px; flex-wrap: nowrap; min-width: 0; }
   .tb-back-btn { padding: 5px 10px; font-size: 12px; border-radius: 9px; border-width: 1.5px; flex-shrink: 0; }
@@ -3291,7 +3341,6 @@ const css = `
   .tb-bill-body { grid-template-columns: 1fr; gap: 8px; padding: 8px; }
   .tb-bill-summary, .tb-bill-pay { padding: 10px 12px; border-radius: 14px; }
   .tb-panel-title, .tb-bill-list, .tb-bill-row-sub { display: none; }
-  .tb-bill-grid-collapsed-note { display: block; }
   .tb-totals-row, .tb-totals-row.is-faint { display: none; }
   .tb-totals-grand { font-size: 15px; padding-top: 6px; }
   .tb-split-total { font-size: 12px; margin-bottom: 10px; }
@@ -3308,7 +3357,6 @@ const css = `
 }
 @keyframes tb-sheet-up { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes tb-slide-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
-/* iPhones zoom into inputs under 16px, so keep them at 16px there only */
 @supports (-webkit-touch-callout: none) {
   @media (max-width: 680px) {
     .tb-pos input, .tb-portal-root input, .tb-portal-root select { font-size: 16px !important; }
