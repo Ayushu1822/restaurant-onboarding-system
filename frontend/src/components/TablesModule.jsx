@@ -219,10 +219,21 @@ export default function TablesModule() {
   const [captainsList, setCaptainsList] = useState([]);
   const [menuItems, setMenuItems] = useState([]);
   const [kitchenOrderStatuses, setKitchenOrderStatuses] = useState({});
+  const [liveTableOrders, setLiveTableOrders] = useState({});
   const [menuSearchQuery, setMenuSearchQuery] = useState('');
 
   const [selectedTable, setSelectedTable] = useState(null);
   const [activeOrderTable, setActiveOrderTable] = useState(null);
+
+  // Table Reservation modal state
+  const [showReserveForm, setShowReserveForm] = useState(false);
+  const [reserveForm, setReserveForm] = useState({
+    guestName: '',
+    guestPhone: '',
+    time: '',
+    pax: '',
+    note: ''
+  });
 
   // Full-page views: billing page and receipt page
   const [showBillingPage, setShowBillingPage] = useState(false);
@@ -282,11 +293,11 @@ export default function TablesModule() {
         id: 'main-area',
         name: 'Main',
         tables: [
-          { id: 't1', name: 'T1', pax: 2, qrEnabled: true, status: 'Available', captain: 'Unassigned' },
-          { id: 't2', name: 'T2', pax: 4, qrEnabled: true, status: 'Available', captain: 'Unassigned' },
-          { id: 't3', name: 'T3', pax: 4, qrEnabled: true, status: 'Available', captain: 'Unassigned' },
-          { id: 't3b', name: 'T3B', pax: 4, qrEnabled: true, status: 'Available', captain: 'Unassigned' },
-          { id: 't4', name: 'T4', pax: 2, qrEnabled: true, status: 'Available', captain: 'Unassigned' }
+          { id: 't1', name: 'T1', pax: 2, qrEnabled: true, status: 'Available', captain: 'Unassigned', reservation: null },
+          { id: 't2', name: 'T2', pax: 4, qrEnabled: true, status: 'Available', captain: 'Unassigned', reservation: null },
+          { id: 't3', name: 'T3', pax: 4, qrEnabled: true, status: 'Available', captain: 'Unassigned', reservation: null },
+          { id: 't3b', name: 'T3B', pax: 4, qrEnabled: true, status: 'Available', captain: 'Unassigned', reservation: null },
+          { id: 't4', name: 'T4', pax: 2, qrEnabled: true, status: 'Available', captain: 'Unassigned', reservation: null }
         ]
       }
     ]
@@ -319,10 +330,19 @@ export default function TablesModule() {
 
   const openTableModal = useCallback((tableObj) => {
     lastFocusedRef.current = document.activeElement;
+    setShowReserveForm(false);
+    setReserveForm({
+      guestName: tableObj?.reservation?.guestName || '',
+      guestPhone: tableObj?.reservation?.guestPhone || '',
+      time: tableObj?.reservation?.time || '',
+      pax: String(tableObj?.reservation?.pax || tableObj?.pax || 2),
+      note: tableObj?.reservation?.note || ''
+    });
     setSelectedTable(tableObj);
   }, []);
 
   const closeTableModal = useCallback(() => {
+    setShowReserveForm(false);
     setSelectedTable(null);
     const target = lastFocusedRef.current;
     if (target && typeof target.focus === 'function') {
@@ -358,6 +378,13 @@ export default function TablesModule() {
     localStorage.removeItem(`table_after_kot_history_${tableId}`);
 
     setKitchenOrderStatuses(prev => {
+      if (!(tableId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[tableId];
+      return copy;
+    });
+
+    setLiveTableOrders(prev => {
       if (!(tableId in prev)) return prev;
       const copy = { ...prev };
       delete copy[tableId];
@@ -431,7 +458,6 @@ export default function TablesModule() {
   }, []);
 
   const fetchKitchenStatuses = useCallback(async (email, currentAreasState) => {
-    if (!hasKitchen) return;
     const targetEmail = email || getLoggedInEmail();
     if (!targetEmail || fetchingKitchenRef.current) return;
     fetchingKitchenRef.current = true;
@@ -451,16 +477,14 @@ export default function TablesModule() {
             : [];
 
       const nextStatusMap = {};
+      const nextLiveOrdersMap = {};
+      const tablesToAutoOccupy = new Set();
       const areasList = (currentAreasState || areasRef.current)?.areas || [];
       const now = Date.now();
 
       areasList.forEach(area => {
         (area.tables || []).forEach(tbl => {
           const tableStatus = String(tbl.status || 'Available');
-          if (tableStatus === 'Available') {
-            return;
-          }
-
           const keys = getTableStorageKeys(targetEmail, tbl.id);
           const clearedList = safeParseJson(localStorage.getItem(keys.clearedOrderIdsKey), []);
           const clearedSet = new Set(Array.isArray(clearedList) ? clearedList.map(String) : []);
@@ -497,17 +521,49 @@ export default function TablesModule() {
                   latestOrder.orderStatus ||
                   '';
 
-            const normalized = normalizeKitchenStatus(rawSt);
-            if (normalized) {
-              nextStatusMap[tbl.id] = normalized;
+            const isActiveOrder =
+              !isOrderCompletedStatus(rawSt) &&
+              String(rawSt || '').trim().toUpperCase() !== 'REJECTED';
+
+            if (isActiveOrder) {
+              nextLiveOrdersMap[tbl.id] = latestOrder;
+              if (tableStatus !== 'Occupied') {
+                tablesToAutoOccupy.add(tbl.id);
+              }
             }
 
-            if (oid && !isOrderCompletedStatus(rawSt) && !localStorage.getItem(keys.orderIdKey)) {
+            if (hasKitchen && (tableStatus !== 'Available' || isActiveOrder)) {
+              const normalized = normalizeKitchenStatus(rawSt);
+              if (normalized) {
+                nextStatusMap[tbl.id] = normalized;
+              }
+            }
+
+            if (oid && isActiveOrder && !localStorage.getItem(keys.orderIdKey)) {
               localStorage.setItem(keys.orderIdKey, String(oid));
             }
           }
         });
       });
+
+      setLiveTableOrders(nextLiveOrdersMap);
+
+      // Automatically mark Available/Reserved tables as Occupied when a live QR order arrives
+      if (tablesToAutoOccupy.size > 0 && areasRef.current?.areas) {
+        const autoUpdated = {
+          ...areasRef.current,
+          areas: areasRef.current.areas.map(area => ({
+            ...area,
+            tables: (area.tables || []).map(tbl =>
+              tablesToAutoOccupy.has(tbl.id)
+                ? { ...tbl, status: 'Occupied', reservation: null }
+                : tbl
+            )
+          }))
+        };
+        areasRef.current = autoUpdated;
+        setAreasAndTables(autoUpdated);
+      }
 
       setKitchenOrderStatuses(prev => {
         const prevKeys = Object.keys(prev);
@@ -552,24 +608,15 @@ export default function TablesModule() {
           tables: (area.tables || []).map(tbl => ({
             ...tbl,
             status: tbl.status || 'Available',
-            captain: tbl.captain || 'Unassigned'
+            captain: tbl.captain || 'Unassigned',
+            reservation: tbl.reservation || null
           }))
         }));
         areasRef.current = parsedAreas;
         setAreasAndTables(parsedAreas);
-        const hasOccupied = parsedAreas.areas.some(a =>
-          (a.tables || []).some(tbl => (tbl.status || 'Available') !== 'Available')
-        );
-        if (hasOccupied && hasKitchen) {
-          fetchKitchenStatuses(email, parsedAreas);
-        }
+        fetchKitchenStatuses(email, parsedAreas);
       } else {
-        const hasOccupied = (areasRef.current?.areas || []).some(a =>
-          (a.tables || []).some(tbl => (tbl.status || 'Available') !== 'Available')
-        );
-        if (hasOccupied && hasKitchen) {
-          fetchKitchenStatuses(email, areasRef.current);
-        }
+        fetchKitchenStatuses(email, areasRef.current);
       }
     } catch (err) {
       console.error('Error fetching profile:', err);
@@ -577,7 +624,7 @@ export default function TablesModule() {
     } finally {
       if (showLoader) setLoading(false);
     }
-  }, [fetchKitchenStatuses, hasKitchen, showMsg, t]);
+  }, [fetchKitchenStatuses, showMsg, t]);
 
   const fetchCaptains = useCallback((email) => {
     fetch(`${API_BASE_URL}/api/v1/staff?email=${encodeURIComponent(email)}`, {
@@ -687,14 +734,8 @@ export default function TablesModule() {
     };
 
     const pollInterval = window.setInterval(() => {
-      if (!hasKitchen) return;
-      const hasOccupied = (areasRef.current?.areas || []).some(a =>
-        (a.tables || []).some(tbl => (tbl.status || 'Available') !== 'Available')
-      );
-      if (hasOccupied) {
-        fetchKitchenStatuses(userEmail, areasRef.current);
-      }
-    }, 10000);
+      fetchKitchenStatuses(userEmail, areasRef.current);
+    }, 6000);
 
     window.addEventListener('settingsUpdated', handleSettingsUpdate);
     window.addEventListener('kitchenOrderUpdated', handleKitchenStatusEvent);
@@ -706,7 +747,7 @@ export default function TablesModule() {
       window.removeEventListener('kitchenOrderUpdated', handleKitchenStatusEvent);
       window.removeEventListener('storage', handleStorageUpdate);
     };
-  }, [fetchKitchenStatuses, hasKitchen, loadAllData, resolveTableIdFromEvent, showMsg, t]);
+  }, [fetchKitchenStatuses, loadAllData, resolveTableIdFromEvent, showMsg, t]);
 
   const computeAfterKotDiff = (currentCart, sentItems) => {
     if (!Array.isArray(sentItems) || sentItems.length === 0) {
@@ -785,7 +826,8 @@ export default function TablesModule() {
                 return {
                   ...tbl,
                   status: newStatus,
-                  captain: assignedCaptain || 'Unassigned'
+                  captain: assignedCaptain || 'Unassigned',
+                  reservation: newStatus === 'Reserved' ? (tbl.reservation || null) : null
                 };
               }
               return tbl;
@@ -799,6 +841,7 @@ export default function TablesModule() {
     areasRef.current = updated;
     setAreasAndTables(updated);
     syncToDatabase(updated);
+    setShowReserveForm(false);
     setSelectedTable(null);
 
     if (shouldOpenPOS) {
@@ -834,8 +877,34 @@ export default function TablesModule() {
           []
         );
 
-        const safeCart = Array.isArray(savedCart) ? savedCart : [];
-        const safeSent = Array.isArray(savedSent) ? savedSent : [];
+        let safeCart = Array.isArray(savedCart) ? savedCart : [];
+        let safeSent = Array.isArray(savedSent) ? savedSent : [];
+
+        // Hydrate cart from live QR table order when staff localStorage cart is empty
+        const liveBackendOrder = liveTableOrders[foundTable.id];
+        const liveItems = liveBackendOrder?.items || liveBackendOrder?.orderItems || [];
+        if (safeCart.length === 0 && Array.isArray(liveItems) && liveItems.length > 0) {
+          safeCart = liveItems.map((it, idx) => {
+            const itemName = it.itemName || it.item_name || it.name || 'Item';
+            const matchedMenu = menuItems.find(
+              m => String(m.name || '').trim().toLowerCase() === String(itemName).trim().toLowerCase()
+            );
+            return {
+              id: matchedMenu?.id || it.id || `qr-${idx}-${itemName}`,
+              name: itemName,
+              price: Number(it.unitPrice ?? it.unit_price ?? it.price ?? matchedMenu?.price ?? 0),
+              qty: Number(it.quantity ?? it.qty ?? 1),
+              taxGroup: it.taxGroup || matchedMenu?.taxGroup || 'Standard Restaurant (5%)',
+              taxRate: Number(it.taxRate ?? matchedMenu?.taxRate ?? 5)
+            };
+          });
+          safeSent = safeCart.map(item => ({ ...item }));
+          localStorage.setItem(keys.cartKey, JSON.stringify(safeCart));
+          localStorage.setItem(keys.lastSentKey, JSON.stringify(safeSent));
+          localStorage.setItem(`table_cart_${foundTable.id}`, JSON.stringify(safeCart));
+          localStorage.setItem(`table_last_sent_${foundTable.id}`, JSON.stringify(safeSent));
+        }
+
         const hasInitialKotSent = safeSent.length > 0;
 
         if (!hasInitialKotSent) {
@@ -855,9 +924,67 @@ export default function TablesModule() {
           setSentSnapshotItems(safeSent);
           setAddedAfterKotItems(displayList);
         }
-        setOrderNote('');
+        setOrderNote(liveBackendOrder?.customerRequest || '');
       }
     }
+  };
+
+  const handleSaveReservation = (e) => {
+    e.preventDefault();
+    if (!selectedTable || !reserveForm.guestName.trim() || !reserveForm.time.trim()) {
+      showMsg('Please enter guest name and reservation time.', 'error');
+      return;
+    }
+
+    const reservationObj = {
+      guestName: reserveForm.guestName.trim(),
+      guestPhone: reserveForm.guestPhone.trim(),
+      time: reserveForm.time.trim(),
+      pax: Number(reserveForm.pax) || selectedTable.pax || 2,
+      note: reserveForm.note.trim()
+    };
+
+    const updated = {
+      ...areasAndTables,
+      areas: areasAndTables.areas.map(area => {
+        if (area.id !== selectedTable.areaId) return area;
+        return {
+          ...area,
+          tables: area.tables.map(tbl =>
+            tbl.id === selectedTable.id
+              ? { ...tbl, status: 'Reserved', reservation: reservationObj }
+              : tbl
+          )
+        };
+      })
+    };
+
+    areasRef.current = updated;
+    setAreasAndTables(updated);
+    syncToDatabase(updated);
+    closeTableModal();
+  };
+
+  const handleCancelReservation = (areaId, tableId) => {
+    const updated = {
+      ...areasAndTables,
+      areas: areasAndTables.areas.map(area => {
+        if (area.id !== areaId) return area;
+        return {
+          ...area,
+          tables: area.tables.map(tbl =>
+            tbl.id === tableId
+              ? { ...tbl, status: 'Available', reservation: null }
+              : tbl
+          )
+        };
+      })
+    };
+
+    areasRef.current = updated;
+    setAreasAndTables(updated);
+    syncToDatabase(updated);
+    closeTableModal();
   };
 
   const handleSendKOT = (paymentMode = 'Cash/Online') => {
@@ -1193,7 +1320,7 @@ export default function TablesModule() {
 
     document.addEventListener('keydown', onModalKeyDown);
     return () => document.removeEventListener('keydown', onModalKeyDown);
-  }, [selectedTable]);
+  }, [selectedTable, showReserveForm]);
 
   // Auto-focus Print button when Receipt Page opens
   useEffect(() => {
@@ -1357,6 +1484,7 @@ export default function TablesModule() {
     (a.tables || []).forEach(tbl => allTablesList.push({ ...tbl, areaId: a.id, areaName: a.name }));
   });
   const availableCount = allTablesList.filter(tbl => (tbl.status || 'Available') === 'Available').length;
+  const reservedCount = allTablesList.filter(tbl => tbl.status === 'Reserved').length;
 
   const normalizedSearch = menuSearchQuery.trim().toLowerCase();
   const filteredMenuItems = normalizedSearch
@@ -1922,6 +2050,7 @@ export default function TablesModule() {
   }
 
   // Portaled Table Control Modal
+  const selectedLiveOrder = selectedTable ? liveTableOrders[selectedTable.id] : null;
   const tableControlModalNode = selectedTable
     ? createPortal(
         <div
@@ -1946,6 +2075,16 @@ export default function TablesModule() {
               </button>
             </div>
 
+            {selectedLiveOrder && String(selectedLiveOrder.channel || '').toUpperCase() === 'QR_TABLE' && (
+              <div className="tb-qr-box">
+                <div className="tb-qr-title">📱 Live QR Table Order</div>
+                <div><strong>Guest:</strong> {selectedLiveOrder.customerName || 'QR Guest'}</div>
+                {selectedLiveOrder.totalAmount !== undefined && (
+                  <div><strong>Order Total:</strong> ₹{Number(selectedLiveOrder.totalAmount)}</div>
+                )}
+              </div>
+            )}
+
             {hasKitchen && (selectedTable.status || 'Available') !== 'Available' && kitchenOrderStatuses[selectedTable.id] && (
               <div className="tb-block">
                 <label className="tb-label">KITCHEN ORDER STATUS</label>
@@ -1955,41 +2094,138 @@ export default function TablesModule() {
               </div>
             )}
 
-            <div className="tb-block tb-block-lg">
-              <label className="tb-label" htmlFor="tb-captain-select">{t('tbAssignCaptainUpper')}</label>
-              <select
-                id="tb-captain-select"
-                className="tb-input tb-input-flush"
-                defaultValue={selectedTable.captain || 'Unassigned'}
-                onChange={(e) => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, selectedTable.status || 'Available', e.target.value, false)}
-              >
-                <option value="Unassigned">-- {t('tbSelectCaptainOption')} --</option>
-                {captainsList.map(c => (
-                  <option key={c.id || c._id || c.name} value={c.name}>{c.name}</option>
-                ))}
-              </select>
-            </div>
+            {selectedTable.status === 'Reserved' && selectedTable.reservation && (
+              <div className="tb-reserve-box">
+                <div className="tb-reserve-title">📅 Reserved Table</div>
+                <div><strong>Guest:</strong> {selectedTable.reservation.guestName} ({selectedTable.reservation.pax} pax)</div>
+                {selectedTable.reservation.guestPhone && (
+                  <div><strong>Phone:</strong> {selectedTable.reservation.guestPhone}</div>
+                )}
+                <div><strong>Time:</strong> {selectedTable.reservation.time}</div>
+                {selectedTable.reservation.note && (
+                  <div><strong>Note:</strong> {selectedTable.reservation.note}</div>
+                )}
+              </div>
+            )}
 
-            <label className="tb-label">{t('tbActionsUpper')}</label>
-            <div className="tb-action-col">
-              <button
-                type="button"
-                onClick={async () => {
-                  await markTableOrdersCleared(selectedTable.id, selectedTable.name);
-                  handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Available', selectedTable.captain, false);
-                }}
-                className="tb-action-clear"
-              >
-                🟢 {t('tbClearTableBtn')}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Occupied', selectedTable.captain, true)}
-                className="tb-action-open"
-              >
-                🧾 Billing
-              </button>
-            </div>
+            {!showReserveForm && (
+              <div className="tb-block tb-block-lg">
+                <label className="tb-label" htmlFor="tb-captain-select">{t('tbAssignCaptainUpper')}</label>
+                <select
+                  id="tb-captain-select"
+                  className="tb-input tb-input-flush"
+                  defaultValue={selectedTable.captain || 'Unassigned'}
+                  onChange={(e) => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, selectedTable.status || 'Available', e.target.value, false)}
+                >
+                  <option value="Unassigned">-- {t('tbSelectCaptainOption')} --</option>
+                  {captainsList.map(c => (
+                    <option key={c.id || c._id || c.name} value={c.name}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {showReserveForm ? (
+              <form onSubmit={handleSaveReservation} className="tb-reserve-form">
+                <label className="tb-label">RESERVE TABLE {selectedTable.name}</label>
+                <input
+                  type="text"
+                  className="tb-input"
+                  placeholder="Guest Name *"
+                  value={reserveForm.guestName}
+                  onChange={e => setReserveForm(prev => ({ ...prev, guestName: e.target.value }))}
+                  required
+                />
+                <input
+                  type="tel"
+                  className="tb-input"
+                  placeholder="Phone Number (optional)"
+                  value={reserveForm.guestPhone}
+                  onChange={e => setReserveForm(prev => ({ ...prev, guestPhone: e.target.value }))}
+                />
+                <div className="tb-btn-row">
+                  <input
+                    type="time"
+                    className="tb-input"
+                    value={reserveForm.time}
+                    onChange={e => setReserveForm(prev => ({ ...prev, time: e.target.value }))}
+                    required
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    className="tb-input"
+                    placeholder="Guests"
+                    value={reserveForm.pax}
+                    onChange={e => setReserveForm(prev => ({ ...prev, pax: e.target.value }))}
+                  />
+                </div>
+                <input
+                  type="text"
+                  className="tb-input"
+                  placeholder="Note (e.g., Window seat, Birthday)"
+                  value={reserveForm.note}
+                  onChange={e => setReserveForm(prev => ({ ...prev, note: e.target.value }))}
+                />
+                <div className="tb-btn-row">
+                  <button type="submit" className="tb-confirm-btn">Confirm Reservation</button>
+                  <button type="button" onClick={() => setShowReserveForm(false)} className="tb-light-btn">Back</button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <label className="tb-label">{t('tbActionsUpper')}</label>
+                <div className="tb-action-col">
+                  {selectedTable.status === 'Reserved' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Occupied', selectedTable.captain, true)}
+                        className="tb-action-open"
+                      >
+                        🧾 Seat Guest & Open Billing
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCancelReservation(selectedTable.areaId, selectedTable.id)}
+                        className="tb-action-clear"
+                      >
+                        ❌ Cancel Reservation
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {(selectedTable.status || 'Available') === 'Available' && (
+                        <button
+                          type="button"
+                          onClick={() => setShowReserveForm(true)}
+                          className="tb-action-reserve"
+                        >
+                          📅 Reserve Table
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await markTableOrdersCleared(selectedTable.id, selectedTable.name);
+                          handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Available', selectedTable.captain, false);
+                        }}
+                        className="tb-action-clear"
+                      >
+                        🟢 {t('tbClearTableBtn')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Occupied', selectedTable.captain, true)}
+                        className="tb-action-open"
+                      >
+                        🧾 Billing
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
 
             <div className="tb-modal-foot">
               <button type="button" onClick={closeTableModal} className="tb-close-btn">{t('closeBtn')}</button>
@@ -2009,7 +2245,11 @@ export default function TablesModule() {
           <div>
             <h2 className="tb-title">{t('tbFloorTitle')}</h2>
             <p className="tb-subtitle">
-              <strong className="tb-green">{availableCount}/{allTablesList.length} {t('tbTablesOpenCount')}</strong> · {t('tbSyncedLiveSettings')}
+              <strong className="tb-green">{availableCount}/{allTablesList.length} {t('tbTablesOpenCount')}</strong>
+              {reservedCount > 0 && (
+                <> · <strong className="tb-amber">{reservedCount} Reserved</strong></>
+              )}
+              {' '}· {t('tbSyncedLiveSettings')}
             </p>
           </div>
         </div>
@@ -2038,6 +2278,14 @@ export default function TablesModule() {
                     const status = table.status || 'Available';
                     const captainName = table.captain || 'Unassigned';
                     const kitchenStatus = hasKitchen && status !== 'Available' ? kitchenOrderStatuses[table.id] : '';
+                    const liveOrder = liveTableOrders[table.id];
+                    const isQrLive = Boolean(liveOrder && String(liveOrder.channel || '').toUpperCase() === 'QR_TABLE');
+                    const statusClass =
+                      status === 'Available'
+                        ? 'is-available'
+                        : status === 'Reserved'
+                          ? 'is-reserved'
+                          : 'is-occupied';
 
                     return (
                       <div
@@ -2048,7 +2296,7 @@ export default function TablesModule() {
                         aria-label={`${t('tbTablePrefix')} ${table.name}, ${translateDbValue(status)}, ${table.pax} ${t('tbPaxShort')}`}
                         onClick={() => openTableModal({ ...table, areaId: area.id, areaName: area.name })}
                         onKeyDown={(e) => handleTableCardKeyDown(e, areaIdx, tableIdx, area, table)}
-                        className={`tb-table ${status === 'Available' ? 'is-available' : 'is-occupied'}`}
+                        className={`tb-table ${statusClass}`}
                       >
                         <div>
                           <div className="tb-table-top">
@@ -2059,6 +2307,19 @@ export default function TablesModule() {
                           <div className={`tb-captain-pill ${captainName !== 'Unassigned' ? 'is-assigned' : ''}`}>
                             🧑‍✈️ {t('tbCaptainLabel')}: {captainName === 'Unassigned' ? t('tbUnassignedLabel') : captainName}
                           </div>
+
+                          {status === 'Reserved' && table.reservation && (
+                            <div className="tb-reserve-pill">
+                              📅 {table.reservation.guestName} · {table.reservation.time}
+                            </div>
+                          )}
+
+                          {isQrLive && (
+                            <div className="tb-qr-pill">
+                              📱 QR Order Active · ₹{Number(liveOrder.totalAmount || 0)}
+                            </div>
+                          )}
+
                           {kitchenStatus && (
                             <div className={`tb-kitchen-status-row is-${kitchenStatus.toLowerCase()}`}>
                               🍳 Kitchen: <strong>{translateDbValue(kitchenStatus) || kitchenStatus}</strong>
@@ -2096,6 +2357,7 @@ const css = `
   --green-dark: #047857;
   --blue: #2563eb;
   --red: #dc2626;
+  --amber: #d97706;
 
   font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 16px;
@@ -2150,6 +2412,7 @@ const css = `
 }
 
 .tb-green { color: var(--green); }
+.tb-amber { color: var(--amber); }
 .tb-mb { margin-bottom: 16px !important; }
 .tb-mb-0 { margin-bottom: 0 !important; }
 
@@ -2238,6 +2501,7 @@ const css = `
   transition: transform 0.18s ease, border-color 0.18s ease;
 }
 .tb-table.is-occupied { --accent: #ef4444; }
+.tb-table.is-reserved { --accent: #f59e0b; }
 .tb-table::before {
   content: '';
   position: absolute;
@@ -2264,6 +2528,7 @@ const css = `
   border: 1.5px solid #34d399;
 }
 .tb-table.is-occupied .tb-status { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+.tb-table.is-reserved .tb-status { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
 
 .tb-capacity { font-size: 15px; color: var(--ink-faint); font-weight: 700; margin-bottom: 12px; }
 .tb-captain-pill {
@@ -2276,6 +2541,28 @@ const css = `
   border: 1px solid var(--line);
 }
 .tb-captain-pill.is-assigned { color: var(--green); background: #ecfdf5; border-color: #a7f3d0; }
+
+.tb-reserve-pill {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1.5px solid #fcd34d;
+  color: #92400e;
+}
+
+.tb-qr-pill {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1.5px solid #93c5fd;
+  color: #1d4ed8;
+}
 
 .tb-kitchen-status-row {
   margin-top: 10px;
@@ -2368,6 +2655,48 @@ const css = `
 }
 .tb-close-x:hover { background: #fee2e2; color: var(--red); }
 
+.tb-reserve-box {
+  background: #fffbeb;
+  border: 1.5px solid #fcd34d;
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  font-size: 14px;
+  color: #78350f;
+  line-height: 1.6;
+}
+.tb-reserve-title {
+  font-weight: 800;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #b45309;
+  margin-bottom: 6px;
+}
+.tb-qr-box {
+  background: #eff6ff;
+  border: 1.5px solid #93c5fd;
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  font-size: 14px;
+  color: #1e3a8a;
+  line-height: 1.6;
+}
+.tb-qr-title {
+  font-weight: 800;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #1d4ed8;
+  margin-bottom: 6px;
+}
+.tb-reserve-form {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 18px;
+}
+
 .tb-label { font-size: 12px; font-weight: 800; color: var(--ink-faint); display: block; margin-bottom: 7px; letter-spacing: 0.02em; }
 .tb-block { margin-bottom: 16px; }
 .tb-block-lg { margin-bottom: 22px; }
@@ -2378,7 +2707,7 @@ const css = `
   padding: 13px 16px;
   border-radius: 12px;
   border: 2px solid #d5dde8;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   font-size: 15px;
   font-weight: 700;
   color: var(--ink);
@@ -2394,7 +2723,8 @@ const css = `
 
 .tb-action-col { display: flex; flex-direction: column; gap: 12px; margin-bottom: 22px; }
 .tb-action-clear,
-.tb-action-open {
+.tb-action-open,
+.tb-action-reserve {
   font-family: inherit;
   padding: 15px;
   border-radius: 14px;
@@ -2405,8 +2735,10 @@ const css = `
 }
 .tb-action-clear { background: #d1fae5; color: #065f46; border: 2px solid #10b981; }
 .tb-action-open { background: #eff6ff; color: #1d4ed8; border: 2px solid #38bdf8; }
-.tb-action-clear:hover { transform: translateY(-2px); filter: brightness(0.98); }
-.tb-action-open:hover { transform: translateY(-2px); filter: brightness(0.98); }
+.tb-action-reserve { background: #fef3c7; color: #92400e; border: 2px solid #f59e0b; }
+.tb-action-clear:hover,
+.tb-action-open:hover,
+.tb-action-reserve:hover { transform: translateY(-2px); filter: brightness(0.98); }
 
 .tb-modal-foot { display: flex; justify-content: flex-end; gap: 10px; border-top: 1.5px solid var(--line); padding-top: 16px; }
 .tb-close-btn {

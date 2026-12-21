@@ -247,6 +247,12 @@ export default function Dashboard({ user, onLogout }) {
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [orderSearch, setOrderSearch] = useState('');
 
+  // Mobile view: phones (<= 680px) get a bottom tab bar and a full-page order detail
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 680px)').matches
+  );
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+
   const [toastMessage, setToastMessage] = useState(null);
   const [newOrderPopup, setNewOrderPopup] = useState(null);
 
@@ -500,9 +506,17 @@ export default function Dashboard({ user, onLogout }) {
         let orderList = Array.isArray(data) ? data : [];
         setIsOrdersFallback(false);
 
-        const onlineOnlyList = orderList.filter(o => {
-          const ch = (o.channel || o.orderType || '').toUpperCase();
-          if (ch.includes('COUNTER') || ch.includes('POS') || ch.includes('WALK-IN')) {
+               const onlineOnlyList = orderList.filter(o => {
+          const ch = String(o.channel || '').toUpperCase();
+          const type = String(o.orderType || o.order_type || '').toUpperCase();
+          if (
+            ch.includes('COUNTER') ||
+            ch.includes('POS') ||
+            ch.includes('WALK-IN') ||
+            ch === 'QR_TABLE' ||
+            type === 'DINE-IN' ||
+            type === 'DINE_IN'
+          ) {
             return false;
           }
           return true;
@@ -700,6 +714,27 @@ export default function Dashboard({ user, onLogout }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [isNavExpanded, showProfileModal, newOrderPopup, showProfileMenu]);
 
+  // Track phone-size screens (<= 680px)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 680px)');
+    const onChange = (e) => {
+      setIsMobile(e.matches);
+      if (e.matches) setIsNavExpanded(false);
+      else setMobileDetailOpen(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Phone back button closes the full-page order detail instead of leaving the app
+  useEffect(() => {
+    if (!isMobile || !mobileDetailOpen) return undefined;
+    window.history.pushState({ orderDetail: true }, '');
+    const onPop = () => setMobileDetailOpen(false);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [isMobile, mobileDetailOpen]);
+
   const handleSaveProfile = (e) => {
     e.preventDefault();
     fetch(`${API_BASE_URL}/api/v1/restaurants/${restaurantId}`, {
@@ -798,6 +833,14 @@ export default function Dashboard({ user, onLogout }) {
   };
 
   const orderStatusTabs = ['New', 'Accepted', 'Preparing', 'Ready', 'Picked Up', 'Rejected'];
+
+  // On phones the status tabs are one swipeable row: keep the selected tab in view
+  useEffect(() => {
+    if (!isMobile) return;
+    const idx = orderStatusTabs.indexOf(statusFilter);
+    statusTabRefs.current[idx]?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  }, [isMobile, statusFilter]);
+
   const filteredOrders = orders.filter(order => {
     const matchesStatus = statusFilter === 'All' || order.status.toLowerCase() === statusFilter.toLowerCase();
     const query = orderSearch.trim().toLowerCase();
@@ -1647,6 +1690,106 @@ export default function Dashboard({ user, onLogout }) {
         .dashRoot .completedMessage { padding: 8px; font-size: 12px; }
         .dashRoot .rejectedMessage { flex: 1 1 auto; display: grid; place-items: center; padding: 8px; color: #dc2626; text-align: center; font-size: 12px; font-weight: 700; background: #fef2f2; border: 1.5px solid #fca5a5; border-radius: 14px; }
 
+        /* ===== MOBILE (phones only): Zomato/Swiggy-style compact view ===== */
+        .dashRoot .oiLine { display: none; }
+        @media (max-width: 680px) {
+          .dashRoot { bottom: auto !important; height: 100dvh !important; }
+          .dashRoot .mainContent { padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
+
+          /* bottom tab bar replaces the sidebar */
+          .dashRoot .dashboardSidebar, .dashRoot .dashboardSidebar:not(.dashboardSidebarExpanded) {
+            position: fixed !important; inset: auto 0 0 0 !important; width: 100% !important;
+            height: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
+            flex-direction: row !important; z-index: 1000; animation: none;
+            border-right: 0; border-top: 1px solid #e8eef3; box-shadow: 0 -4px 14px rgba(15,23,42,.06);
+            padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box;
+          }
+          .dashRoot .sidebarToggle { display: none !important; }
+          .dashRoot .sidebarNavLinks { flex-direction: row !important; justify-content: flex-start !important; align-items: stretch; overflow-x: auto !important; overflow-y: hidden !important; padding: 0 !important; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+          .dashRoot .sidebarNavLinks::-webkit-scrollbar { display: none; }
+          .dashRoot .navItem { flex: 0 0 62px !important; width: 62px; max-height: none; height: auto !important; margin: 3px 2px !important; padding: 0 !important; border-radius: 10px; }
+          .dashRoot .navIcon { flex-direction: column; justify-content: center !important; gap: 1px !important; width: 100% !important; }
+          .dashRoot .navLabel { display: block; max-width: 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 14px; font-weight: 600; text-align: center; }
+          .dashRoot .navGlyph { width: 20px; height: 20px; flex-basis: 20px; }
+          .dashRoot .navBadge { position: absolute; top: 1px; right: 6px; margin: 0 !important; font-size: 10px; padding: 0 5px; }
+
+          /* slim top header and banner */
+          .dashRoot .header { height: 40px !important; padding: 0 10px !important; gap: 6px; }
+          .dashRoot .topBrand strong { font-size: 14px; }
+          .dashRoot .brandLogo { width: 22px; height: 22px; }
+          .dashRoot .profileButton { height: 34px; padding: 3px 6px 3px 3px; }
+          .dashRoot .profileInitials { width: 26px; height: 26px; font-size: 11px; border-radius: 8px; }
+          .dashRoot .profileChevron { display: none; }
+          .dashRoot .ordersHero { flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between; margin: 6px 8px 0; padding: 5px 10px; gap: 8px; border-radius: 10px; }
+          .dashRoot .ordersHero h1 { font-size: 13px; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
+          .dashRoot .liveTag { padding: 0 7px; font-size: 11px; }
+          .dashRoot .heroStats { display: flex; }
+          .dashRoot .heroTile.tablesTile { min-width: 0; padding: 0; background: transparent; border: 0; flex-direction: row; gap: 0; }
+          .dashRoot .heroTile.tablesTile span { font-size: 11px; white-space: nowrap; }
+          .dashRoot .tblProg { display: none; }
+
+          /* one scrolling list: search + swipeable status tabs + compact cards */
+          .dashRoot .splitViewWrapper { flex-direction: column; overflow: hidden !important; gap: 0 !important; padding: 0 8px 6px !important; }
+          .dashRoot .masterListColumn { flex: 1 1 auto !important; min-height: 0 !important; max-height: none !important; }
+          .dashRoot .mobileSearch { display: flex; flex: 0 0 auto; max-width: none; height: 34px; margin: 6px 0 0; padding: 0 10px; border-radius: 9px; gap: 6px; }
+          .dashRoot .mobileSearch input { font-size: 12px; }
+          .dashRoot .tabsRow { flex-wrap: nowrap; margin-bottom: 2px; }
+          .dashRoot .statusTabs { flex: 1 1 auto; padding: 5px 0 3px; gap: 4px; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+          .dashRoot .statusTab { min-height: 0; padding: 4px 9px; font-size: 11px; border-radius: 9px; gap: 5px; flex: 0 0 auto; }
+          .dashRoot .statusTab .cnt { font-size: 11px; }
+          .dashRoot .listTools { display: none; }
+
+          .dashRoot .scrollCards { padding: 2px 0 10px !important; gap: 6px !important; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+          .dashRoot .orderSummary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 6px; row-gap: 5px; padding: 6px 8px !important; border-width: 1.5px !important; border-radius: 10px !important; }
+          .dashRoot .orderSummary:hover { transform: none; }
+          .dashRoot .orderSummary.isSelected { box-shadow: 0 0 0 2px var(--halo); }
+          .dashRoot .ocHead { grid-column: 1 / -1; margin: -6px -8px 0; padding: 6px 8px; gap: 7px; border-radius: 8px 8px 0 0; flex-wrap: nowrap !important; }
+          .dashRoot .orderSummary .avatar { width: 28px; height: 28px; font-size: 11px; }
+          .dashRoot .ocWho strong { font-size: 12px; line-height: 1.2; }
+          .dashRoot .ocMeta { gap: 4px; margin-top: 1px; flex-wrap: nowrap; overflow: hidden; }
+          .dashRoot .ocId { font-size: 11px; margin-right: 0; white-space: nowrap; }
+          .dashRoot .orderTypeTag { padding: 0 7px; font-size: 11px; white-space: nowrap; }
+          .dashRoot .channelTag { display: none; }
+          .dashRoot .orderStatus { padding: 1px 8px !important; font-size: 11px !important; }
+          .dashRoot .agoPill { font-size: 11px; white-space: nowrap; }
+
+          .dashRoot .orderSummaryItems { grid-column: 1; margin: 0; min-width: 0; display: block; }
+          .dashRoot .oiRow, .dashRoot .orderSummaryItems small { display: none; }
+          .dashRoot .oiLine { display: block; padding: 5px 7px; border-radius: 7px; background: var(--grey-row); border: 1px solid var(--grey-line); font-size: 11px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          .dashRoot .orderSummaryFooter { grid-column: 2; margin: 0; padding: 0; flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
+          .dashRoot .ocTotal small { display: none; }
+          .dashRoot .ocTotal strong { font-size: 13px; }
+          .dashRoot .cardActionsGroup { gap: 4px; }
+          .dashRoot .cardAction, .dashRoot .orderSummary.isSelected .cardAction { flex: 0 0 auto; min-width: 0; padding: 7px 9px; font-size: 11px; border-radius: 8px; }
+          .dashRoot .cardReject { padding: 7px 8px; font-size: 11px; border-radius: 8px; }
+          .dashRoot .cardDone, .dashRoot .cardRejected { font-size: 11px; padding: 3px 8px; }
+
+          /* tapping an order opens a full page with a back bar */
+          .dashRoot .detailPanelColumn { display: none !important; }
+          .dashRoot .detailPanelColumn.mobileDetailOpen { display: flex !important; position: fixed; inset: 0; z-index: 1500; min-height: 0 !important; padding: 0 !important; gap: 0; background: #efefed; animation: dSlideRight .25s var(--ease) both; }
+          .dashRoot .rightTopRow { display: none; }
+          .dashRoot .mobileBackBar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; height: 42px; padding: 0 10px; background: var(--brand-d); color: #fff; font-size: 14px; font-weight: 700; }
+          .dashRoot .mobileBackBtn { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 9px; background: rgba(255,255,255,.14); color: #fff; font-size: 18px; cursor: pointer; }
+          .dashRoot .orderDetailCard { flex: 1 1 auto; min-height: 0; max-height: none; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+          .dashRoot .orderDetailCard > .billBody { padding: 8px 10px 0; gap: 6px; -webkit-overflow-scrolling: touch; }
+          .dashRoot .infoGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .dashRoot .billFoot { display: contents; }
+          .dashRoot .detailActionBar { position: sticky !important; bottom: 0; z-index: 3; margin: 0 -10px !important; padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px)) !important; background: #fff !important; border-top: 1px solid var(--line) !important; box-sizing: border-box; }
+          .dashRoot .prepareButton { min-height: 36px !important; font-size: 12px; border-radius: 9px !important; }
+          .dashRoot .rejectButton { min-height: 36px; padding: 0 10px; font-size: 11px; border-radius: 9px; }
+          .dashRoot .printBtn { min-height: 36px; padding: 0 10px; font-size: 11px; border-radius: 9px; }
+
+          .dashRoot .emptyOrders, .dashRoot .emptyDetail { min-height: 120px; padding: 16px; font-size: 12px; }
+          .dashRoot .skeleton { height: 84px; border-radius: 10px; }
+          .dashRoot .toast { left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important; }
+        }
+        /* iPhones zoom into inputs under 16px, so keep them at 16px there only */
+        @supports (-webkit-touch-callout: none) {
+          @media (max-width: 680px) {
+            .dashRoot input, .dashRoot textarea { font-size: 16px !important; }
+          }
+        }
+
         @media print {
           body * { visibility: hidden !important; }
           #printable-thermal-receipt, #printable-thermal-receipt * { visibility: visible !important; }
@@ -1704,7 +1847,7 @@ export default function Dashboard({ user, onLogout }) {
         </ul>
       </nav>
 
-      <div ref={mainContentRef} style={styles.mainContent}>
+      <div ref={mainContentRef} className="mainContent" style={styles.mainContent}>
         <div className="header" style={styles.header}>
           <div className="topBrand">
             <OrdersLogo />
@@ -1832,6 +1975,16 @@ export default function Dashboard({ user, onLogout }) {
 
             <div className="splitViewWrapper" style={styles.splitViewWrapper}>
               <div className="masterListColumn" style={styles.masterListColumn}>
+                {isMobile && (
+                  <label className="headerSearch mobileSearch">
+                    <span>⌕</span>
+                    <input
+                      value={orderSearch}
+                      onChange={event => setOrderSearch(event.target.value)}
+                      placeholder={tr('headerSearchPlaceholder', 'Search by name, order ID or phone')}
+                    />
+                  </label>
+                )}
                 <div className="tabsRow">
                   <div className="statusTabs" role="tablist">
                     {orderStatusTabs.map((status, idx) => (
@@ -1884,7 +2037,7 @@ export default function Dashboard({ user, onLogout }) {
                           aria-selected={isSelected}
                           className={`orderSummary${isSelected ? ' isSelected' : ''}${late ? ' isLate' : ''}`}
                           style={{ ...styles.orderSummaryCard, '--st': STATUS_COLORS[order.status] || '#16a34a', animationDelay: `${Math.min(idx, 8) * 50}ms` }}
-                          onClick={() => setSelectedOrder(order)}
+                          onClick={() => { setSelectedOrder(order); if (isMobile) setMobileDetailOpen(true); }}
                           onKeyDown={(e) => handleOrderCardKeyDown(e, idx, order)}
                         >
                           <i className="stMark" />
@@ -1905,6 +2058,7 @@ export default function Dashboard({ user, onLogout }) {
                           </div>
 
                           <div className="orderSummaryItems">
+                            <span className="oiLine">{order.items.map(it => `${it.qty}× ${it.name}`).join(', ')}</span>
                             {order.items.slice(0, 2).map((it, i2) => (
                               <div className="oiRow" key={i2}>
                                 <b className="oiQty">×{it.qty}</b>
@@ -1949,7 +2103,18 @@ export default function Dashboard({ user, onLogout }) {
                 </div>
               </div>
 
-              <div ref={detailPanelRef} className="detailPanelColumn" style={styles.detailPanelColumn} onKeyDown={handleDetailPanelKeyDown}>
+              <div
+                ref={detailPanelRef}
+                className={`detailPanelColumn${isMobile && mobileDetailOpen ? ' mobileDetailOpen' : ''}`}
+                style={styles.detailPanelColumn}
+                onKeyDown={handleDetailPanelKeyDown}
+              >
+                {isMobile && mobileDetailOpen && (
+                  <div className="mobileBackBar">
+                    <button type="button" className="mobileBackBtn" aria-label="Back" onClick={() => window.history.back()}>←</button>
+                    <span>{selectedOrder ? selectedOrder.id : t('onlineOrdersTitle')}</span>
+                  </div>
+                )}
                 <div className="rightTopRow">
                   <label className="headerSearch">
                     <span>⌕</span>
@@ -2119,6 +2284,7 @@ export default function Dashboard({ user, onLogout }) {
                 onClick={() => {
                   setSelectedOrder(newOrderPopup);
                   setActiveTab('Online Orders');
+                  if (isMobile) setMobileDetailOpen(true);
                   closeNewOrderPopup();
                 }}
                 className="primaryModalBtn"

@@ -196,6 +196,13 @@ function BrandFooter() {
 }
 
 export default function PublicStorefront({ slug, tableName = "" }) {
+  const resolvedTableName = useMemo(() => {
+    if (tableName && String(tableName).trim()) return String(tableName).trim();
+    if (typeof window === "undefined") return "";
+    const params = new URLSearchParams(window.location.search);
+    return (params.get("table") || params.get("tableName") || "").trim();
+  }, [tableName]);
+
   const [restaurant, setRestaurant] = useState(null);
   const [items, setItems] = useState([]);
   const [galleryMap, setGalleryMap] = useState({});
@@ -207,7 +214,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
   const [qty, setQty] = useState({});
 
   const [showCart, setShowCart] = useState(false);
-  const [orderType, setOrderType] = useState(tableName ? "Dine-In" : "Takeaway");
+  const [orderType, setOrderType] = useState(resolvedTableName ? "Dine-In" : "Takeaway");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
@@ -216,8 +223,8 @@ export default function PublicStorefront({ slug, tableName = "" }) {
   const [confirmation, setConfirmation] = useState(null);
 
   useEffect(() => {
-    setOrderType(tableName ? "Dine-In" : "Takeaway");
-  }, [tableName]);
+    setOrderType(resolvedTableName ? "Dine-In" : "Takeaway");
+  }, [resolvedTableName]);
 
   useEffect(() => {
     if (!slug) {
@@ -300,7 +307,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
 
   useEffect(() => {
     if (!confirmation?.orderId || !slug) return undefined;
-    if (["Picked Up", "Completed", "Rejected"].includes(confirmation.status)) {
+    if (["Picked Up", "Completed", "Served", "Rejected"].includes(confirmation.status)) {
       return undefined;
     }
 
@@ -390,10 +397,10 @@ export default function PublicStorefront({ slug, tableName = "" }) {
           body: JSON.stringify({
             customerName: customerName.trim(),
             customerPhone: customerPhone.trim(),
-            deliveryAddress: orderType === "Delivery" ? deliveryAddress.trim() : "",
+            deliveryAddress: orderType === "Delivery" && !resolvedTableName ? deliveryAddress.trim() : "",
             customerRequest: customerRequest.trim(),
-            orderType,
-            tableName,
+            orderType: resolvedTableName ? "Dine-In" : orderType,
+            tableName: resolvedTableName,
             items: selectedItems.map((i) => ({
               itemId: i.id,
               quantity: i.quantity,
@@ -419,7 +426,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     return (
       <div className="cm">
         <style>{css}</style>
-        <TopHeader restaurantName="" tableName={tableName} />
+        <TopHeader restaurantName="" tableName={resolvedTableName} />
         <div className="cm-wrap">
           <p className="cm-empty">Loading live menu...</p>
           <BrandFooter />
@@ -432,7 +439,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     return (
       <div className="cm">
         <style>{css}</style>
-        <TopHeader restaurantName="" tableName={tableName} />
+        <TopHeader restaurantName="" tableName={resolvedTableName} />
         <div className="cm-wrap">
           <div className="cm-done">
             <div style={{ fontSize: 34, marginBottom: 8 }}>🍽️</div>
@@ -445,15 +452,17 @@ export default function PublicStorefront({ slug, tableName = "" }) {
   }
 
   if (confirmation) {
-    const activeIdx = STATUS_STEPS.findIndex(
-      (st) => st.toLowerCase() === String(confirmation.status || "New").toLowerCase()
-    );
-    const rejected = String(confirmation.status || "").toLowerCase() === "rejected";
+    const normalizedConfirmStatus = String(confirmation.status || "New").trim().toLowerCase();
+    const isCompleted = ["completed", "served", "done", "picked up"].includes(normalizedConfirmStatus);
+    const activeIdx = isCompleted
+      ? STATUS_STEPS.length - 1
+      : STATUS_STEPS.findIndex((st) => st.toLowerCase() === normalizedConfirmStatus);
+    const rejected = normalizedConfirmStatus === "rejected";
 
     return (
       <div className="cm">
         <style>{css}</style>
-        <TopHeader restaurantName={restaurant?.name} tableName={tableName} />
+        <TopHeader restaurantName={restaurant?.name} tableName={resolvedTableName} />
         <div className="cm-wrap">
           <div className="cm-done">
             <div style={{ fontSize: 40 }}>{rejected ? "❌" : "✅"}</div>
@@ -462,7 +471,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
             </h2>
             <p style={{ color: "var(--muted)", fontSize: 13, margin: "2px 0 0" }}>
               {restaurant?.name}
-              {tableName ? ` · Table ${tableName}` : ""}
+              {resolvedTableName ? ` · Table ${resolvedTableName}` : ""}
             </p>
 
             <div className="cm-done-box">
@@ -484,10 +493,11 @@ export default function PublicStorefront({ slug, tableName = "" }) {
               <div className="cm-steps">
                 {STATUS_STEPS.map((st, idx) => {
                   const reached = activeIdx >= idx;
+                  const label = resolvedTableName && st === "Picked Up" ? "Served" : st;
                   return (
                     <div className="cm-step-col" key={st}>
                       <span className={`cm-dot ${reached ? "on" : ""}`} />
-                      <span className={`cm-step-lbl ${reached ? "on" : ""}`}>{st}</span>
+                      <span className={`cm-step-lbl ${reached ? "on" : ""}`}>{label}</span>
                     </div>
                   );
                 })}
@@ -508,7 +518,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     <div className="cm">
       <style>{css}</style>
 
-      <TopHeader restaurantName={restaurant?.name || "Menu"} tableName={tableName} />
+      <TopHeader restaurantName={restaurant?.name || "Menu"} tableName={resolvedTableName} />
 
       <div className="cm-wrap">
         <div className="cm-bar">
@@ -664,7 +674,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
               </div>
             </div>
 
-            {!tableName && (
+            {!resolvedTableName && (
               <div className="cm-types">
                 {["Takeaway", "Delivery"].map((tp) => (
                   <button
@@ -694,7 +704,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
               onChange={(e) => setCustomerPhone(e.target.value)}
               required
             />
-            {orderType === "Delivery" && !tableName && (
+            {orderType === "Delivery" && !resolvedTableName && (
               <textarea
                 className="cm-field area"
                 placeholder="Delivery address *"

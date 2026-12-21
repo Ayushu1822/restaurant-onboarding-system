@@ -44,6 +44,12 @@ export default function CounterPOS() {
   // Full-page billing view
   const [showBilling, setShowBilling] = useState(false);
 
+  // Phone view (<= 680px): compact menu, bottom cart bar and a full-page cart
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 680px)').matches
+  );
+  const [showCart, setShowCart] = useState(false);
+
   // In-app toast notification (replaces browser alert)
   const [toast, setToast] = useState(null);
 
@@ -309,6 +315,7 @@ export default function CounterPOS() {
   const subtotal = cart.reduce((acc, item) => acc + (item.price * item.qty), 0);
   const tax = cart.reduce((acc, item) => acc + ((item.price * item.qty * item.taxRate) / 100), 0);
   const totalAmount = Math.round(subtotal + tax);
+  const cartCount = cart.reduce((acc, item) => acc + item.qty, 0);
   const numericTip = Math.max(0, Number(tipAmount) || 0);
   const grandTotal = Number((totalAmount + numericTip).toFixed(2));
 
@@ -415,6 +422,7 @@ export default function CounterPOS() {
   const handleExitReceipt = useCallback(() => {
     setLastCompletedOrder(null);
     setShowBilling(false);
+    setShowCart(false);
     setCart([]);
     setCustomerPhone('');
     setCustomerName('');
@@ -551,6 +559,22 @@ export default function CounterPOS() {
     (c.customerName || '').toLowerCase().includes(searchQ) ||
     (c.customerPhone || '').toLowerCase().includes(searchQ)
   );
+
+  // Track phone-size screens (<= 680px)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 680px)');
+    const onChange = (e) => {
+      setIsMobile(e.matches);
+      if (!e.matches) setShowCart(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Close the full-page cart when it becomes empty
+  useEffect(() => {
+    if (cart.length === 0) setShowCart(false);
+  }, [cart.length]);
 
   // Auto-focus first mode card when on Mode Selector
   useEffect(() => {
@@ -906,8 +930,9 @@ export default function CounterPOS() {
           aria-live="polite"
           style={{
             position: 'fixed',
-            bottom: '24px',
-            right: '24px',
+            bottom: isMobile ? 'calc(68px + env(safe-area-inset-bottom, 0px))' : '24px',
+            right: isMobile ? '12px' : '24px',
+            left: isMobile ? '12px' : 'auto',
             backgroundColor: toast.type === 'error' ? '#fef2f2' : '#ecfdf5',
             color: toast.type === 'error' ? '#991b1b' : '#065f46',
             border: `2px solid ${toast.type === 'error' ? '#fca5a5' : '#6ee7b7'}`,
@@ -1165,7 +1190,7 @@ export default function CounterPOS() {
                 </div>
               )}
               <div className="cp-sum-total">
-                <span>{t('posTotalAmount')}</span>
+                <span><span className="cp-itemcount">{cartCount} {cartCount === 1 ? 'item' : 'items'} · </span>{t('posTotalAmount')}</span>
                 <span className="cp-green">₹{grandTotal.toFixed(2)}</span>
               </div>
             </div>
@@ -1430,8 +1455,8 @@ export default function CounterPOS() {
                 </div>
               )}
 
-              {/* Action Buttons */}
-              <div className="cp-btn-row cp-btn-row-wrap" onKeyDown={handleButtonGroupKeyDown}>
+              {/* Action Buttons (desktop: end of the payment column; phones use the pinned footer below) */}
+              <div className="cp-btn-row cp-btn-row-wrap cp-desk-actions" onKeyDown={handleButtonGroupKeyDown}>
                 <button type="button" onClick={handleCheckout} disabled={isSubmitting} className="cp-checkout-btn">
                   {isSubmitting ? t('posProcessingDots') : t('posCompleteOrderPrintBtn')}
                 </button>
@@ -1440,6 +1465,16 @@ export default function CounterPOS() {
             </div>
           </div>
         </div>
+
+        {/* Phone only: Complete order / Cancel pinned at the bottom */}
+        {isMobile && (
+          <div className="cp-mobile-footer" onKeyDown={handleButtonGroupKeyDown}>
+            <button type="button" onClick={() => setShowBilling(false)} className="cp-new-btn">{t('cancelBtn')}</button>
+            <button type="button" onClick={handleCheckout} disabled={isSubmitting} className="cp-checkout-btn">
+              {isSubmitting ? t('posProcessingDots') : t('posCompleteOrderPrintBtn')}
+            </button>
+          </div>
+        )}
 
         {customerModal}
         {toastNode}
@@ -1462,6 +1497,15 @@ export default function CounterPOS() {
               <span className="cp-subtitle"><i className="cp-live" />{t('posLiveMenuTaxSynced')}</span>
             </div>
           </div>
+          {isMobile && (
+            <button
+              type="button"
+              onClick={openCustomerModal}
+              className={`cp-customer-btn ${customerLabel ? 'has-customer' : ''}`}
+            >
+              {customerLabel ? `👤 ${customerLabel}` : `+ ${t('posAddCustomerBtn')}`}
+            </button>
+          )}
           <div className="cp-head-tools">
             <input
               ref={searchInputRef}
@@ -1531,9 +1575,20 @@ export default function CounterPOS() {
         </div>
       </div>
 
-      {/* Right Cart Sidebar */}
-      <div ref={cartPanelRef} className="cp-cart">
+      {/* Phone only: bottom cart bar (tap to open the full-page cart) */}
+      {isMobile && cart.length > 0 && (
+        <button type="button" className="cp-cartbar" onClick={() => setShowCart(true)}>
+          <span>🛒 {cartCount} {cartCount === 1 ? 'item' : 'items'} · ₹{totalAmount}</span>
+          <span>View cart →</span>
+        </button>
+      )}
+
+      {/* Right Cart Sidebar (on phones this becomes the full-page cart) */}
+      <div ref={cartPanelRef} className={`cp-cart${isMobile && showCart ? ' cp-cart-open' : ''}`}>
         <div className="cp-cart-head">
+          {isMobile && (
+            <button type="button" onClick={() => setShowCart(false)} className="cp-back-btn">← Back</button>
+          )}
           <h3 className="cp-cart-title">{t('posCurrentBill')}</h3>
           <button
             type="button"
@@ -1639,6 +1694,7 @@ const css = `
 }
 .cp *, .cp *::before, .cp *::after, .cp-select *, .cp-select *::before, .cp-select *::after { box-sizing: border-box; }
 .cp-green { color: var(--teal-d); }
+.cp-itemcount { display: none; }
 
 /* ---------- Keyboard Shortcut Bar ---------- */
 .cp-kbd-hint {
@@ -1991,6 +2047,127 @@ const css = `
   .cp-form-row { flex-direction: column; align-items: stretch; gap: 6px; }
   .cp-form-row-label { width: auto; }
   .cp-page-head, .cp-page-body { padding-left: 14px; padding-right: 14px; }
+}
+
+/* ======================== PHONES ONLY: compact, Swiggy-style view ======================== */
+@media (max-width: 680px) {
+  .cp, .cp-select { font-size: 14px; }
+  .cp::before, .cp::after, .cp-select::before, .cp-select::after { display: none; }
+  .cp-kbd-hint { display: none; }
+
+  /* mode selector */
+  .cp-select { padding: 12px; }
+  .cp-select-card { padding: 18px; border-radius: 20px; }
+  .cp-select-icon { width: 60px; height: 60px; font-size: 30px; border-radius: 18px; margin-bottom: 10px; }
+  .cp-select-title { font-size: 20px; }
+  .cp-select-sub { font-size: 13px; margin-bottom: 16px; }
+  .cp-mode-row { flex-direction: row; gap: 10px; }
+  .cp-mode { padding: 16px 8px; border-radius: 16px; }
+  .cp-mode-icon { font-size: 32px; margin-bottom: 6px; }
+  .cp-mode-name { font-size: 14px; }
+  .cp-mode-sub { font-size: 11px; }
+  .cp-mode:hover, .cp-card:hover { transform: none; }
+
+  /* menu screen: top bar, search, small two-column cards, one scroll area */
+  .cp:not(.cp-page) { flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
+  .cp-menu { flex: 1 1 auto; min-height: 0; padding: 0; overflow: hidden; }
+  .cp-menu-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0; -webkit-overflow-scrolling: touch; }
+  .cp-head { flex-wrap: wrap; gap: 6px; margin: 0; padding: 6px 8px; background: #fff; border-bottom: 2px solid var(--teal-bd); animation: none; }
+  .cp-head-left { flex: 1 1 0; gap: 8px; }
+  .cp-head-left > div { min-width: 0; }
+  .cp-title { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cp-subtitle { display: none; }
+  .cp-back-btn { padding: 5px 10px; font-size: 12px; border-radius: 9px; border-width: 1.5px; }
+  .cp-head-tools { width: 100%; }
+  .cp-search { width: 100%; height: 34px; padding: 0 10px; font-size: 12px; border-radius: 11px; }
+  .cp-customer-btn { padding: 5px 9px; font-size: 11px; border-radius: 9px; border-width: 1.5px; max-width: 130px; }
+  .cp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 8px; }
+  .cp-card { gap: 3px; padding: 6px 9px; min-height: 50px; border-radius: 11px; border-width: 1.5px; }
+  .cp-card::after { display: none; }
+  .cp-card-name { font-size: 12px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .cp-card-qty { font-size: 12px; }
+  .cp-card-price { font-size: 12px; }
+  .cp-empty { margin: 8px; padding: 28px 16px; font-size: 13px; border-radius: 14px; }
+
+  /* bottom cart bar */
+  .cp-cartbar { display: flex; justify-content: space-between; align-items: center; flex: 0 0 auto; margin: 0 8px 8px; padding: 9px 12px; border: 0; border-radius: 12px; font-family: inherit; font-size: 13px; font-weight: 700; color: #fff; cursor: pointer; background: linear-gradient(110deg, var(--teal-d), var(--teal-l)); box-shadow: 0 8px 18px rgba(13, 148, 136, .35); position: relative; z-index: 1; }
+
+  /* cart: hidden until opened, then a full page above the bottom tab bar */
+  .cp-cart { display: none; }
+  .cp-cart.cp-cart-open { display: flex; position: fixed; inset: 0; z-index: 1600; width: 100%; padding: 0; border: 0; box-shadow: none; background: var(--canvas); animation: cp-slide-left .25s var(--ease) both; }
+  .cp-cart-head { flex: 0 0 auto; margin: 0; height: 42px; padding: 0 10px; background: #fff; border-bottom: 2px solid var(--teal-bd); gap: 8px; }
+  .cp-cart-title { flex: 1; font-size: 14px; }
+  .cp-cart-list { flex: 1 1 auto; max-height: none; border-top: 0; padding: 8px; gap: 6px; -webkit-overflow-scrolling: touch; }
+  .cp-cart-row-wrap { padding: 6px 9px; border-radius: 11px; gap: 5px; border-width: 1.5px; }
+  .cp-cart-name { font-size: 12px; }
+  .cp-cart-meta { font-size: 11px; }
+  .cp-qty-btn { width: 24px; height: 24px; font-size: 14px; border-radius: 8px; border-width: 1.5px; }
+  .cp-qty-num { font-size: 13px; }
+  .cp-cart-line { font-size: 12px; min-width: 44px; }
+  .cp-item-note-input { padding: 4px 8px; font-size: 11px; border-radius: 8px; }
+  .cp-cart-footer { flex: 0 0 auto; padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)); background: #fff; border-top: 2px solid var(--teal-bd); }
+  .cp-sum-row { font-size: 12px; margin-bottom: 2px; }
+  .cp-sum-total { font-size: 15px; padding: 6px 11px; border-radius: 11px; margin-bottom: 8px; }
+  .cp-checkout-btn { padding: 11px; font-size: 13px; border-radius: 12px; }
+  .cp-cart-empty { padding: 18px 12px; font-size: 12px; }
+
+  /* customer popup above the full-page cart */
+  .cp-overlay { position: fixed; z-index: 2000; align-items: flex-start; padding: 10px; }
+  .cp-modal { padding: 14px; border-radius: 18px; max-height: 92dvh; }
+  .cp-modal-title { font-size: 16px; }
+  .cp-close-x { width: 32px; height: 32px; font-size: 13px; }
+  .cp-input { padding: 9px 12px; font-size: 13px; margin-bottom: 8px; border-radius: 10px; }
+  .cp-recent-row { padding: 8px 11px; border-radius: 11px; }
+  .cp-recent-name { font-size: 13px; }
+  .cp-recent-phone { font-size: 12px; }
+
+  /* billing + receipt pages */
+  .cp-page-head { flex-wrap: nowrap; gap: 8px; padding: 6px 10px; }
+  .cp-page-head-left { flex: 1 1 auto; flex-wrap: nowrap; gap: 8px; min-width: 0; }
+  .cp-page-head .cp-head-tools { width: auto; flex: 0 0 auto; }
+  .cp-page-body { padding: 8px; }
+  .cp-panel { padding: 9px 11px; border-radius: 12px; border-width: 1.5px; }
+  .cp-bill-grid { gap: 6px; }
+  .cp-panel-title, .cp-bill-list, .cp-bill-grid .cp-sum-row { display: none; }
+  .cp-bill-grid .cp-sum-total { font-size: 14px; padding: 7px 11px; margin: 0; }
+  .cp-itemcount { display: inline; }
+  .cp-pay-stack { gap: 6px; }
+  .cp-slip-card { padding: 9px 11px; border-radius: 12px; border-width: 1.5px; }
+  .cp-slip-label { font-size: 11px; margin-bottom: 6px; }
+  .cp-tip-row { gap: 5px; }
+  .cp-tip-btn { padding: 6px 9px; font-size: 12px; border-radius: 9px; }
+  .cp-tip-custom { min-width: 70px; padding: 5px 8px; border-radius: 9px; }
+  .cp-tip-custom input { font-size: 12px; }
+  .cp-split-title { font-size: 12px; }
+  .cp-split-sub { font-size: 11px; }
+  .cp-method-grid { gap: 6px; margin-bottom: 8px; }
+  .cp-method-tile { flex-direction: row; gap: 5px; padding: 7px 4px; font-size: 12px; border-radius: 10px; }
+  .cp-method-icon { font-size: 14px; }
+  .cp-cash-chips { gap: 5px; margin-bottom: 7px; }
+  .cp-cash-chip { padding: 6px 4px; font-size: 12px; border-radius: 9px; }
+  .cp-field-sub { font-size: 11px; margin-bottom: 5px; }
+  .cp-form-row { gap: 5px; margin-bottom: 7px; }
+  .cp-form-row-label { font-size: 12px; }
+  .cp-inline-input, .cp-plain-input { padding: 7px 10px; border-radius: 9px; }
+  .cp-inline-input input, .cp-plain-input { font-size: 12px; }
+  .cp-collect-line, .cp-change-note { font-size: 11px; }
+  .cp-desk-actions { display: none; }
+  .cp-mobile-footer { display: flex; gap: 6px; flex: 0 0 auto; padding: 8px; background: #fff; border-top: 2px solid var(--teal-bd); position: relative; z-index: 1; }
+  .cp-mobile-footer .cp-checkout-btn { padding: 11px; font-size: 13px; border-radius: 12px; }
+  .cp-mobile-footer .cp-new-btn { flex: 0 0 auto; padding: 11px 14px; font-size: 12px; border-radius: 12px; }
+
+  .cp-receipt-panel { width: 100%; }
+  .cp-receipt-name { font-size: 17px; }
+  .cp-receipt-info, .cp-receipt-item, .cp-receipt-sum { font-size: 12px; }
+  .cp-receipt-total { font-size: 15px; padding: 8px 11px; margin-bottom: 10px; }
+  .cp-btn-row { flex-direction: row; }
+  .cp-print-btn, .cp-done-btn { padding: 11px; font-size: 13px; border-radius: 12px; }
+}
+/* iPhones zoom into inputs under 16px, so keep them at 16px there only */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 680px) {
+    .cp input { font-size: 16px !important; }
+  }
 }
 
 /* ======================== REDUCED MOTION ======================== */
