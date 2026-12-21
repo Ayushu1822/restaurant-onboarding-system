@@ -29,7 +29,7 @@ public class MenuController {
     @GetMapping({"", "/items"})
     public List<MenuItem> getAllMenuItems(@RequestParam(required = false) String email) {
         List<MenuItem> allItems = menuRepository.findAll();
-        
+
         if (email == null || email.trim().isEmpty()) {
             return List.of(); // Safety: agar email nahi di toh empty return karo
         }
@@ -44,9 +44,8 @@ public class MenuController {
     public ResponseEntity<MenuItem> saveMenuItem(@RequestBody MenuItem menuItem) {
         if (menuItem.getStatus() == null || menuItem.getStatus().trim().isEmpty()) {
             menuItem.setStatus("LIVE");
-            
         }
-        
+
         // Safety check: ensure restaurantEmail is present
         if (menuItem.getRestaurantEmail() == null || menuItem.getRestaurantEmail().trim().isEmpty()) {
             return ResponseEntity.badRequest().build();
@@ -55,6 +54,38 @@ public class MenuController {
         MenuItem saved = menuRepository.save(menuItem);
         System.out.println("✅ MENU ITEM SAVED for restaurant: " + saved.getRestaurantEmail());
         return ResponseEntity.ok(saved);
+    }
+
+    // ✅ UPDATE EXISTING MENU ITEM
+    @PutMapping("/{id}")
+    public ResponseEntity<MenuItem> updateMenuItem(@PathVariable Long id, @RequestBody MenuItem updatedItem) {
+        return menuRepository.findById(id).map(existing -> {
+            if (updatedItem.getItemName() != null) {
+                existing.setItemName(updatedItem.getItemName());
+            }
+            if (updatedItem.getDescription() != null) {
+                existing.setDescription(updatedItem.getDescription());
+            }
+            if (updatedItem.getCategory() != null) {
+                existing.setCategory(updatedItem.getCategory());
+            }
+            if (updatedItem.getUnitPrice() != null) {
+                existing.setUnitPrice(updatedItem.getUnitPrice());
+            }
+            if (updatedItem.getTaxGroup() != null) {
+                existing.setTaxGroup(updatedItem.getTaxGroup());
+            }
+            if (updatedItem.getCatalogName() != null) {
+                existing.setCatalogName(updatedItem.getCatalogName());
+            }
+            if (updatedItem.getStatus() != null && !updatedItem.getStatus().trim().isEmpty()) {
+                existing.setStatus(updatedItem.getStatus());
+            }
+
+            MenuItem saved = menuRepository.save(existing);
+            System.out.println("✅ MENU ITEM UPDATED (ID " + id + ") for restaurant: " + saved.getRestaurantEmail());
+            return ResponseEntity.ok(saved);
+        }).orElse(ResponseEntity.notFound().build());
     }
 
     @PutMapping("/{id}/status")
