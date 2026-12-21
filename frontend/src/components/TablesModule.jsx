@@ -225,6 +225,13 @@ export default function TablesModule() {
   const [selectedTable, setSelectedTable] = useState(null);
   const [activeOrderTable, setActiveOrderTable] = useState(null);
 
+  // Phone view (<= 680px): the table control modal becomes a bottom sheet,
+  // and the POS/billing cart becomes a full page reached via a bottom order bar
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 680px)').matches
+  );
+  const [showMobileCart, setShowMobileCart] = useState(false);
+
   // Table Reservation modal state
   const [showReserveForm, setShowReserveForm] = useState(false);
   const [reserveForm, setReserveForm] = useState({
@@ -749,6 +756,17 @@ export default function TablesModule() {
     };
   }, [fetchKitchenStatuses, loadAllData, resolveTableIdFromEvent, showMsg, t]);
 
+  // Track phone-size screens (<= 680px)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 680px)');
+    const onChange = (e) => {
+      setIsMobile(e.matches);
+      if (!e.matches) setShowMobileCart(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   const computeAfterKotDiff = (currentCart, sentItems) => {
     if (!Array.isArray(sentItems) || sentItems.length === 0) {
       return [];
@@ -858,6 +876,7 @@ export default function TablesModule() {
 
         setActiveOrderTable(foundTable);
         setShowBillingPage(false);
+        setShowMobileCart(false);
         setMenuSearchQuery('');
 
         const savedCart = safeParseJson(
@@ -1134,6 +1153,7 @@ export default function TablesModule() {
         setCompletedOrderReceipt(receiptData);
         setShowReceiptPage(true);
         setShowBillingPage(false);
+        setShowMobileCart(false);
         setActiveOrderTable(null);
         setCartItems([]);
         setSentSnapshotItems([]);
@@ -1168,6 +1188,7 @@ export default function TablesModule() {
   const handleBackToTables = () => {
     saveActiveCartSilently();
     setShowBillingPage(false);
+    setShowMobileCart(false);
     setActiveOrderTable(null);
     setMenuSearchQuery('');
   };
@@ -1585,8 +1606,9 @@ export default function TablesModule() {
           aria-live="polite"
           style={{
             position: 'fixed',
-            bottom: '24px',
-            right: '24px',
+            bottom: isMobile ? 'calc(70px + env(safe-area-inset-bottom, 0px))' : '24px',
+            right: isMobile ? '12px' : '24px',
+            left: isMobile ? '12px' : 'auto',
             backgroundColor: message.type === 'error' ? '#fef2f2' : '#f0fdf4',
             color: message.type === 'error' ? '#991b1b' : '#166534',
             border: `2px solid ${message.type === 'error' ? '#f87171' : '#4ade80'}`,
@@ -1610,6 +1632,7 @@ export default function TablesModule() {
     const subtotal = cartItems.reduce((acc, item) => acc + (item.price * item.qty), 0);
     const totalTaxAmount = cartItems.reduce((acc, item) => acc + ((item.price * item.qty * item.taxRate) / 100), 0);
     const totalAmount = Math.round(subtotal + totalTaxAmount);
+    const cartCount = cartItems.reduce((acc, item) => acc + item.qty, 0);
     const liveKitchenStatus = hasKitchen ? kitchenOrderStatuses[activeOrderTable.id] : '';
     const hasInitialKotSent = sentSnapshotItems.length > 0;
     const pendingNewDelta = hasInitialKotSent ? computeAfterKotDiff(cartItems, sentSnapshotItems) : [];
@@ -1695,7 +1718,7 @@ export default function TablesModule() {
                   <span>₹{totalTaxAmount.toFixed(2)}</span>
                 </div>
                 <div className="tb-totals-grand">
-                  <span>{t('posTotalAmount')}:</span>
+                  <span><span className="tb-itemcount">{cartCount} {cartCount === 1 ? 'item' : 'items'} · </span>{t('posTotalAmount')}:</span>
                   <span className="tb-green">₹{totalAmount}</span>
                 </div>
               </div>
@@ -1739,12 +1762,19 @@ export default function TablesModule() {
                 />
               </div>
 
-              <div className="tb-btn-row tb-btn-row-wrap" onKeyDown={handleButtonGroupKeyDown}>
+              <div className="tb-btn-row tb-btn-row-wrap tb-desk-actions" onKeyDown={handleButtonGroupKeyDown}>
                 <button type="button" onClick={confirmSplit} className="tb-confirm-btn">{t('tbConfirmSplitBtn')}</button>
                 <button type="button" onClick={() => setShowBillingPage(false)} className="tb-light-btn">{t('cancelBtn')}</button>
               </div>
             </div>
           </div>
+
+          {isMobile && (
+            <div className="tb-mobile-footer" onKeyDown={handleButtonGroupKeyDown}>
+              <button type="button" onClick={() => setShowBillingPage(false)} className="tb-light-btn">{t('cancelBtn')}</button>
+              <button type="button" onClick={confirmSplit} className="tb-confirm-btn">{t('tbConfirmSplitBtn')}</button>
+            </div>
+          )}
 
           {floatingToastNode}
         </div>
@@ -1758,8 +1788,12 @@ export default function TablesModule() {
 
         <div className="tb-pos-header" onKeyDown={handleButtonGroupKeyDown}>
           <div className="tb-pos-header-left">
-            <button type="button" onClick={handleBackToTables} className="tb-back-btn">← Back to Tables</button>
-            <h3 className="tb-pos-title">{t('tbTablePrefix')} {activeOrderTable.name} ({activeOrderTable.areaName}) · Billing</h3>
+            <button type="button" onClick={handleBackToTables} className="tb-back-btn">← {isMobile && showMobileCart ? 'Menu' : 'Back to Tables'}</button>
+            {isMobile && showMobileCart ? (
+              <h3 className="tb-pos-title">{t('tbTablePrefix')} {activeOrderTable.name} · Order</h3>
+            ) : (
+              <h3 className="tb-pos-title">{t('tbTablePrefix')} {activeOrderTable.name} ({activeOrderTable.areaName}) · Billing</h3>
+            )}
             <span className="tb-pos-captain">🧑‍✈️ {activeOrderTable.captain || t('tbUnassignedLabel')}</span>
             {liveKitchenStatus && (
               <span className={`tb-kitchen-badge is-${liveKitchenStatus.toLowerCase()}`}>
@@ -1773,7 +1807,7 @@ export default function TablesModule() {
         </div>
 
         <div className="tb-pos-body">
-          <div className="tb-menu-panel">
+          <div className={`tb-menu-panel${isMobile && showMobileCart ? ' tb-hide-mobile' : ''}`}>
             <div className="tb-menu-top">
               <h4 className="tb-panel-title tb-mb-0">{t('tbLiveMenuHeading')}</h4>
               <div className="tb-menu-search-wrap">
@@ -1847,7 +1881,19 @@ export default function TablesModule() {
             )}
           </div>
 
-          <div ref={cartPanelRef} className="tb-cart-panel" onKeyDown={handleCartPanelKeyDown}>
+          {/* Phone only: bottom order bar (tap to open the full-page order/cart) */}
+          {isMobile && !showMobileCart && cartItems.length > 0 && (
+            <button type="button" className="tb-cartbar" onClick={() => setShowMobileCart(true)}>
+              <span>🧾 {cartCount} {cartCount === 1 ? 'item' : 'items'} · ₹{totalAmount}</span>
+              <span>View order →</span>
+            </button>
+          )}
+
+          <div
+            ref={cartPanelRef}
+            className={`tb-cart-panel${isMobile ? (showMobileCart ? ' tb-cart-open' : ' tb-hide-mobile') : ''}`}
+            onKeyDown={handleCartPanelKeyDown}
+          >
             <h4 className="tb-panel-title">{t('tbOrderReceiptTaxHeading')}</h4>
 
             <div className="tb-cart-list">
@@ -2049,7 +2095,7 @@ export default function TablesModule() {
     );
   }
 
-  // Portaled Table Control Modal
+  // Portaled Table Control Modal (a centered dialog on desktop, a bottom sheet on phones)
   const selectedLiveOrder = selectedTable ? liveTableOrders[selectedTable.id] : null;
   const tableControlModalNode = selectedTable
     ? createPortal(
@@ -2061,6 +2107,7 @@ export default function TablesModule() {
           onClick={closeTableModal}
         >
           <div ref={tableModalRef} className="tb-modal" onClick={e => e.stopPropagation()}>
+            {isMobile && <div className="tb-sheet-handle" aria-hidden="true" />}
             <div className="tb-modal-head">
               <h3 id="tb-control-modal-title" className="tb-modal-title">
                 {t('tbTablePrefix')} {selectedTable.name} ({selectedTable.areaName}) {t('tbControlWord')}
@@ -2369,6 +2416,7 @@ const css = `
 .tb *, .tb *::before, .tb *::after,
 .tb-pos *, .tb-pos *::before, .tb-pos *::after,
 .tb-portal-root *, .tb-portal-root *::before, .tb-portal-root *::after { box-sizing: border-box; }
+.tb-itemcount { display: none; }
 
 /* Clear keyboard focus rings across all interactive elements */
 .tb-root button:focus-visible,
@@ -3165,5 +3213,105 @@ const css = `
   .tb-menu-panel, .tb-cart-panel, .tb-bill-body, .tb-receipt-page { padding: 16px; }
   .tb-bill-summary, .tb-bill-pay { padding: 18px; }
   .tb-btn-row { flex-direction: column; }
+}
+
+/* ======================== PHONES ONLY (<= 680px): compact, thumb-friendly view ======================== */
+@media (max-width: 680px) {
+  .tb, .tb-pos, .tb-portal-root { font-size: 14px; }
+
+  /* Floor view: two-column compact table cards */
+  .tb { padding: 10px; padding-bottom: 70px; background: #f3f5f9; }
+  .tb-header { margin-bottom: 12px; gap: 6px; }
+  .tb-title { font-size: 18px; }
+  .tb-subtitle { font-size: 12px; margin-top: 2px; }
+  .tb-area { margin-bottom: 16px; }
+  .tb-area-head { margin-bottom: 8px; }
+  .tb-area-chip { font-size: 11px; padding: 5px 11px; border-radius: 8px; }
+  .tb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tb-table { min-height: 0; border-radius: 14px; padding: 8px 8px 8px 14px; }
+  .tb-table::before { width: 5px; }
+  .tb-table:hover { transform: none; }
+  .tb-table-top { margin-bottom: 6px; }
+  .tb-table-name { font-size: 16px; }
+  .tb-status { padding: 1px 8px; font-size: 11px; }
+  .tb-capacity { font-size: 11px; margin-bottom: 6px; }
+  .tb-captain-pill { font-size: 11px; padding: 3px 7px; border-radius: 9px; }
+  .tb-reserve-pill, .tb-qr-pill, .tb-kitchen-status-row { margin-top: 6px; font-size: 11px; padding: 3px 7px; border-radius: 9px; }
+  .tb-table-cta { display: none; }
+  .tb-empty { padding: 28px 16px; font-size: 13px; border-radius: 14px; }
+
+  /* Table control modal becomes a bottom sheet */
+  .tb-overlay { align-items: flex-end; padding: 0; background: rgba(15, 23, 42, 0.5); }
+  .tb-modal { width: 100%; max-height: 88dvh; border-radius: 20px 20px 0 0; padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)); animation: tb-sheet-up .22s ease both; }
+  .tb-sheet-handle { width: 36px; height: 4px; border-radius: 4px; background: #cbd5e1; margin: 2px auto 10px; }
+  .tb-modal-title { font-size: 16px; }
+  .tb-close-x { width: 32px; height: 32px; font-size: 13px; }
+  .tb-reserve-box, .tb-qr-box { padding: 10px 12px; font-size: 12px; margin-bottom: 12px; }
+  .tb-input { padding: 10px 12px; font-size: 13px; margin-bottom: 10px; border-radius: 10px; }
+  .tb-action-clear, .tb-action-open, .tb-action-reserve { padding: 12px; font-size: 13px; border-radius: 11px; }
+
+  /* POS / Billing full pages */
+  .tb-pos-header { position: sticky; padding: 8px 10px; gap: 6px; }
+  .tb-pos-header-left { gap: 8px; flex-wrap: nowrap; min-width: 0; }
+  .tb-back-btn { padding: 5px 10px; font-size: 12px; border-radius: 9px; border-width: 1.5px; flex-shrink: 0; }
+  .tb-pos-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-pos-captain, .tb-kitchen-badge { display: none; }
+  .tb-pos-header-right { display: none; }
+
+  .tb-pos-body { flex-direction: column; }
+  .tb-menu-panel { padding: 8px; border-right: 0; border-bottom: 0; }
+  .tb-hide-mobile { display: none !important; }
+  .tb-menu-top { margin-bottom: 8px; gap: 8px; }
+  .tb-menu-search-wrap { min-width: 0; width: 100%; }
+  .tb-menu-search-input { padding: 9px 30px 9px 12px; font-size: 12px; border-radius: 10px; }
+  .tb-food-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .tb-food { padding: 7px 9px; border-radius: 11px; border-width: 1.5px; min-height: 50px; }
+  .tb-food:hover { transform: none; }
+  .tb-food-name { font-size: 12px; margin-bottom: 4px; line-height: 1.2; }
+  .tb-food-price { font-size: 12px; }
+
+  .tb-cartbar { display: flex; justify-content: space-between; align-items: center; margin: 0 8px 8px; padding: 9px 12px; border: 0; border-radius: 12px; font-family: inherit; font-size: 13px; font-weight: 800; color: #fff; cursor: pointer; background: linear-gradient(135deg, #10b981, #047857); box-shadow: 0 8px 18px rgba(5,150,105,.3); flex-shrink: 0; }
+
+  .tb-cart-panel { position: static; flex: 1 1 auto; min-width: 0; height: auto; min-height: 0; overflow: visible; padding: 8px; }
+  .tb-cart-panel.tb-cart-open { display: flex; position: fixed; inset: 0; z-index: 1600; width: 100%; height: 100%; padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)); background: var(--canvas); animation: tb-slide-in .2s ease both; }
+  .tb-cart-panel .tb-panel-title { display: none; }
+  .tb-cart-panel .tb-cart-list { gap: 6px; margin-bottom: 6px; }
+  .tb-cart-panel .tb-cart-item { padding: 7px 10px; border-radius: 11px; border-width: 1.5px; }
+  .tb-cart-name { font-size: 12px; }
+  .tb-qty-btn { width: 26px; height: 26px; font-size: 14px; border-radius: 8px; }
+  .tb-qty-num { font-size: 13px; }
+  .tb-cart-bottom { font-size: 11px; }
+  .tb-cart-foot .tb-input { padding: 7px 10px; font-size: 12px; }
+  .tb-cart-foot .tb-totals { font-size: 11px; }
+  .tb-cart-foot .tb-totals-grand { font-size: 15px; }
+  .tb-cart-foot .tb-pay-col { gap: 6px; }
+  .tb-cart-foot .tb-pay-col button { padding: 10px 6px; font-size: 12px; border-radius: 10px; }
+  .tb-cart-empty { padding: 20px 12px; font-size: 12px; }
+
+  .tb-bill-body { grid-template-columns: 1fr; gap: 8px; padding: 8px; }
+  .tb-bill-summary, .tb-bill-pay { padding: 10px 12px; border-radius: 14px; }
+  .tb-panel-title, .tb-bill-list, .tb-bill-row-sub { display: none; }
+  .tb-bill-grid-collapsed-note { display: block; }
+  .tb-totals-row, .tb-totals-row.is-faint { display: none; }
+  .tb-totals-grand { font-size: 15px; padding-top: 6px; }
+  .tb-split-total { font-size: 12px; margin-bottom: 10px; }
+  .tb-split-total strong { font-size: 16px; }
+  .tb-desk-actions { display: none; }
+  .tb-mobile-footer { display: flex; gap: 8px; flex: 0 0 auto; padding: 8px; background: #fff; border-top: 2px solid var(--line); position: relative; z-index: 1; }
+  .tb-mobile-footer .tb-confirm-btn, .tb-mobile-footer .tb-light-btn { padding: 11px; font-size: 13px; border-radius: 11px; }
+  .tb-mobile-footer .tb-light-btn { flex: 0 0 auto; padding: 11px 16px; }
+
+  .tb-receipt-page { padding: 8px; }
+  .tb-receipt-wide { padding: 14px; font-size: 12px; }
+  .tb-receipt-title { font-size: 14px; }
+  .tb-receipt-actions .tb-print-btn, .tb-receipt-actions .tb-done-btn { padding: 11px; font-size: 13px; border-radius: 11px; }
+}
+@keyframes tb-sheet-up { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes tb-slide-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
+/* iPhones zoom into inputs under 16px, so keep them at 16px there only */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 680px) {
+    .tb-pos input, .tb-portal-root input, .tb-portal-root select { font-size: 16px !important; }
+  }
 }
 `;
