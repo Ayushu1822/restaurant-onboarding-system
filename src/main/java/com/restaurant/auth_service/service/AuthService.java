@@ -9,6 +9,7 @@ import com.restaurant.auth_service.repository.UserRepository;
 import com.restaurant.auth_service.repository.RestaurantProfileRepository;
 import com.restaurant.auth_service.repository.AddressRepository;
 import com.restaurant.auth_service.repository.LocationRepository;
+import com.restaurant.auth_service.security.JwtService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -57,6 +58,9 @@ public class AuthService {
     @Autowired
     private BrevoApiService brevoApiService;
 
+    @Autowired
+    private JwtService jwtService;
+
     @Transactional
     public User registerUser(Map<String, Object> request) {
         String email = (String) request.get("email");
@@ -67,7 +71,6 @@ public class AuthService {
         String userId = UUID.randomUUID().toString();
         String restaurantId = UUID.randomUUID().toString();
 
-        // 1. Save User with default role and allowed modules
         User user = new User();
         user.setUserId(userId);
         user.setEmail(email);
@@ -80,7 +83,6 @@ public class AuthService {
         user.setAllowedModules(new LinkedHashSet<>(DEFAULT_RESTAURANT_MODULES));
         User savedUser = userRepository.save(user);
 
-        // 2. Save Restaurant Profile
         RestaurantProfile profile = new RestaurantProfile();
         profile.setRestaurantId(restaurantId);
         profile.setUserId(userId);
@@ -91,7 +93,7 @@ public class AuthService {
         profile.setWhatsappNumber((String) request.get("whatsappNumber"));
         profileRepository.save(profile);
 
-        // 3. Save Address if provided
+        @SuppressWarnings("unchecked")
         Map<String, Object> addressMap = (Map<String, Object>) request.get("address");
         if (addressMap != null) {
             Address address = new Address();
@@ -105,7 +107,7 @@ public class AuthService {
             addressRepository.save(address);
         }
 
-        // 4. Save Location if provided
+        @SuppressWarnings("unchecked")
         Map<String, Object> locationMap = (Map<String, Object>) request.get("location");
         if (locationMap != null) {
             Location location = new Location();
@@ -137,8 +139,11 @@ public class AuthService {
             allowedModules.addAll(DEFAULT_RESTAURANT_MODULES);
         }
 
+        String token = jwtService.generateToken(user.getEmail(), role);
+
         Map<String, Object> response = new HashMap<>();
         response.put("message", "Login successful");
+        response.put("token", token);
         response.put("userId", user.getUserId());
         response.put("email", user.getEmail());
         response.put("businessName", user.getBusinessName());
@@ -149,23 +154,19 @@ public class AuthService {
         return response;
     }
 
-    // --- OTP: Generate and Send 6-digit Code via Brevo API ---
     public void forgotPassword(String email) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
-        // Generate a secure 6-digit random code (e.g., 482910)
         String otp = String.format("%06d", new Random().nextInt(999999));
 
         user.setOtpCode(otp);
-        user.setOtpExpiry(LocalDateTime.now().plusMinutes(10)); // Valid for 10 minutes
+        user.setOtpExpiry(LocalDateTime.now().plusMinutes(10));
         userRepository.save(user);
 
-        // Send Email via Brevo REST API Service
         brevoApiService.sendOtpEmail(user.getEmail(), otp);
     }
 
-    // --- OTP: Verify Code and Update Password ---
     public void verifyOtpAndResetPassword(String email, String otp, String newPassword) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));
@@ -178,7 +179,6 @@ public class AuthService {
             throw new RuntimeException("OTP has expired. Please request a new one.");
         }
 
-        // Update password hash and clear the OTP fields so it can't be reused
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         user.setOtpCode(null);
         user.setOtpExpiry(null);

@@ -217,10 +217,14 @@ export default function LoginScreen({ onLoginSuccess }) {
         setMessage(data.message || 'Invalid email or password.');
         return;
       }
+      if (!data.token) {
+        setMessage('Login succeeded, but server did not return an auth token.');
+        return;
+      }
       await new Promise(resolve => window.setTimeout(resolve, 800));
 
       const storage = rememberStation ? localStorage : sessionStorage;
-      storage.setItem('auth_token', data.token || data.userId || loginEmail);
+      storage.setItem('auth_token', data.token);
       storage.setItem('user_email', loginEmail);
       storage.setItem('userEmail', loginEmail);
 
@@ -234,7 +238,8 @@ export default function LoginScreen({ onLoginSuccess }) {
       if (!resolvedRole || !Array.isArray(resolvedModules)) {
         try {
           const meRes = await fetch(
-            `${API_BASE_URL}/api/v1/auth/me?email=${encodeURIComponent(loginEmail)}`
+            `${API_BASE_URL}/api/v1/auth/me?email=${encodeURIComponent(loginEmail)}`,
+            { headers: { Authorization: `Bearer ${data.token}` } }
           );
           if (meRes.ok) {
             const meData = await meRes.json();
