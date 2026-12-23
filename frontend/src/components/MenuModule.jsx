@@ -1919,18 +1919,124 @@ const css = `
   outline-offset: 2px;
 }
 
-/* ---------- Responsive ---------- */
+/* ---------- Responsive (Mobile only — Desktop > 720px untouched) ---------- */
 @media (max-width: 720px) {
-  .mn-header-actions { width: 100%; }
+  .mn-root, .mn { font-size: 12px; }
+  .mn { padding: 10px 10px 72px; }
+
+  /* Header & top buttons */
+  .mn-header { gap: 8px; margin-bottom: 10px; }
+  .mn-header-left { gap: 8px; }
+  .mn-header-actions { width: 100%; gap: 6px; }
   .mn-header-actions .mn-primary-btn,
   .mn-header-actions .mn-paused-btn { flex: 1; justify-content: center; }
-  .mn-item-row { padding: 10px 12px; }
-  .mn-item-row:hover { padding-left: 16px; }
-  .mn-item-right { width: 100%; justify-content: space-between; }
-  .mn-icon-grid { grid-template-columns: repeat(4, 1fr); }
+  .mn-title { font-size: 16px; }
+  .mn-title-lg { font-size: 18px; }
+  .mn-subtitle { font-size: 11px; margin-top: 2px; line-height: 1.3; }
+  .mn-back-btn { padding: 5px 10px; font-size: 11px; border-radius: 8px; border-width: 1.5px; }
+  .mn-primary-btn { padding: 7px 10px; font-size: 11.5px; border-radius: 9px; }
+  .mn-paused-btn { padding: 6px 10px; font-size: 11.5px; border-radius: 9px; gap: 5px; border-width: 1.5px; }
+  .mn-paused-pill { font-size: 10px; padding: 1px 6px; }
+  .mn-alert { padding: 7px 10px; font-size: 11.5px; margin-bottom: 10px; border-radius: 9px; }
+
+  /* View 1: Compact menu catalog cards */
+  .mn-catalogs { grid-template-columns: 1fr; gap: 10px; margin-bottom: 14px; }
+  .mn-catalog { padding: 12px 14px; border-radius: 14px; }
+  .mn-catalog::before { height: 4px; }
+  .mn-catalog::after { width: 70px; height: 70px; right: -20px; bottom: -20px; }
+  .mn-catalog:hover { transform: none; }
+  .mn-catalog-top { margin-bottom: 8px; gap: 6px; align-items: center; }
+  .mn-badge-online,
+  .mn-badge-inhouse { padding: 3px 8px; font-size: 10px; border-width: 1px; }
+  .mn-manage-link { font-size: 11px; }
+  .mn-catalog-name { font-size: 15px; margin-bottom: 4px; }
+  .mn-catalog-desc { font-size: 11.5px; line-height: 1.35; }
+
+  /* View 2: Sub-tabs & summary */
+  .mn-tabs { gap: 4px; padding-bottom: 6px; margin-bottom: 10px; scrollbar-width: none; }
+  .mn-tabs::-webkit-scrollbar { display: none; }
+  .mn-tab { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
+  .mn-summary { padding: 7px 10px; font-size: 11px; margin-bottom: 10px; border-radius: 9px; }
+
+  /* View 2: Ultra-compact 2-column item cards */
+  .mn-cat-block { margin-bottom: 12px; }
+  .mn-cat-header { font-size: 10px; padding: 3px 8px; margin-bottom: 6px; border-radius: 6px; border-width: 1px; }
+  .mn-item-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .mn-item-card { padding: 8px 9px; gap: 5px; border-radius: 11px; border-width: 1.5px; }
+  .mn-item-card:hover { transform: none; }
+  .mn-item-card-top { gap: 4px; }
+  .mn-item-card-title { gap: 5px; }
+  .mn-dot { width: 7px; height: 7px; }
+  .mn-item-name { font-size: 12px; line-height: 1.25; word-break: break-word; }
+  .mn-item-desc {
+    font-size: 10px;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .mn-item-card-actions { gap: 0; margin: -3px -4px 0 0; }
+  .mn-edit-btn,
+  .mn-delete-btn { width: 24px; height: 24px; font-size: 12px; border-radius: 6px; }
+  .mn-item-card-bottom { gap: 4px; }
+  .mn-item-card .mn-price { font-size: 13px; }
+  .mn-tax-chip {
+    font-size: 9.5px;
+    padding: 2px 5px;
+    border-radius: 5px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mn-toggle { padding: 3px 8px; font-size: 10px; border-width: 1.5px; }
+
+  /* Other tabs (Categories, Variants, Add-ons) */
+  .mn-card-box { padding: 10px 12px; border-radius: 12px; }
+  .mn-box-head { gap: 8px; margin-bottom: 10px; }
+  .mn-box-title { font-size: 14px; }
+  .mn-box-desc { font-size: 11px; }
+  .mn-simple-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .mn-simple-card { padding: 8px 10px; border-radius: 9px; }
+  .mn-simple-row { padding: 8px 10px; border-radius: 9px; gap: 8px; }
+  .mn-simple-name { font-size: 12.5px; }
+  .mn-simple-sub { font-size: 10.5px; }
+  .mn-active-chip { font-size: 10px; padding: 2px 8px; }
+  .mn-count-chip { font-size: 11px; }
+  .mn-table { font-size: 11.5px; min-width: 300px; }
+  .mn-table th,
+  .mn-table td { padding: 7px 8px; font-size: 11px; }
+  .mn-empty, .mn-center { padding: 24px 12px; font-size: 12px; }
+
+  /* Compact modals */
+  .mn-overlay { position: fixed; padding: 10px; z-index: 2500; }
+  .mn-modal { width: min(360px, 100%); padding: 14px; border-radius: 14px; max-height: 90dvh; }
+  .mn-modal-head { margin-bottom: 10px; gap: 8px; }
+  .mn-modal-title { font-size: 15px; }
+  .mn-modal-sub { font-size: 11px; }
+  .mn-close-x { width: 28px; height: 28px; font-size: 12px; }
+  .mn-label { font-size: 11px; margin-bottom: 3px; }
+  .mn-input { padding: 7px 10px; font-size: 12.5px; margin-bottom: 8px; border-radius: 8px; border-width: 1.5px; }
+  .mn-textarea { height: 50px; }
   .mn-two-col { flex-direction: column; gap: 0; }
-  .mn-btn-row { flex-direction: column-reverse; }
-  .mn-end { justify-content: stretch; }
+  .mn-hint { font-size: 10.5px; margin-top: -4px; margin-bottom: 10px; }
+  .mn-btn-row { gap: 7px; }
+  .mn-save-btn,
+  .mn-cancel-btn,
+  .mn-red-btn { padding: 8px 12px; font-size: 12.5px; border-radius: 9px; }
+  .mn-icon-grid { grid-template-columns: repeat(8, 1fr); gap: 4px; margin-bottom: 10px; }
+  .mn-icon-btn { padding: 4px 0; font-size: 15px; border-radius: 7px; border-width: 1.5px; }
+  .mn-paused-list { max-height: 240px; gap: 6px; margin-bottom: 10px; }
+  .mn-paused-row { padding: 8px 10px; border-radius: 9px; gap: 8px; }
+  .mn-paused-name { font-size: 12.5px; }
+  .mn-paused-meta { font-size: 10.5px; }
+  .mn-make-live { padding: 4px 9px; font-size: 10.5px; }
+}
+
+@media (max-width: 340px) {
+  .mn-item-grid,
+  .mn-simple-grid { grid-template-columns: 1fr; }
 }
 
 /* ---------- Reduced motion ---------- */
