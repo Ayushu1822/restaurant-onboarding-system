@@ -185,10 +185,6 @@ const css = `
 .cm-mini-step span{font-size:12.5px;font-weight:700;min-width:18px;text-align:center;color:var(--ink)}
 .cm-row.total{border-top:1px dashed #cbd5e1;margin-top:8px;padding-top:8px;
   font-size:15px;font-weight:700;color:var(--g)}
-.cm-types{display:flex;gap:8px;margin-bottom:10px}
-.cm-type{flex:1;padding:9px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;
-  color:var(--ink);font-size:13.5px;font-weight:600;cursor:pointer}
-.cm-type.on{background:var(--g);border-color:var(--g);color:var(--g-light)}
 .cm-field{width:100%;height:42px;border:1px solid #cbd5e1;border-radius:10px;
   padding:0 12px;font-size:14px;color:var(--ink);background:#fff;margin-bottom:10px;outline:none}
 .cm-field.area{height:64px;padding:10px 12px;resize:none}
@@ -271,8 +267,6 @@ const css = `
   .cm-summary{border-radius:9px;padding:8px 10px;margin-bottom:8px}
   .cm-row{font-size:11.5px;padding:3px 0}
   .cm-row.total{margin-top:5px;padding-top:5px;font-size:13px}
-  .cm-types{gap:6px;margin-bottom:8px}
-  .cm-type{padding:6px;border-radius:8px;font-size:11.5px}
   .cm-field{height:34px;border-radius:8px;padding:0 10px;font-size:12.5px;margin-bottom:7px}
   .cm-field.area{height:50px;padding:7px 10px}
   .cm-submit{height:38px;border-radius:9px;font-size:13px}
@@ -385,7 +379,6 @@ export default function PublicStorefront({ slug, tableName = "" }) {
   const [qty, setQty] = useState(() => (cartStorageKey ? readStorage(cartStorageKey, {}) : {}));
 
   const [showCart, setShowCart] = useState(false);
-  const [orderType, setOrderType] = useState(resolvedTableName ? "Dine-In" : "Takeaway");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
@@ -412,10 +405,6 @@ export default function PublicStorefront({ slug, tableName = "" }) {
   useEffect(() => {
     if (orderStorageKey) writeStorage(orderStorageKey, activeOrder);
   }, [orderStorageKey, activeOrder]);
-
-  useEffect(() => {
-    setOrderType(resolvedTableName ? "Dine-In" : "Takeaway");
-  }, [resolvedTableName]);
 
   useEffect(() => {
     if (!slug) {
@@ -598,9 +587,9 @@ export default function PublicStorefront({ slug, tableName = "" }) {
           body: JSON.stringify({
             customerName: customerName.trim(),
             customerPhone: customerPhone.trim(),
-            deliveryAddress: orderType === "Delivery" && !resolvedTableName ? deliveryAddress.trim() : "",
+            deliveryAddress: !resolvedTableName ? deliveryAddress.trim() : "",
             customerRequest: customerRequest.trim(),
-            orderType: resolvedTableName ? "Dine-In" : orderType,
+            orderType: resolvedTableName ? "Dine-In" : "Takeaway",
             tableName: resolvedTableName,
             items: selectedItems.map((i) => ({
               itemId: i.id,
@@ -959,21 +948,6 @@ export default function PublicStorefront({ slug, tableName = "" }) {
                   </div>
                 </div>
 
-                {!resolvedTableName && (
-                  <div className="cm-types">
-                    {["Takeaway", "Delivery"].map((tp) => (
-                      <button
-                        key={tp}
-                        type="button"
-                        className={`cm-type ${orderType === tp ? "on" : ""}`}
-                        onClick={() => setOrderType(tp)}
-                      >
-                        {tp}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
                 <input
                   className="cm-field"
                   placeholder="Your name *"
@@ -989,10 +963,10 @@ export default function PublicStorefront({ slug, tableName = "" }) {
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   required
                 />
-                {orderType === "Delivery" && !resolvedTableName && (
+                {!resolvedTableName && (
                   <textarea
                     className="cm-field area"
-                    placeholder="Delivery address *"
+                    placeholder="Address *"
                     value={deliveryAddress}
                     onChange={(e) => setDeliveryAddress(e.target.value)}
                     required
