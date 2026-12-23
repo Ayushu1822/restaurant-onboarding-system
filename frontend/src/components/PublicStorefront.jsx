@@ -278,11 +278,21 @@ const css = `
   .cm-submit{height:38px;border-radius:9px;font-size:13px}
   .cm-btn-ghost{height:36px;border-radius:9px;font-size:12.5px}
 
+  .cm-mini-step{height:30px}
+  .cm-mini-step button{width:30px;height:30px;font-size:16px}
+  .cm-mini-step span{min-width:20px;font-size:13px}
+
   .cm-done{margin:16px auto;border-radius:12px;padding:16px 14px}
   .cm-done-box{border-radius:9px;padding:9px;margin:10px 0 12px;font-size:12px;line-height:1.6}
   .cm-steps{margin-bottom:14px}
   .cm-dot{width:9px;height:9px}
   .cm-step-lbl{font-size:9.5px}
+}
+
+/* Narrow Phone Header Polish (<= 430px) */
+@media (max-width: 430px) {
+  .cm-cart-btn > span:not(.cm-cart-badge){display:none}
+  .cm-store-name{max-width:140px}
 }
 
 /* Laptop / Desktop Full-Screen View */
