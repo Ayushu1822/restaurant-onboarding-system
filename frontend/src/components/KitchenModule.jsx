@@ -1037,4 +1037,50 @@ const css = `
   .kds-card { padding: 16px 16px 16px 20px; }
   .kds-btn { min-width: 0; }
 }
+
+/* ======================== PHONES ONLY (<= 680px): compact cards, larger gap between them ======================== */
+@media (max-width: 680px) {
+  .kds { padding: 10px; padding-bottom: 70px; font-size: 14px; }
+  .kds-header { margin-bottom: 14px; gap: 8px; }
+  .kds-title { font-size: 16px; gap: 7px; }
+  .kds-live { width: 7px; height: 7px; }
+  .kds-subtitle { font-size: 11px; }
+  .kds-refresh { padding: 7px 12px; font-size: 11px; border-radius: 9px; }
+
+  .kds-grid { grid-template-columns: 1fr; gap: 16px; }
+
+  .kds-card { border-radius: 12px; border-left-width: 4px; padding: 8px 9px; gap: 5px; }
+  .kds-card:hover { transform: none; }
+  .kds-card-header { gap: 4px; margin-bottom: 0; }
+  .kds-badges { gap: 4px; }
+  .kds-id { font-size: 10px; padding: 2px 7px; border-radius: 6px; }
+  .kds-channel { font-size: 10px; padding: 2px 6px; border-radius: 6px; }
+  .kds-type { font-size: 10px; padding: 2px 7px; }
+  .kds-print-pill { font-size: 10px; padding: 2px 6px; border-radius: 6px; }
+
+  .kds-customer { padding: 5px 8px; border-radius: 9px; margin-bottom: 0; }
+  .kds-customer-name { font-size: 12px; }
+  .kds-customer-phone { font-size: 10px; }
+
+  .kds-note { padding: 6px 9px; border-radius: 9px; font-size: 11px; margin-bottom: 0; }
+
+  .kds-items { gap: 0; margin-bottom: 0; padding-top: 5px; }
+  .kds-item { font-size: 11px; padding: 3px 0; margin: 0; gap: 6px; border-radius: 0; }
+  .kds-item:hover { background: transparent; }
+  .kds-item-qty { min-width: 24px; padding: 1px 4px; border-radius: 5px; font-size: 10px; }
+  .kds-item-added-tag { font-size: 9px; padding: 1px 5px; margin-left: 4px; }
+  .kds-item-desc { font-size: 10px; }
+
+  .kds-footer { padding-top: 6px; gap: 6px; }
+  .kds-status-bar { gap: 6px; }
+  .kds-status { font-size: 10px; padding: 4px 7px; border-radius: 7px; }
+  .kds-stage-group { gap: 3px; padding: 2px; border-radius: 8px; }
+  .kds-stage-btn { font-size: 9px; padding: 4px 6px; border-radius: 6px; }
+
+  .kds-actions { gap: 6px; }
+  .kds-btn { min-width: 0; padding: 8px 4px; border-radius: 9px; font-size: 11px; }
+  .kds-btn:hover { transform: none; }
+  .kds-btn-clear { padding: 8px 11px; border-radius: 9px; font-size: 13px; }
+  .kds-btn-clear:hover { transform: none; }
+}
 `;
