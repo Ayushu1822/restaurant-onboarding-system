@@ -20,7 +20,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -238,7 +237,12 @@ public class WhatsAppCoreService {
         if (normalizedText == null || normalizedText.isBlank()) {
             return false;
         }
-        return normalizedText.contains("menu")
+        return normalizedText.equals("hi")
+                || normalizedText.equals("hii")
+                || normalizedText.equals("hiii")
+                || normalizedText.equals("hello")
+                || normalizedText.equals("hey")
+                || normalizedText.contains("menu")
                 || normalizedText.equals("order")
                 || normalizedText.equals("order now")
                 || normalizedText.equals("start order");
@@ -254,7 +258,7 @@ public class WhatsAppCoreService {
         }
         String last10 = digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
 
-            var rows = jdbc.queryForList("""
+        var rows = jdbc.queryForList("""
             SELECT restaurant_id,
                    COALESCE(NULLIF(TRIM(online_restaurant_name), ''), business_name) AS display_name,
                    slug
