@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -28,6 +29,7 @@ public class WhatsAppCoreService {
 
     private static final Logger log = LoggerFactory.getLogger(WhatsAppCoreService.class);
     private static final Duration SERVICE_WINDOW = Duration.ofHours(24);
+    private static final String MENU_CTA_BUTTON_TEXT = "Start Ordering";
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -49,6 +51,9 @@ public class WhatsAppCoreService {
 
     @Value("${whatsapp.meta.order-status-template-lang:en_US}")
     private String orderStatusTemplateLang;
+
+    @Value("${app.public-menu-base-url:https://restaurant-onboarding-system.pages.dev/menu}")
+    private String publicMenuBaseUrl;
 
     public WhatsAppCoreService(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -72,6 +77,9 @@ public class WhatsAppCoreService {
             for (JsonNode entry : root.path("entry")) {
                 for (JsonNode change : entry.path("changes")) {
                     JsonNode value = change.path("value");
+                    JsonNode metadata = value.path("metadata");
+                    String incomingPhoneNumberId = metadata.path("phone_number_id").asText("");
+                    String incomingDisplayPhone = metadata.path("display_phone_number").asText("");
 
                     Map<String, String> contactNames = new HashMap<>();
                     for (JsonNode contact : value.path("contacts")) {
@@ -85,7 +93,7 @@ public class WhatsAppCoreService {
                         String fromWaId = msg.path("from").asText();
                         String wamid = msg.path("id").asText();
                         String type = msg.path("type").asText("unknown");
-                        String body = "text".equals(type) ? msg.path("text").path("body").asText("") : "[" + type + "]";
+                        String body = extractIncomingBody(msg, type);
                         String displayName = contactNames.getOrDefault(fromWaId, fromWaId);
 
                         UUID contactId = upsertContact(fromWaId, displayName);
@@ -101,7 +109,12 @@ public class WhatsAppCoreService {
                             """, conversationId, wamid, type, body, msg.toString());
 
                         if (msgInserted > 0) {
-                            evaluateAutoReplyRules(conversationId, body);
+                            evaluateAutoReplyRules(
+                                    conversationId,
+                                    body,
+                                    incomingDisplayPhone,
+                                    incomingPhoneNumberId
+                            );
                         }
                     }
 
@@ -159,6 +172,29 @@ public class WhatsAppCoreService {
         }
     }
 
+    private String extractIncomingBody(JsonNode msg, String type) {
+        if ("text".equals(type)) {
+            return msg.path("text").path("body").asText("");
+        }
+        if ("button".equals(type)) {
+            String text = msg.path("button").path("text").asText("");
+            return text.isBlank() ? msg.path("button").path("payload").asText("[button]") : text;
+        }
+        if ("interactive".equals(type)) {
+            JsonNode interactive = msg.path("interactive");
+            String interType = interactive.path("type").asText("");
+            if ("button_reply".equals(interType)) {
+                String title = interactive.path("button_reply").path("title").asText("");
+                return title.isBlank() ? interactive.path("button_reply").path("id").asText("[button_reply]") : title;
+            }
+            if ("list_reply".equals(interType)) {
+                String title = interactive.path("list_reply").path("title").asText("");
+                return title.isBlank() ? interactive.path("list_reply").path("id").asText("[list_reply]") : title;
+            }
+        }
+        return "[" + type + "]";
+    }
+
     private UUID upsertContact(String waId, String displayName) {
         String phoneE164 = waId.startsWith("+") ? waId : "+" + waId;
         return jdbc.queryForObject("""
@@ -198,12 +234,88 @@ public class WhatsAppCoreService {
         return lastCustomerMsg.toInstant().isAfter(cutoff);
     }
 
-    private void evaluateAutoReplyRules(UUID conversationId, String incomingText) {
+    private boolean isMenuTrigger(String normalizedText) {
+        if (normalizedText == null || normalizedText.isBlank()) {
+            return false;
+        }
+        return normalizedText.contains("menu")
+                || normalizedText.equals("order")
+                || normalizedText.equals("order now")
+                || normalizedText.equals("start order");
+    }
+
+    private Map<String, Object> findRestaurantByWhatsAppNumber(String displayPhoneNumber) {
+        if (displayPhoneNumber == null || displayPhoneNumber.isBlank()) {
+            return null;
+        }
+        String digits = displayPhoneNumber.replaceAll("\\D", "");
+        if (digits.isBlank()) {
+            return null;
+        }
+        String last10 = digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
+
+            var rows = jdbc.queryForList("""
+            SELECT restaurant_id,
+                   COALESCE(NULLIF(TRIM(online_restaurant_name), ''), business_name) AS display_name,
+                   slug
+            FROM pg_restaurant_profiles
+            WHERE slug IS NOT NULL AND TRIM(slug) <> ''
+              AND (
+                  regexp_replace(COALESCE(whatsapp_number, ''), '\\D', '', 'g') = ?
+                  OR RIGHT(regexp_replace(COALESCE(whatsapp_number, ''), '\\D', '', 'g'), 10) = ?
+                  OR regexp_replace(COALESCE(phone_number, ''), '\\D', '', 'g') = ?
+                  OR RIGHT(regexp_replace(COALESCE(phone_number, ''), '\\D', '', 'g'), 10) = ?
+              )
+            LIMIT 1
+            """, digits, last10, digits, last10);
+
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private void evaluateAutoReplyRules(
+            UUID conversationId,
+            String incomingText,
+            String incomingDisplayPhone,
+            String incomingPhoneNumberId
+    ) {
         String botMode = jdbc.queryForObject(
                 "SELECT bot_mode FROM wa_conversations WHERE id = ?", String.class, conversationId);
         if (!"ACTIVE".equalsIgnoreCase(botMode)) {
             return;
         }
+
+        String normalized = incomingText == null ? "" : incomingText.trim().toLowerCase();
+
+        // 1. Dynamic Digital Menu CTA Card for the messaged restaurant
+        if (isMenuTrigger(normalized)) {
+            Map<String, Object> restaurant = findRestaurantByWhatsAppNumber(incomingDisplayPhone);
+            if (restaurant != null) {
+                String slug = String.valueOf(restaurant.get("slug")).trim();
+                String restName = restaurant.get("display_name") == null
+                        ? "Digital Menu"
+                        : String.valueOf(restaurant.get("display_name")).trim();
+
+                String baseUrl = (publicMenuBaseUrl == null || publicMenuBaseUrl.isBlank())
+                        ? "https://restaurant-onboarding-system.pages.dev/menu"
+                        : publicMenuBaseUrl.replaceAll("/+$", "");
+                String menuUrl = baseUrl + "/" + slug;
+
+                String cardBody = "Click the link below to open " + restName + "'s digital menu and place your order.";
+                queueOutboundMenuCtaCard(
+                        conversationId,
+                        restName,
+                        cardBody,
+                        MENU_CTA_BUTTON_TEXT,
+                        menuUrl,
+                        incomingPhoneNumberId
+                );
+                return;
+            } else {
+                log.warn("Menu trigger received for WhatsApp number '{}', but no matching restaurant with a slug was found in pg_restaurant_profiles.", incomingDisplayPhone);
+            }
+        }
+
+        // 2. Fallback to saved database automation rules
         var rules = jdbc.queryForList("""
             SELECT id, trigger_type, trigger_value, reply_payload_json::text AS reply_json, handoff_action
             FROM wa_chatbot_rules
@@ -211,7 +323,6 @@ public class WhatsAppCoreService {
             ORDER BY priority ASC
             """);
 
-        String normalized = incomingText == null ? "" : incomingText.trim().toLowerCase();
         for (var rule : rules) {
             String type = rule.get("trigger_type") == null
                     ? ""
@@ -230,13 +341,110 @@ public class WhatsAppCoreService {
                 try {
                     JsonNode payload = mapper.readTree(String.valueOf(rule.get("reply_json")));
                     String replyText = payload.path("text").asText("Thanks for contacting Orders24!");
-                    queueOutboundMessage(conversationId, "text", replyText, null, "AUTO_BOT");
+                    queueOutboundMessage(conversationId, "text", replyText, null, "AUTO_BOT", incomingPhoneNumberId);
                     if ("PAUSE_BOT".equals(handoff)) {
                         jdbc.update("UPDATE wa_conversations SET bot_mode = 'PAUSED' WHERE id = ?", conversationId);
                     }
                 } catch (Exception ignored) {}
                 break;
             }
+        }
+    }
+
+    public UUID queueOutboundMenuCtaCard(
+            UUID conversationId,
+            String headerText,
+            String bodyText,
+            String buttonLabel,
+            String targetUrl,
+            String senderPhoneNumberId
+    ) {
+        String previewText = bodyText + " [" + buttonLabel + ": " + targetUrl + "]";
+
+        UUID msgId = jdbc.queryForObject("""
+            INSERT INTO wa_messages (conversation_id, direction, message_type, text_body, status, sent_at)
+            VALUES (?, 'OUTBOUND', 'interactive', ?, 'QUEUED', NOW())
+            RETURNING id
+            """, UUID.class, conversationId, previewText);
+
+        jdbc.update("""
+            UPDATE wa_conversations
+            SET last_message_at = NOW(), unread_count = 0, updated_at = NOW()
+            WHERE id = ?
+            """, conversationId);
+
+        dispatchCtaUrlCardToMeta(msgId, conversationId, headerText, bodyText, buttonLabel, targetUrl, senderPhoneNumberId);
+        return msgId;
+    }
+
+    private void dispatchCtaUrlCardToMeta(
+            UUID msgId,
+            UUID conversationId,
+            String headerText,
+            String bodyText,
+            String buttonLabel,
+            String targetUrl,
+            String senderPhoneNumberId
+    ) {
+        String activePhoneId = resolveActivePhoneNumberId(senderPhoneNumberId);
+        if (activePhoneId.isBlank() || accessToken == null || accessToken.isBlank()) {
+            markOutboundFailed(msgId, "META_CONFIG_MISSING", "Missing META_PHONE_NUMBER_ID or META_ACCESS_TOKEN");
+            return;
+        }
+
+        try {
+            String recipientWaId = resolveRecipientWaId(conversationId);
+            if (recipientWaId == null || recipientWaId.isBlank()) {
+                markOutboundFailed(msgId, "MISSING_RECIPIENT", "Recipient wa_id not found for conversation");
+                return;
+            }
+
+            String safeHeader = (headerText == null || headerText.isBlank()) ? "Orders24 Menu" : headerText.trim();
+            if (safeHeader.length() > 60) {
+                safeHeader = safeHeader.substring(0, 60);
+            }
+
+            String safeButton = (buttonLabel == null || buttonLabel.isBlank()) ? MENU_CTA_BUTTON_TEXT : buttonLabel.trim();
+            if (safeButton.length() > 20) {
+                safeButton = safeButton.substring(0, 20);
+            }
+
+            Map<String, Object> headerObj = new LinkedHashMap<>();
+            headerObj.put("type", "text");
+            headerObj.put("text", safeHeader);
+
+            Map<String, Object> bodyObj = new LinkedHashMap<>();
+            bodyObj.put("text", bodyText);
+
+            Map<String, Object> footerObj = new LinkedHashMap<>();
+            footerObj.put("text", "Powered by Orders24");
+
+            Map<String, Object> paramsObj = new LinkedHashMap<>();
+            paramsObj.put("display_text", safeButton);
+            paramsObj.put("url", targetUrl);
+
+            Map<String, Object> actionObj = new LinkedHashMap<>();
+            actionObj.put("name", "cta_url");
+            actionObj.put("parameters", paramsObj);
+
+            Map<String, Object> interactiveObj = new LinkedHashMap<>();
+            interactiveObj.put("type", "cta_url");
+            interactiveObj.put("header", headerObj);
+            interactiveObj.put("body", bodyObj);
+            interactiveObj.put("footer", footerObj);
+            interactiveObj.put("action", actionObj);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("messaging_product", "whatsapp");
+            payload.put("recipient_type", "individual");
+            payload.put("to", recipientWaId.replaceAll("^\\+", "").trim());
+            payload.put("type", "interactive");
+            payload.put("interactive", interactiveObj);
+
+            sendGraphPayload(msgId, payload, activePhoneId);
+        } catch (Exception ex) {
+            log.error("Failed to dispatch WhatsApp CTA URL card {} to Meta", msgId, ex);
+            markOutboundFailed(msgId, "DISPATCH_ERROR", ex.getMessage());
         }
     }
 
@@ -315,7 +523,7 @@ public class WhatsAppCoreService {
             WHERE id = ?
             """, conversationId);
 
-        dispatchTemplateToMeta(msgId, conversationId, tplName, lang, bodyParams);
+        dispatchTemplateToMeta(msgId, conversationId, tplName, lang, bodyParams, null);
         return msgId;
     }
 
@@ -378,6 +586,17 @@ public class WhatsAppCoreService {
     }
 
     public UUID queueOutboundMessage(UUID conversationId, String type, String textBody, String templateName, String actor) {
+        return queueOutboundMessage(conversationId, type, textBody, templateName, actor, null);
+    }
+
+    public UUID queueOutboundMessage(
+            UUID conversationId,
+            String type,
+            String textBody,
+            String templateName,
+            String actor,
+            String senderPhoneNumberId
+    ) {
         UUID msgId = jdbc.queryForObject("""
             INSERT INTO wa_messages (conversation_id, direction, message_type, text_body, template_name, status, sent_at)
             VALUES (?, 'OUTBOUND', ?, ?, ?, 'QUEUED', NOW())
@@ -396,10 +615,11 @@ public class WhatsAppCoreService {
                     conversationId,
                     templateName,
                     orderStatusTemplateLang,
-                    new String[0]
+                    new String[0],
+                    senderPhoneNumberId
             );
         } else {
-            dispatchToMeta(msgId, conversationId, type, textBody, templateName);
+            dispatchToMeta(msgId, conversationId, type, textBody, templateName, senderPhoneNumberId);
         }
         return msgId;
     }
@@ -409,9 +629,11 @@ public class WhatsAppCoreService {
             UUID conversationId,
             String templateName,
             String languageCode,
-            String[] bodyParams
+            String[] bodyParams,
+            String senderPhoneNumberId
     ) {
-        if (phoneNumberId == null || phoneNumberId.isBlank() || accessToken == null || accessToken.isBlank()) {
+        String activePhoneId = resolveActivePhoneNumberId(senderPhoneNumberId);
+        if (activePhoneId.isBlank() || accessToken == null || accessToken.isBlank()) {
             markOutboundFailed(msgId, "META_CONFIG_MISSING", "Missing META_PHONE_NUMBER_ID or META_ACCESS_TOKEN");
             return;
         }
@@ -453,15 +675,23 @@ public class WhatsAppCoreService {
             bodyMap.put("type", "template");
             bodyMap.put("template", templateObj);
 
-            sendGraphPayload(msgId, bodyMap);
+            sendGraphPayload(msgId, bodyMap, activePhoneId);
         } catch (Exception ex) {
             log.error("Failed to dispatch WhatsApp template message {} to Meta", msgId, ex);
             markOutboundFailed(msgId, "DISPATCH_ERROR", ex.getMessage());
         }
     }
 
-    private void dispatchToMeta(UUID msgId, UUID conversationId, String type, String textBody, String templateName) {
-        if (phoneNumberId == null || phoneNumberId.isBlank() || accessToken == null || accessToken.isBlank()) {
+    private void dispatchToMeta(
+            UUID msgId,
+            UUID conversationId,
+            String type,
+            String textBody,
+            String templateName,
+            String senderPhoneNumberId
+    ) {
+        String activePhoneId = resolveActivePhoneNumberId(senderPhoneNumberId);
+        if (activePhoneId.isBlank() || accessToken == null || accessToken.isBlank()) {
             markOutboundFailed(msgId, "META_CONFIG_MISSING", "Missing META_PHONE_NUMBER_ID or META_ACCESS_TOKEN");
             return;
         }
@@ -500,11 +730,18 @@ public class WhatsAppCoreService {
                 bodyMap.put("text", textObj);
             }
 
-            sendGraphPayload(msgId, bodyMap);
+            sendGraphPayload(msgId, bodyMap, activePhoneId);
         } catch (Exception ex) {
             log.error("Failed to dispatch WhatsApp message {} to Meta", msgId, ex);
             markOutboundFailed(msgId, "DISPATCH_ERROR", ex.getMessage());
         }
+    }
+
+    private String resolveActivePhoneNumberId(String overridePhoneNumberId) {
+        if (overridePhoneNumberId != null && !overridePhoneNumberId.isBlank()) {
+            return overridePhoneNumberId.trim();
+        }
+        return phoneNumberId == null ? "" : phoneNumberId.trim();
     }
 
     private String resolveRecipientWaId(UUID conversationId) {
@@ -516,10 +753,10 @@ public class WhatsAppCoreService {
             """, String.class, conversationId);
     }
 
-    private void sendGraphPayload(UUID msgId, Map<String, Object> bodyMap) throws Exception {
+    private void sendGraphPayload(UUID msgId, Map<String, Object> bodyMap, String activePhoneNumberId) throws Exception {
         String jsonBody = mapper.writeValueAsString(bodyMap);
         String version = (graphVersion == null || graphVersion.isBlank()) ? "v21.0" : graphVersion.trim();
-        String url = "https://graph.facebook.com/" + version + "/" + phoneNumberId.trim() + "/messages";
+        String url = "https://graph.facebook.com/" + version + "/" + activePhoneNumberId.trim() + "/messages";
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
