@@ -7,6 +7,27 @@ const API_BASE_URL = (
 ).replace(/\/$/, "");
 
 const STATUS_STEPS = ["New", "Accepted", "Preparing", "Ready", "Picked Up"];
+const TERMINAL_STATUSES = ["picked up", "completed", "served", "done", "rejected"];
+
+const readStorage = (key, fallback) => {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const writeStorage = (key, value) => {
+  if (typeof window === "undefined") return;
+  try {
+    if (value == null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+};
 
 function OrdersLogo({ size = 34 }) {
   return (
@@ -26,6 +47,26 @@ function OrdersLogo({ size = 34 }) {
   );
 }
 
+function CartIcon({ size = 16 }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="9" cy="21" r="1" />
+      <circle cx="20" cy="21" r="1" />
+      <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+    </svg>
+  );
+}
+
 const css = `
 .cm{--g:#0F6E56;--g-dark:#0b5441;--g-light:#E1F5EE;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;
   font-family:'Plus Jakarta Sans',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
@@ -41,9 +82,28 @@ const css = `
 .cm-brand small{display:block;font-size:11px;line-height:1.2;font-weight:600;color:var(--muted)}
 .cm-store-right{display:flex;align-items:center;gap:8px;min-width:0;text-align:right}
 .cm-store-name{margin:0;font-size:15px;font-weight:700;color:var(--g);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px}
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
 .cm-table-pill{display:inline-flex;align-items:center;background:var(--g-light);
   color:var(--g);font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;flex:none}
+.cm-cart-btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;
+  border-radius:10px;border:1.5px solid var(--g);background:#fff;color:var(--g);
+  font-size:13px;font-weight:700;cursor:pointer;flex:none}
+.cm-cart-btn:hover{background:var(--g-light)}
+.cm-cart-btn.has-items{background:var(--g);color:var(--g-light)}
+.cm-cart-btn.has-items:hover{background:var(--g-dark)}
+.cm-cart-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;
+  padding:0 5px;border-radius:999px;background:#fff;color:var(--g);font-size:11.5px;font-weight:800}
+
+/* Live Order Tracker Banner */
+.cm-track-bar{margin-top:12px;padding:11px 14px;border-radius:12px;background:var(--g-light);
+  border:1px solid #a7f3d0;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  width:100%;cursor:pointer;text-align:left}
+.cm-track-bar:hover{background:#d1fae5}
+.cm-track-left{display:flex;align-items:center;gap:9px;min-width:0}
+.cm-track-dot{width:9px;height:9px;border-radius:50%;background:var(--g);flex:none}
+.cm-track-dot.rej{background:#A32D2D}
+.cm-track-text{font-size:13.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cm-track-cta{font-size:13px;font-weight:800;color:var(--g);flex:none}
 
 /* Full-screen responsive container */
 .cm-wrap{width:100%;max-width:none;margin:0;padding:0 16px}
@@ -106,13 +166,23 @@ const css = `
   align-items:flex-end;justify-content:center;z-index:50}
 .cm-sheet{width:100%;max-width:500px;max-height:90vh;overflow-y:auto;background:#fff;
   border-radius:18px 18px 0 0;padding:20px 18px 24px}
-.cm-sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.cm-sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px}
 .cm-sheet-title{margin:0;font-size:17px;font-weight:700}
+.cm-sheet-actions{display:flex;align-items:center;gap:8px}
+.cm-clear-btn{border:0;background:#fef2f2;color:#b91c1c;font-size:12px;font-weight:700;
+  padding:5px 10px;border-radius:8px;cursor:pointer}
 .cm-x{width:32px;height:32px;border-radius:50%;border:0;background:#f1f5f9;
   color:var(--ink);font-size:15px;font-weight:700;cursor:pointer}
 .cm-summary{background:#f8fafc;border:1px solid var(--line);border-radius:12px;
   padding:12px;margin-bottom:12px}
-.cm-row{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;padding:3px 0}
+.cm-row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13.5px;padding:4px 0}
+.cm-row-item-name{flex:1;min-width:0;font-weight:600;word-break:break-word}
+.cm-row-ctrl{display:flex;align-items:center;gap:8px;flex:none}
+.cm-mini-step{display:inline-flex;align-items:center;border:1px solid var(--g);border-radius:7px;
+  overflow:hidden;background:#fff;height:26px}
+.cm-mini-step button{border:0;background:none;color:var(--g);font-size:15px;font-weight:700;
+  width:24px;height:26px;cursor:pointer;line-height:1}
+.cm-mini-step span{font-size:12.5px;font-weight:700;min-width:18px;text-align:center;color:var(--ink)}
 .cm-row.total{border-top:1px dashed #cbd5e1;margin-top:8px;padding-top:8px;
   font-size:15px;font-weight:700;color:var(--g)}
 .cm-types{display:flex;gap:8px;margin-bottom:10px}
@@ -127,6 +197,9 @@ const css = `
   color:var(--g-light);font-size:15px;font-weight:700;cursor:pointer}
 .cm-submit:hover:not(:disabled){background:var(--g-dark)}
 .cm-submit:disabled{opacity:.6;cursor:not-allowed}
+.cm-btn-ghost{width:100%;height:42px;margin-top:10px;border:1px solid #cbd5e1;border-radius:12px;
+  background:#fff;color:var(--muted);font-size:14px;font-weight:700;cursor:pointer}
+.cm-btn-ghost:hover{background:#f1f5f9;color:var(--ink)}
 
 /* Order Confirmation Card */
 .cm-done{margin:32px auto;max-width:460px;background:#fff;border:1px solid var(--line);
@@ -152,8 +225,14 @@ const css = `
   .cm-brand strong{font-size:13.5px}
   .cm-brand small{font-size:9.5px}
   .cm-store-right{gap:5px}
-  .cm-store-name{font-size:12.5px;max-width:135px}
+  .cm-store-name{font-size:12px;max-width:105px}
   .cm-table-pill{font-size:9.5px;padding:2px 7px}
+  .cm-cart-btn{height:30px;padding:0 8px;border-radius:8px;font-size:11.5px;gap:4px}
+  .cm-cart-badge{min-width:17px;height:17px;font-size:10px}
+
+  .cm-track-bar{margin-top:8px;padding:8px 10px;border-radius:10px}
+  .cm-track-text{font-size:11.5px}
+  .cm-track-cta{font-size:11.5px}
 
   .cm-wrap{padding:0 10px}
   .cm-bar{padding:8px 0 4px}
@@ -190,13 +269,14 @@ const css = `
   .cm-sheet-title{font-size:14px}
   .cm-x{width:26px;height:26px;font-size:12px}
   .cm-summary{border-radius:9px;padding:8px 10px;margin-bottom:8px}
-  .cm-row{font-size:11.5px;padding:2px 0}
+  .cm-row{font-size:11.5px;padding:3px 0}
   .cm-row.total{margin-top:5px;padding-top:5px;font-size:13px}
   .cm-types{gap:6px;margin-bottom:8px}
   .cm-type{padding:6px;border-radius:8px;font-size:11.5px}
   .cm-field{height:34px;border-radius:8px;padding:0 10px;font-size:12.5px;margin-bottom:7px}
   .cm-field.area{height:50px;padding:7px 10px}
   .cm-submit{height:38px;border-radius:9px;font-size:13px}
+  .cm-btn-ghost{height:36px;border-radius:9px;font-size:12.5px}
 
   .cm-done{margin:16px auto;border-radius:12px;padding:16px 14px}
   .cm-done-box{border-radius:9px;padding:9px;margin:10px 0 12px;font-size:12px;line-height:1.6}
@@ -208,7 +288,7 @@ const css = `
 /* Laptop / Desktop Full-Screen View */
 @media (min-width: 720px) {
   .cm-header{padding:12px 28px}
-  .cm-store-name{font-size:16px;max-width:420px}
+  .cm-store-name{font-size:16px;max-width:380px}
   .cm-wrap{width:100%;max-width:none;padding:0 28px}
   .cm-bar-inner{flex-direction:row;align-items:center;justify-content:space-between;gap:16px}
   .cm-search{max-width:360px}
@@ -234,7 +314,7 @@ const isNonVegItem = (item) => {
 const getItemImageUrl = (item) =>
   item?.imageUrl || item?.image_url || item?.photoUrl || item?.photo_url || "";
 
-function TopHeader({ restaurantName, tableName }) {
+function TopHeader({ restaurantName, tableName, cartCount, onOpenCart, showCartButton = true }) {
   return (
     <header className="cm-header">
       <div className="cm-brand">
@@ -247,6 +327,18 @@ function TopHeader({ restaurantName, tableName }) {
       <div className="cm-store-right">
         {restaurantName && <h1 className="cm-store-name" title={restaurantName}>{restaurantName}</h1>}
         {tableName && <span className="cm-table-pill">Table {tableName}</span>}
+        {showCartButton && typeof onOpenCart === "function" && (
+          <button
+            type="button"
+            className={`cm-cart-btn ${cartCount > 0 ? "has-items" : ""}`}
+            onClick={onOpenCart}
+            aria-label={`Open cart with ${cartCount} items`}
+          >
+            <CartIcon size={15} />
+            <span>Cart</span>
+            {cartCount > 0 && <span className="cm-cart-badge">{cartCount}</span>}
+          </button>
+        )}
       </div>
     </header>
   );
@@ -262,6 +354,9 @@ function BrandFooter() {
 }
 
 export default function PublicStorefront({ slug, tableName = "" }) {
+  const orderStorageKey = slug ? `orders24_active_order_${slug}` : "";
+  const cartStorageKey = slug ? `orders24_cart_${slug}` : "";
+
   const resolvedTableName = useMemo(() => {
     if (tableName && String(tableName).trim()) return String(tableName).trim();
     if (typeof window === "undefined") return "";
@@ -277,7 +372,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
 
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
-  const [qty, setQty] = useState({});
+  const [qty, setQty] = useState(() => (cartStorageKey ? readStorage(cartStorageKey, {}) : {}));
 
   const [showCart, setShowCart] = useState(false);
   const [orderType, setOrderType] = useState(resolvedTableName ? "Dine-In" : "Takeaway");
@@ -286,7 +381,27 @@ export default function PublicStorefront({ slug, tableName = "" }) {
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [customerRequest, setCustomerRequest] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [confirmation, setConfirmation] = useState(null);
+
+  const [activeOrder, setActiveOrder] = useState(() =>
+    orderStorageKey ? readStorage(orderStorageKey, null) : null
+  );
+  const [showStatus, setShowStatus] = useState(false);
+
+  // Sync persisted cart & active order when slug changes
+  useEffect(() => {
+    if (!slug) return;
+    setQty(readStorage(`orders24_cart_${slug}`, {}));
+    setActiveOrder(readStorage(`orders24_active_order_${slug}`, null));
+    setShowStatus(false);
+  }, [slug]);
+
+  useEffect(() => {
+    if (cartStorageKey) writeStorage(cartStorageKey, qty);
+  }, [cartStorageKey, qty]);
+
+  useEffect(() => {
+    if (orderStorageKey) writeStorage(orderStorageKey, activeOrder);
+  }, [orderStorageKey, activeOrder]);
 
   useEffect(() => {
     setOrderType(resolvedTableName ? "Dine-In" : "Takeaway");
@@ -371,27 +486,31 @@ export default function PublicStorefront({ slug, tableName = "" }) {
       .catch(() => {});
   }, [restaurant?.restaurantId]);
 
+  // Poll active order status even while browsing the menu
   useEffect(() => {
-    if (!confirmation?.orderId || !slug) return undefined;
-    if (["Picked Up", "Completed", "Served", "Rejected"].includes(confirmation.status)) {
+    if (!activeOrder?.orderId || !slug) return undefined;
+    const normalized = String(activeOrder.status || "").trim().toLowerCase();
+    if (TERMINAL_STATUSES.includes(normalized)) {
       return undefined;
     }
 
-    const timer = window.setInterval(() => {
+    const fetchStatus = () => {
       fetch(
-        `${API_BASE_URL}/api/v1/public/store/${encodeURIComponent(slug)}/orders/${confirmation.orderId}`
+        `${API_BASE_URL}/api/v1/public/store/${encodeURIComponent(slug)}/orders/${activeOrder.orderId}`
       )
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.status) {
-            setConfirmation((prev) => (prev ? { ...prev, status: data.status } : prev));
+            setActiveOrder((prev) => (prev ? { ...prev, status: data.status } : prev));
           }
         })
         .catch(() => {});
-    }, 6000);
+    };
 
+    fetchStatus();
+    const timer = window.setInterval(fetchStatus, 6000);
     return () => window.clearInterval(timer);
-  }, [confirmation?.orderId, confirmation?.status, slug]);
+  }, [activeOrder?.orderId, activeOrder?.status, slug]);
 
   useEffect(() => {
     if (!showCart) return undefined;
@@ -448,6 +567,12 @@ export default function PublicStorefront({ slug, tableName = "" }) {
   const taxAmount = (subtotal * taxRate) / 100;
   const total = Math.round(subtotal + taxAmount);
 
+  const handleOpenCart = () => {
+    setError("");
+    setShowStatus(false);
+    setShowCart(true);
+  };
+
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
     if (selectedItems.length === 0 || submitting) return;
@@ -477,7 +602,8 @@ export default function PublicStorefront({ slug, tableName = "" }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not place order.");
 
-      setConfirmation(data);
+      setActiveOrder(data);
+      setShowStatus(true);
       setQty({});
       setCustomerRequest("");
       setShowCart(false);
@@ -492,7 +618,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     return (
       <div className="cm">
         <style>{css}</style>
-        <TopHeader restaurantName="" tableName={resolvedTableName} />
+        <TopHeader restaurantName="" tableName={resolvedTableName} showCartButton={false} />
         <div className="cm-wrap">
           <p className="cm-empty">Loading live menu...</p>
           <BrandFooter />
@@ -505,7 +631,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     return (
       <div className="cm">
         <style>{css}</style>
-        <TopHeader restaurantName="" tableName={resolvedTableName} />
+        <TopHeader restaurantName="" tableName={resolvedTableName} showCartButton={false} />
         <div className="cm-wrap">
           <div className="cm-done">
             <div style={{ fontSize: 34, marginBottom: 8 }}>🍽️</div>
@@ -517,23 +643,29 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     );
   }
 
-  if (confirmation) {
-    const normalizedConfirmStatus = String(confirmation.status || "New").trim().toLowerCase();
+  if (showStatus && activeOrder) {
+    const normalizedConfirmStatus = String(activeOrder.status || "New").trim().toLowerCase();
     const isCompleted = ["completed", "served", "done", "picked up"].includes(normalizedConfirmStatus);
     const activeIdx = isCompleted
       ? STATUS_STEPS.length - 1
       : STATUS_STEPS.findIndex((st) => st.toLowerCase() === normalizedConfirmStatus);
     const rejected = normalizedConfirmStatus === "rejected";
+    const isFinished = isCompleted || rejected;
 
     return (
       <div className="cm">
         <style>{css}</style>
-        <TopHeader restaurantName={restaurant?.name} tableName={resolvedTableName} />
+        <TopHeader
+          restaurantName={restaurant?.name}
+          tableName={resolvedTableName}
+          cartCount={count}
+          onOpenCart={handleOpenCart}
+        />
         <div className="cm-wrap">
           <div className="cm-done">
             <div style={{ fontSize: 40 }}>{rejected ? "❌" : "✅"}</div>
             <h2 style={{ margin: "10px 0 4px", fontSize: 20 }}>
-              {rejected ? "Order Rejected" : "Order Placed"}
+              {rejected ? "Order Rejected" : isCompleted ? "Order Completed" : "Live Order Status"}
             </h2>
             <p style={{ color: "var(--muted)", fontSize: 13, margin: "2px 0 0" }}>
               {restaurant?.name}
@@ -542,16 +674,16 @@ export default function PublicStorefront({ slug, tableName = "" }) {
 
             <div className="cm-done-box">
               <div>
-                <strong>Order:</strong> {confirmation.displayId}
+                <strong>Order:</strong> {activeOrder.displayId}
               </div>
               <div>
                 <strong>Status:</strong>{" "}
                 <span style={{ color: rejected ? "#A32D2D" : "var(--g)", fontWeight: 700 }}>
-                  {confirmation.status}
+                  {activeOrder.status}
                 </span>
               </div>
               <div>
-                <strong>Total:</strong> ₹{Number(confirmation.totalAmount || 0)}
+                <strong>Total:</strong> ₹{Number(activeOrder.totalAmount || 0)}
               </div>
             </div>
 
@@ -570,9 +702,22 @@ export default function PublicStorefront({ slug, tableName = "" }) {
               </div>
             )}
 
-            <button type="button" className="cm-submit" onClick={() => setConfirmation(null)}>
-              Order More
+            <button type="button" className="cm-submit" onClick={() => setShowStatus(false)}>
+              Back to Menu · Order More
             </button>
+
+            {isFinished && (
+              <button
+                type="button"
+                className="cm-btn-ghost"
+                onClick={() => {
+                  setActiveOrder(null);
+                  setShowStatus(false);
+                }}
+              >
+                Dismiss Past Order
+              </button>
+            )}
           </div>
           <BrandFooter />
         </div>
@@ -584,9 +729,35 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     <div className="cm">
       <style>{css}</style>
 
-      <TopHeader restaurantName={restaurant?.name || "Menu"} tableName={resolvedTableName} />
+      <TopHeader
+        restaurantName={restaurant?.name || "Menu"}
+        tableName={resolvedTableName}
+        cartCount={count}
+        onOpenCart={handleOpenCart}
+      />
 
       <div className="cm-wrap">
+        {activeOrder && (
+          <button
+            type="button"
+            className="cm-track-bar"
+            onClick={() => setShowStatus(true)}
+          >
+            <span className="cm-track-left">
+              <span
+                className={`cm-track-dot ${
+                  String(activeOrder.status || "").toLowerCase() === "rejected" ? "rej" : ""
+                }`}
+              />
+              <span className="cm-track-text">
+                <strong>Order {activeOrder.displayId}</strong> · Status:{" "}
+                <strong>{activeOrder.status}</strong>
+              </span>
+            </span>
+            <span className="cm-track-cta">Track Order →</span>
+          </button>
+        )}
+
         <div className="cm-bar">
           <div className="cm-bar-inner">
             <input
@@ -680,14 +851,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
       </div>
 
       {count > 0 && !showCart && (
-        <button
-          type="button"
-          className="cm-cart"
-          onClick={() => {
-            setError("");
-            setShowCart(true);
-          }}
-        >
+        <button type="button" className="cm-cart" onClick={handleOpenCart}>
           <span>
             <small>
               {count} {count === 1 ? "item" : "items"}
@@ -709,92 +873,139 @@ export default function PublicStorefront({ slug, tableName = "" }) {
               <h3 className="cm-sheet-title">
                 Your Cart ({count} {count === 1 ? "item" : "items"})
               </h3>
-              <button
-                type="button"
-                className="cm-x"
-                aria-label="Close cart"
-                onClick={() => setShowCart(false)}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="cm-summary">
-              {selectedItems.map((it) => (
-                <div className="cm-row" key={it.id}>
-                  <span>
-                    {it.quantity} × {it.name}
-                  </span>
-                  <strong>₹{it.price * it.quantity}</strong>
-                </div>
-              ))}
-              {taxRate > 0 && (
-                <div className="cm-row" style={{ color: "var(--muted)", marginTop: 6 }}>
-                  <span>Est. Tax ({taxRate}%)</span>
-                  <span>₹{taxAmount.toFixed(2)}</span>
-                </div>
-              )}
-              <div className="cm-row total">
-                <span>Total</span>
-                <span>₹{total}</span>
-              </div>
-            </div>
-
-            {!resolvedTableName && (
-              <div className="cm-types">
-                {["Takeaway", "Delivery"].map((tp) => (
+              <div className="cm-sheet-actions">
+                {count > 0 && (
                   <button
-                    key={tp}
                     type="button"
-                    className={`cm-type ${orderType === tp ? "on" : ""}`}
-                    onClick={() => setOrderType(tp)}
+                    className="cm-clear-btn"
+                    onClick={() => setQty({})}
                   >
-                    {tp}
+                    Clear
                   </button>
-                ))}
+                )}
+                <button
+                  type="button"
+                  className="cm-x"
+                  aria-label="Close cart"
+                  onClick={() => setShowCart(false)}
+                >
+                  ✕
+                </button>
               </div>
-            )}
+            </div>
 
-            <input
-              className="cm-field"
-              placeholder="Your name *"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              required
-            />
-            <input
-              className="cm-field"
-              type="tel"
-              placeholder="Phone number *"
-              value={customerPhone}
-              onChange={(e) => setCustomerPhone(e.target.value)}
-              required
-            />
-            {orderType === "Delivery" && !resolvedTableName && (
-              <textarea
-                className="cm-field area"
-                placeholder="Delivery address *"
-                value={deliveryAddress}
-                onChange={(e) => setDeliveryAddress(e.target.value)}
-                required
-              />
-            )}
-            <input
-              className="cm-field"
-              placeholder="Cooking instructions (optional)"
-              value={customerRequest}
-              onChange={(e) => setCustomerRequest(e.target.value)}
-            />
-
-            {error && (
-              <div className="cm-err" style={{ margin: "0 0 10px" }}>
-                {error}
+            {selectedItems.length === 0 ? (
+              <div style={{ textAlign: "center", padding: "22px 8px" }}>
+                <p style={{ color: "var(--muted)", fontSize: 14, margin: "0 0 16px" }}>
+                  Your cart is empty. Add dishes from the menu to place an order.
+                </p>
+                <button
+                  type="button"
+                  className="cm-submit"
+                  onClick={() => setShowCart(false)}
+                >
+                  Browse Menu
+                </button>
               </div>
-            )}
+            ) : (
+              <>
+                <div className="cm-summary">
+                  {selectedItems.map((it) => (
+                    <div className="cm-row" key={it.id}>
+                      <span className="cm-row-item-name">{it.name}</span>
+                      <div className="cm-row-ctrl">
+                        <div className="cm-mini-step">
+                          <button
+                            type="button"
+                            onClick={() => change(it.id, -1)}
+                            aria-label={`Decrease ${it.name}`}
+                          >
+                            −
+                          </button>
+                          <span>{it.quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() => change(it.id, 1)}
+                            aria-label={`Increase ${it.name}`}
+                          >
+                            +
+                          </button>
+                        </div>
+                        <strong style={{ minWidth: 52, textAlign: "right" }}>
+                          ₹{it.price * it.quantity}
+                        </strong>
+                      </div>
+                    </div>
+                  ))}
+                  {taxRate > 0 && (
+                    <div className="cm-row" style={{ color: "var(--muted)", marginTop: 6 }}>
+                      <span>Est. Tax ({taxRate}%)</span>
+                      <span>₹{taxAmount.toFixed(2)}</span>
+                    </div>
+                  )}
+                  <div className="cm-row total">
+                    <span>Total</span>
+                    <span>₹{total}</span>
+                  </div>
+                </div>
 
-            <button type="submit" className="cm-submit" disabled={submitting}>
-              {submitting ? "Placing order..." : `Place Order · ₹${total}`}
-            </button>
+                {!resolvedTableName && (
+                  <div className="cm-types">
+                    {["Takeaway", "Delivery"].map((tp) => (
+                      <button
+                        key={tp}
+                        type="button"
+                        className={`cm-type ${orderType === tp ? "on" : ""}`}
+                        onClick={() => setOrderType(tp)}
+                      >
+                        {tp}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <input
+                  className="cm-field"
+                  placeholder="Your name *"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  required
+                />
+                <input
+                  className="cm-field"
+                  type="tel"
+                  placeholder="Phone number *"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  required
+                />
+                {orderType === "Delivery" && !resolvedTableName && (
+                  <textarea
+                    className="cm-field area"
+                    placeholder="Delivery address *"
+                    value={deliveryAddress}
+                    onChange={(e) => setDeliveryAddress(e.target.value)}
+                    required
+                  />
+                )}
+                <input
+                  className="cm-field"
+                  placeholder="Cooking instructions (optional)"
+                  value={customerRequest}
+                  onChange={(e) => setCustomerRequest(e.target.value)}
+                />
+
+                {error && (
+                  <div className="cm-err" style={{ margin: "0 0 10px" }}>
+                    {error}
+                  </div>
+                )}
+
+                <button type="submit" className="cm-submit" disabled={submitting}>
+                  {submitting ? "Placing order..." : `Place Order · ₹${total}`}
+                </button>
+              </>
+            )}
           </form>
         </div>
       )}
