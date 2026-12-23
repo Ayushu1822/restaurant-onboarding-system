@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import './LoginScreen.css';
 
 const API_BASE_URL = (
   import.meta.env?.VITE_API_BASE_URL ||
@@ -32,6 +31,942 @@ const INITIAL_FORM = {
   latitude: '',
   longitude: ''
 };
+
+const LOGIN_SCREEN_STYLES = `
+.authPage {
+  display: flex;
+  min-height: 100vh;
+  width: 100vw;
+  align-items: stretch;
+  padding: 0;
+  margin: 0;
+  background: #00120b;
+  color: #edf5f1;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow: hidden;
+  box-sizing: border-box;
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+.authPortal {
+  display: grid;
+  width: 100%;
+  height: 100vh;
+  grid-template-columns: 1.25fr 1fr;
+  overflow: hidden;
+  background: #00120b;
+}
+
+.authPortal.signupMode {
+  grid-template-columns: 1fr;
+}
+
+/* =========================================================
+   LEFT INTRO PANEL - Larger & Bolder Typography
+   ========================================================= */
+.portalIntro {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  border-right: 1px solid #087b57;
+  background:
+    radial-gradient(ellipse at 0% 100%, #00583c66, transparent 42%),
+    radial-gradient(ellipse at 100% 0%, #07483255, transparent 40%),
+    #00120b;
+  box-sizing: border-box;
+}
+
+.portalIntroContent {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 44px clamp(36px, 5vw, 64px);
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* Header / Brand Left-Aligned */
+.portalBrand {
+  display: flex;
+  width: 100%;
+  max-width: 680px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 18px;
+  color: #f7faf8;
+  margin-bottom: 28px;
+  align-self: flex-start;
+  text-align: left;
+}
+
+.portalBrandMark {
+  display: block;
+  width: 64px;
+  height: 64px;
+  flex: 0 0 auto;
+  color: #ff5b12;
+}
+
+.portalBrandName {
+  color: #f7faf8;
+  font-size: clamp(38px, 4.2vw, 54px);
+  font-weight: 900;
+  letter-spacing: -.045em;
+  line-height: 1;
+  text-align: left;
+}
+
+.portalBrandName > span {
+  color: #ff5b12;
+}
+
+.portalFormHeading h2 span {
+  color: #ff5b12;
+}
+
+.portalBrandName small {
+  display: block;
+  margin: 6px 0 0 2px;
+  color: #05c98a;
+  font-size: 13.5px;
+  font-weight: 850;
+  letter-spacing: .2em;
+  text-align: left;
+}
+
+/* Pitch & Headline left-aligned (Increased Size, Locked to 2 Lines) */
+.portalPitch {
+  margin-top: 14px;
+  text-align: left;
+  width: 100%;
+  max-width: 680px;
+  align-self: flex-start;
+}
+
+.portalEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 9px 20px;
+  border: 1px solid #064d39;
+  border-radius: 20px;
+  background: #003324;
+  color: #00d296;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: .16em;
+}
+
+.portalEyebrow::before,
+.portalEyebrow::after {
+  width: 22px;
+  height: 1px;
+  background: #00c989;
+  content: "";
+}
+
+.portalPitch h1 {
+  margin: 0;
+  color: #f7f9f6;
+  font-family: Georgia, serif;
+  font-size: clamp(28px, 3.2vw, 44px);
+  font-weight: 700;
+  letter-spacing: -.035em;
+  line-height: 1.2;
+  text-align: left;
+  max-width: 620px;
+  width: 100%;
+}
+
+.portalPitch h1 em {
+  color: #00d296;
+  font-style: italic;
+}
+
+.portalTagline {
+  margin: 16px 0 0;
+  color: #b0c7be;
+  font-size: 18.5px;
+  line-height: 1.55;
+  max-width: 600px;
+  text-align: left;
+  font-weight: 500;
+}
+
+/* Features List */
+.portalFeatures {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+  width: 100%;
+  max-width: 680px;
+  align-self: flex-start;
+}
+
+.portalFeatures li {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  text-align: left;
+  width: 100%;
+  background: transparent;
+  padding: 4px 0;
+  border: none;
+}
+
+.featureIcon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  place-items: center;
+  border: 1.5px solid #08b77e;
+  border-radius: 50%;
+  background: #009d6e;
+  color: #f1fff8;
+}
+
+.featureIcon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.portalFeatures strong,
+.portalFeatures small {
+  display: block;
+  text-align: left;
+}
+
+.portalFeatures strong {
+  color: #f4f7f5;
+  font-size: 16.5px;
+  font-weight: 800;
+}
+
+.portalFeatures small {
+  margin-top: 4px;
+  color: #a2bcae;
+  font-size: 14px;
+}
+
+/* =========================================================
+   RIGHT FORM PANEL - Scaled Down Comfortably
+   ========================================================= */
+.portalFormPanel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.signinPanel {
+  background:
+    radial-gradient(ellipse at 100% 0%, #043a2a55, transparent 42%),
+    #00160f;
+}
+
+/* Login Box */
+.signinPanel .portalFormContent {
+  box-sizing: border-box;
+  display: flex;
+  width: min(520px, 100%);
+  flex-direction: column;
+  justify-content: center;
+  padding: 36px 40px;
+  border: 1.5px solid #0f4735;
+  border-radius: 20px;
+  background: #001a12;
+  box-shadow: 0 25px 70px rgba(0, 0, 0, 0.45);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.signinPanel .portalFormContent:hover {
+  border-color: #05c98a;
+  border-width: 2px;
+  box-shadow: 0 30px 85px rgba(5, 201, 138, 0.2);
+  transform: translateY(-2px);
+}
+
+/* =========================================================
+   REGISTRATION BOX - Clean & Slightly Smaller
+   ========================================================= */
+.authPortal.signupMode .portalFormPanel {
+  padding: 24px 30px;
+}
+
+.authPortal.signupMode .portalFormContent {
+  width: min(820px, 92vw);
+  max-height: 90vh;
+  padding: 32px 40px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.signupForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  max-height: none;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.signupSection {
+  margin-top: 8px;
+  text-align: left;
+}
+
+.signupSection h3 {
+  margin: 0 0 10px;
+  color: #05c98a;
+  font-size: 11.5px;
+  font-weight: 850;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  text-align: left;
+}
+
+.signupFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+}
+
+.signupFields .authField {
+  gap: 6px;
+  text-align: left;
+}
+
+.signupFields .authField > span {
+  min-height: 14px;
+  color: #9cb5aa;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: left;
+}
+
+.signupFields .authField input {
+  min-height: 42px;
+  font-size: 13.5px;
+  border-radius: 10px;
+  padding: 0 14px;
+}
+
+.signupFields .signupWideField {
+  grid-column: 1 / -1;
+}
+
+.signupForm .portalSubmit {
+  margin-top: 18px;
+  min-height: 48px;
+  font-size: 14.5px;
+  flex-shrink: 0;
+}
+
+/* Header & Form Details */
+.portalPromise {
+  position: absolute;
+  top: 28px;
+  right: 36px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #a5bbb2;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.portalPromise > span {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid #0f4d39;
+  border-radius: 50%;
+  background: #042d20;
+  color: #05c98a;
+}
+
+.portalPromise > span svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.portalPromise > small {
+  display: block;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.portalFormHeading {
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.portalFormHeading h2 {
+  margin: 0 0 6px;
+  color: #f6f8f6;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(24px, 2.6vw, 30px);
+  font-weight: 850;
+  letter-spacing: -.035em;
+  text-align: center;
+}
+
+.portalFormHeading p {
+  margin: 0;
+  color: #8da499;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.authTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 5px;
+  border: 1px solid #0f4232;
+  border-radius: 12px;
+  background: #00120a;
+}
+
+.authTabs button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #7c9488;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.authTabs button.selected {
+  background: #05c98a;
+  color: #00160f;
+  font-weight: 900;
+  box-shadow: 0 3px 14px rgba(5, 201, 138, 0.3);
+}
+
+.portalAuthForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+}
+
+.authField {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.authField > span,
+.portalFieldLabel {
+  min-height: 14px;
+  color: #8fa69c;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-align: left;
+}
+
+.authField i {
+  color: #05c98a;
+  font-style: normal;
+}
+
+.authField input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1.5px solid #0f4a37;
+  border-radius: 11px;
+  outline: 0;
+  background: #00120a;
+  color: #ffffff;
+  font-size: 14.5px;
+  font-weight: 600;
+  transition: border-color .2s, box-shadow .2s;
+  box-sizing: border-box;
+}
+
+.authField input::placeholder {
+  color: #587168;
+}
+
+.authField input:focus {
+  border-color: #05c98a;
+  box-shadow: 0 0 0 3px rgba(5, 201, 138, 0.16);
+}
+
+.passwordLabelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+
+.authPasswordControl {
+  position: relative;
+  display: block;
+}
+
+.authPasswordControl input {
+  padding-right: 48px;
+}
+
+.authPasswordToggle {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: #7c9488;
+  cursor: pointer;
+}
+
+.authPasswordToggle:hover,
+.authPasswordToggle:focus-visible {
+  color: #05c98a;
+}
+
+.authPasswordToggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.inlineFormLink,
+.backToSignIn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #05c98a;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.rememberStation {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 2px;
+  color: #8da499;
+  font-size: 13px;
+  cursor: pointer;
+  font-weight: 600;
+  text-align: left;
+}
+
+.rememberStation input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #05c98a;
+  cursor: pointer;
+}
+
+.portalSubmit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 11px;
+  background: #05c98a;
+  color: #00160f;
+  font-size: 14.5px;
+  font-weight: 900;
+  letter-spacing: .03em;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(5, 201, 138, 0.3);
+  transition: all .2s;
+  width: 100%;
+}
+
+.portalSubmit svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.5;
+}
+
+.portalSubmit:hover {
+  transform: translateY(-1px);
+  background: #17d99b;
+}
+
+.portalSubmit:disabled {
+  transform: none;
+  cursor: wait;
+  opacity: .65;
+}
+
+.portalOr {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  color: #6b8277;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: .05em;
+  white-space: nowrap;
+}
+
+.portalOr::before,
+.portalOr::after {
+  height: 1px;
+  flex: 1;
+  background: #0f4232;
+  content: "";
+}
+
+.portalGoogleButton {
+  display: flex;
+  width: 100%;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1.5px solid #0f4735;
+  border-radius: 11px;
+  background: #00120a;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all .2s;
+}
+
+.portalGoogleButton:hover {
+  border-color: #05c98a;
+  background: #032b1f;
+}
+
+.portalRegisterPrompt {
+  margin: 20px 0 0;
+  color: #8da499;
+  font-size: 13px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.portalRegisterPrompt button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #05c98a;
+  font-size: inherit;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.portalMessage {
+  margin: 12px 0 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: left;
+}
+
+.portalMessage.error {
+  border: 1px solid #7f2b23;
+  background: #3b1713;
+  color: #ffb8b0;
+}
+
+.portalMessage.success {
+  border: 1px solid #0e523b;
+  background: #042d20;
+  color: #8de0b4;
+}
+
+/* =========================================================
+   FULL-SCREEN REGISTRATION MODE (Hides Left Panel)
+   ========================================================= */
+.authPage.signup-active {
+  display: block !important;
+  overflow-y: auto !important;
+}
+
+.authPage.signup-active .authPortal {
+  display: block !important;
+  height: auto !important;
+  min-height: 100vh !important;
+}
+
+.authPage.signup-active .portalIntro {
+  display: none !important;
+}
+
+.authPage.signup-active .portalFormPanel {
+  width: 100vw !important;
+  max-width: 100vw !important;
+  min-height: 100vh !important;
+  padding: 30px 16px !important;
+  box-sizing: border-box !important;
+}
+
+.authPage.signup-active .portalFormContent {
+  width: min(820px, 92vw) !important;
+  max-width: 820px !important;
+  margin: 0 auto !important;
+  padding: 32px 40px !important;
+}
+
+@media (max-width: 1024px) {
+  .authPortal {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================
+   MOBILE VIEW - Compact Login Box (Desktop untouched)
+   ========================================================= */
+@media (max-width: 800px) {
+  .authPage {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .authPortal {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .portalIntro {
+    display: none;
+  }
+
+  .portalPromise {
+    display: none;
+  }
+
+  .portalFormPanel {
+    height: auto;
+    min-height: 100dvh;
+    padding: 16px 14px;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+  }
+
+  .signinPanel .portalFormContent {
+    width: min(360px, 100%);
+    padding: 20px 18px;
+    border-radius: 16px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  }
+
+  .signinPanel .portalFormContent:hover {
+    transform: none;
+    border-width: 1.5px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  }
+
+  .portalFormHeading {
+    margin-bottom: 14px;
+  }
+
+  .portalFormHeading h2 {
+    font-size: 20px;
+    margin-bottom: 4px;
+  }
+
+  .portalFormHeading p {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .authTabs {
+    margin-bottom: 14px;
+    padding: 4px;
+    gap: 6px;
+    border-radius: 10px;
+  }
+
+  .authTabs button {
+    min-height: 34px;
+    font-size: 12.5px;
+    border-radius: 8px;
+  }
+
+  .portalAuthForm {
+    gap: 10px;
+  }
+
+  .authField {
+    gap: 4px;
+  }
+
+  .authField > span,
+  .portalFieldLabel {
+    font-size: 10.5px;
+  }
+
+  .authField input,
+  .signupFields .authField input {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 13.5px;
+    border-radius: 9px;
+  }
+
+  .authPasswordControl input {
+    padding-right: 40px;
+  }
+
+  .authPasswordToggle {
+    right: 10px;
+  }
+
+  .inlineFormLink,
+  .backToSignIn {
+    font-size: 11.5px;
+  }
+
+  .rememberStation {
+    margin: 2px 0;
+    font-size: 11.5px;
+    gap: 8px;
+  }
+
+  .rememberStation input {
+    width: 14px;
+    height: 14px;
+  }
+
+  .portalSubmit,
+  .signupForm .portalSubmit {
+    min-height: 40px;
+    margin-top: 4px;
+    font-size: 13px;
+    border-radius: 9px;
+  }
+
+  .portalSubmit svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .portalOr {
+    margin: 12px 0;
+    font-size: 10px;
+  }
+
+  .portalGoogleButton {
+    min-height: 40px;
+    font-size: 13px;
+    gap: 10px;
+    border-radius: 9px;
+  }
+
+  .portalRegisterPrompt {
+    margin: 12px 0 0;
+    font-size: 12px;
+  }
+
+  .portalMessage {
+    margin-top: 10px;
+    padding: 9px 12px;
+    font-size: 12px;
+  }
+
+  /* Compact Registration Mode on Mobile */
+  .authPage.signup-active .portalFormPanel {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 100dvh !important;
+    padding: 16px 12px 24px !important;
+  }
+
+  .authPage.signup-active .portalFormContent {
+    width: min(400px, 100%) !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    padding: 20px 16px !important;
+    border-radius: 16px !important;
+  }
+
+  .signupForm {
+    overflow-y: visible;
+    padding-right: 0;
+    gap: 10px;
+  }
+
+  .signupFields {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .portalFormPanel {
+    padding: 12px;
+  }
+
+  .signinPanel .portalFormContent {
+    width: min(336px, 100%);
+    padding: 18px 15px;
+  }
+
+  .portalFormHeading h2 {
+    font-size: 19px;
+  }
+}
+`;
 
 function GoogleIcon() {
   return (
@@ -384,6 +1319,7 @@ export default function LoginScreen({ onLoginSuccess }) {
 
   return (
     <main className={`authPage lg-auth-page ${currentView === 'signup' ? 'signup-active' : ''}`}>
+      <style>{LOGIN_SCREEN_STYLES}</style>
       <section className={`authPortal lg-auth-portal${currentView === 'signup' ? ' signupMode lg-signup-mode' : ''}`} aria-label="Orders24 restaurant portal">
         <aside className="portalIntro lg-portal-intro">
           <div className="portalIntroContent lg-portal-intro-content">
