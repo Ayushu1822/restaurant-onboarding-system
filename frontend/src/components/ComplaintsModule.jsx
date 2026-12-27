@@ -106,48 +106,48 @@ const UI_CSS = `
   .cm-root{padding:20px !important}
 }
 
-/* ---------- mobile view only (web/desktop untouched) ---------- */
+/* ---------- ultra-compact mobile view only (web/desktop untouched) ---------- */
 @media (max-width:640px){
-  .cm-root{padding:10px !important}
+  .cm-root{padding:6px !important}
 
-  /* Compact 3x2 metric boxes */
-  .cm-metrics{grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:7px !important;margin-bottom:12px !important}
-  .cm-metric{padding:8px 9px !important;border-radius:11px !important;gap:3px !important;border-top-width:3px !important}
+  /* Ultra-compact 3x2 metric boxes */
+  .cm-metrics{grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:5px !important;margin-bottom:8px !important}
+  .cm-metric{padding:5px 7px !important;border-radius:8px !important;gap:1px !important;border-top-width:3px !important}
   .cm-metric:hover{transform:none}
-  .cm-metric-title{font-size:8.5px !important;letter-spacing:0.2px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .cm-metric-val{font-size:17px !important;line-height:1.15 !important}
+  .cm-metric-title{font-size:7.5px !important;letter-spacing:0.1px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cm-metric-val{font-size:14px !important;line-height:1.15 !important}
 
-  /* Compact search & action row */
-  .cm-top{flex-direction:column;align-items:stretch !important;gap:8px !important;margin-bottom:10px !important}
-  .cm-search-wrap{min-width:0 !important;width:100% !important}
-  .cm-search-input{padding:9px 12px !important;font-size:12px !important;border-radius:10px !important}
-  .cm-top .cm-btn-primary{width:100%;padding:10px 14px !important;font-size:12px !important;border-radius:10px !important}
+  /* Ultra-compact search & action row */
+  .cm-top{flex-direction:row;align-items:center !important;gap:6px !important;margin-bottom:7px !important;flex-wrap:nowrap !important}
+  .cm-search-wrap{min-width:0 !important;flex:1 1 auto !important}
+  .cm-search-input{padding:7px 10px !important;font-size:11px !important;border-radius:8px !important}
+  .cm-top .cm-btn-primary{flex-shrink:0;width:auto !important;padding:7px 10px !important;font-size:10.5px !important;border-radius:8px !important;white-space:nowrap}
 
-  /* Compact filters & dates */
-  .cm-filters{padding:9px !important;gap:7px !important;margin-bottom:12px !important;border-radius:12px !important}
-  .cm-filters select{flex:1 1 calc(33.33% - 6px);min-width:0;padding:7px 6px !important;font-size:11px !important;border-radius:9px !important}
-  .cm-dates{margin-left:0 !important;width:100%;gap:6px !important}
-  .cm-dates input{flex:1;min-width:0;padding:7px 8px !important;font-size:11px !important;border-radius:9px !important}
-  .cm-dates span{font-size:10px !important}
+  /* Ultra-compact filters & dates */
+  .cm-filters{padding:6px !important;gap:5px !important;margin-bottom:8px !important;border-radius:9px !important}
+  .cm-filters select{flex:1 1 calc(33.33% - 4px);min-width:0;padding:5px 4px !important;font-size:10px !important;border-radius:7px !important}
+  .cm-dates{margin-left:0 !important;width:100%;gap:4px !important}
+  .cm-dates input{flex:1;min-width:0;padding:5px 6px !important;font-size:10px !important;border-radius:7px !important}
+  .cm-dates span{font-size:9.5px !important}
 
-  /* Compact complaint cards */
-  .cm-grid{grid-template-columns:1fr !important;gap:10px !important}
-  .cm-card{padding:11px 12px !important;border-radius:12px !important;border-left-width:4px !important}
+  /* Ultra-compact complaint cards */
+  .cm-grid{grid-template-columns:1fr !important;gap:6px !important}
+  .cm-card{padding:7px 9px !important;border-radius:9px !important;border-left-width:3px !important;box-shadow:0 1px 4px rgba(15,23,42,0.04) !important}
   .cm-card:hover{transform:none}
-  .cm-card-head{margin-bottom:6px !important;gap:6px !important}
-  .cm-cid{font-size:10px !important}
-  .cm-oid{font-size:13.5px !important;margin:1px 0 !important}
-  .cm-status{font-size:10px !important;padding:4px 7px !important;border-radius:8px !important}
-  .cm-customer{font-size:11.5px !important;margin-bottom:8px !important}
-  .cm-tags{gap:5px !important;margin-bottom:9px !important}
-  .cm-tag{padding:3px 8px !important;font-size:10px !important}
-  .cm-notes-box{font-size:11px !important;padding:7px 9px !important;border-radius:8px !important;margin-bottom:9px !important;line-height:1.35 !important}
-  .cm-card-foot{font-size:10.5px !important;padding-top:8px !important;gap:6px !important}
-  .cm-chip-btn{padding:3px 7px !important;font-size:10.5px !important;border-radius:7px !important}
+  .cm-card-head{margin-bottom:3px !important;gap:4px !important;align-items:center !important;flex-wrap:nowrap !important}
+  .cm-cid{font-size:9px !important;display:inline;margin-right:5px}
+  .cm-oid{font-size:11.5px !important;margin:0 !important;display:inline}
+  .cm-status{font-size:9px !important;padding:2px 5px !important;border-radius:6px !important;flex-shrink:0}
+  .cm-customer{font-size:10.5px !important;margin-bottom:5px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cm-tags{gap:4px !important;margin-bottom:5px !important}
+  .cm-tag{padding:1.5px 6px !important;font-size:9px !important}
+  .cm-notes-box{font-size:10px !important;padding:4px 7px !important;border-radius:6px !important;margin-bottom:5px !important;line-height:1.3 !important;max-height:38px;overflow:hidden}
+  .cm-card-foot{font-size:9.5px !important;padding-top:5px !important;gap:4px !important}
+  .cm-chip-btn{padding:2px 6px !important;font-size:9.5px !important;border-radius:6px !important}
 
   /* Compact empty state */
-  .cm-empty{padding:32px 14px !important;border-radius:12px !important;font-size:12px !important}
-  .cm-empty .cm-bob{font-size:28px !important}
+  .cm-empty{padding:24px 12px !important;border-radius:10px !important;font-size:11px !important}
+  .cm-empty .cm-bob{font-size:24px !important}
 
   /* Full-page app screen for modals on mobile */
   .cm-overlay{
@@ -164,35 +164,35 @@ const UI_CSS = `
     animation:cm-page-in .24s cubic-bezier(.2,.8,.2,1) !important
   }
   .cm-modal-head{
-    flex-shrink:0;margin-bottom:0 !important;padding:12px 14px !important;
+    flex-shrink:0;margin-bottom:0 !important;padding:10px 12px !important;
     border-bottom:1px solid #e2e8f0;background:#fff
   }
-  .cm-modal-head h3{font-size:15px !important}
+  .cm-modal-head h3{font-size:14px !important}
   .cm-modal-form{
     flex:1 1 auto;min-height:0;gap:0 !important
   }
   .cm-modal-fields{
     flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;
-    padding:12px 14px 18px !important;gap:10px !important
+    padding:10px 12px 14px !important;gap:8px !important
   }
   .cm-modal-actions{
-    flex-shrink:0;margin-top:0 !important;gap:8px !important;
-    padding:10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    flex-shrink:0;margin-top:0 !important;gap:6px !important;
+    padding:8px 12px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
     border-top:1px solid #e2e8f0;background:#fff
   }
-  .cm-modal-actions button{padding:11px !important;font-size:12.5px !important;border-radius:10px !important}
-  .cm-modal label{font-size:10px !important;margin-bottom:4px !important}
+  .cm-modal-actions button{padding:9px !important;font-size:11.5px !important;border-radius:8px !important}
+  .cm-modal label{font-size:9.5px !important;margin-bottom:3px !important}
   .cm-modal input,.cm-modal select,.cm-modal textarea{
-    padding:9px 11px !important;font-size:12px !important;border-radius:10px !important
+    padding:8px 9px !important;font-size:11.5px !important;border-radius:8px !important
   }
-  .cm-modal textarea{height:70px !important}
-  .cm-comment-meta{font-size:11.5px !important;margin-bottom:4px !important}
+  .cm-modal textarea{height:64px !important}
+  .cm-comment-meta{font-size:11px !important;margin-bottom:3px !important}
   .cm-comment-history{
-    font-size:11.5px !important;padding:10px !important;border-radius:10px !important;
+    font-size:11px !important;padding:8px !important;border-radius:8px !important;
     max-height:180px !important;margin-bottom:4px !important
   }
-  .cm-dd-item{padding:8px 10px !important;font-size:11px !important}
-  .cm-toast{bottom:14px;font-size:11.5px;padding:8px 12px}
+  .cm-dd-item{padding:7px 9px !important;font-size:10.5px !important}
+  .cm-toast{bottom:12px;font-size:11px;padding:8px 12px}
 }
 
 /* ---------- accessibility ---------- */

@@ -610,11 +610,11 @@ export default function CustomersModule() {
 
   const getInitial = (name) => (name || '?').trim().charAt(0).toUpperCase();
 
-  // Portaled Add/Edit Modal
+  // Portaled Add/Edit Modal (Full-Page Screen on Mobile)
   const formModalNode = showModal
     ? createPortal(
         <div
-          className="cs-portal-root"
+          className="cs-portal-root cs-form-overlay"
           style={styles.modalOverlay}
           role="dialog"
           aria-modal="true"
@@ -623,12 +623,14 @@ export default function CustomersModule() {
         >
           <form
             ref={formModalRef}
+            className="cs-form-modal"
             onSubmit={handleSaveCustomer}
             onClick={(e) => e.stopPropagation()}
             style={styles.modalCard}
             noValidate
           >
             <div
+              className="cs-modal-head"
               style={{
                 display: 'flex',
                 justifyContent: 'space-between',
@@ -652,121 +654,123 @@ export default function CustomersModule() {
               </button>
             </div>
 
-            {formError && (
-              <div style={styles.inlineAlert} role="alert">
-                {formError}
-              </div>
-            )}
+            <div className="cs-modal-body">
+              {formError && (
+                <div style={styles.inlineAlert} role="alert">
+                  {formError}
+                </div>
+              )}
 
-            <label style={styles.label} htmlFor="cs-cust-name">
-              {t('posCustomerNameRequired')}
-            </label>
-            <input
-              id="cs-cust-name"
-              type="text"
-              style={styles.input}
-              placeholder={t('posFullNamePlaceholder')}
-              value={formData.customerName}
-              onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
-              required
-            />
+              <label style={styles.label} htmlFor="cs-cust-name">
+                {t('posCustomerNameRequired')}
+              </label>
+              <input
+                id="cs-cust-name"
+                type="text"
+                style={styles.input}
+                placeholder={t('posFullNamePlaceholder')}
+                value={formData.customerName}
+                onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
+                required
+              />
 
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-              <div style={{ flex: '1 1 140px' }}>
-                <label style={styles.label} htmlFor="cs-cust-gender">
-                  {t('posGenderLabel')}
-                </label>
-                <select
-                  id="cs-cust-gender"
-                  style={styles.input}
-                  value={formData.gender}
-                  onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                >
-                  <option value="Male">{t('posGenderMale')}</option>
-                  <option value="Female">{t('posGenderFemale')}</option>
-                  <option value="Other">{t('posGenderOther')}</option>
-                </select>
+              <div className="cs-field-pair" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                <div style={{ flex: '1 1 140px' }}>
+                  <label style={styles.label} htmlFor="cs-cust-gender">
+                    {t('posGenderLabel')}
+                  </label>
+                  <select
+                    id="cs-cust-gender"
+                    style={styles.input}
+                    value={formData.gender}
+                    onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
+                  >
+                    <option value="Male">{t('posGenderMale')}</option>
+                    <option value="Female">{t('posGenderFemale')}</option>
+                    <option value="Other">{t('posGenderOther')}</option>
+                  </select>
+                </div>
+
+                <div style={{ flex: '1 1 140px' }}>
+                  <label style={styles.label} htmlFor="cs-cust-age">
+                    {t('posAgeGroupLabel')}
+                  </label>
+                  <select
+                    id="cs-cust-age"
+                    style={styles.input}
+                    value={formData.ageGroup}
+                    onChange={(e) => setFormData({ ...formData, ageGroup: e.target.value })}
+                  >
+                    {AGE_GROUPS.map((ag) => (
+                      <option key={ag} value={ag}>
+                        {ag} {t('csYearsWord')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              <div style={{ flex: '1 1 140px' }}>
-                <label style={styles.label} htmlFor="cs-cust-age">
-                  {t('posAgeGroupLabel')}
-                </label>
-                <select
-                  id="cs-cust-age"
-                  style={styles.input}
-                  value={formData.ageGroup}
-                  onChange={(e) => setFormData({ ...formData, ageGroup: e.target.value })}
-                >
-                  {AGE_GROUPS.map((ag) => (
-                    <option key={ag} value={ag}>
-                      {ag} {t('csYearsWord')}
-                    </option>
-                  ))}
-                </select>
+              <div className="cs-field-pair" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                <div style={{ flex: '1 1 140px' }}>
+                  <label style={styles.label} htmlFor="cs-cust-food">
+                    {t('posPreferredFoodLabel')}
+                  </label>
+                  <select
+                    id="cs-cust-food"
+                    style={styles.input}
+                    value={formData.preferredFood}
+                    onChange={(e) => setFormData({ ...formData, preferredFood: e.target.value })}
+                  >
+                    <option value="Veg">{t('posFoodVeg')}</option>
+                    <option value="Non-Veg">{t('posFoodNonVeg')}</option>
+                    <option value="Vegan">{t('posFoodVegan')}</option>
+                    <option value="Eggetarian">{t('posFoodEggetarian')}</option>
+                  </select>
+                </div>
+
+                <div style={{ flex: '1 1 140px' }}>
+                  <label style={styles.label} htmlFor="cs-cust-phone">
+                    {t('posPhoneNumberRequired')}
+                  </label>
+                  <input
+                    id="cs-cust-phone"
+                    type="tel"
+                    style={styles.input}
+                    placeholder={t('posTenDigitMobile')}
+                    value={formData.customerPhone}
+                    onChange={(e) =>
+                      setFormData({ ...formData, customerPhone: e.target.value })
+                    }
+                    required
+                  />
+                </div>
               </div>
+
+              <label style={styles.label} htmlFor="cs-cust-email">
+                {t('posEmailAddressLabel')}
+              </label>
+              <input
+                id="cs-cust-email"
+                type="email"
+                style={styles.input}
+                placeholder="customer@email.com"
+                value={formData.customerEmail}
+                onChange={(e) => setFormData({ ...formData, customerEmail: e.target.value })}
+              />
+
+              <label style={styles.label} htmlFor="cs-cust-addr">
+                {t('receiptDeliveryAddress')}
+              </label>
+              <textarea
+                id="cs-cust-addr"
+                style={{ ...styles.input, height: '65px', resize: 'none' }}
+                placeholder={t('posAddressPlaceholder')}
+                value={formData.address}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+              />
             </div>
 
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-              <div style={{ flex: '1 1 140px' }}>
-                <label style={styles.label} htmlFor="cs-cust-food">
-                  {t('posPreferredFoodLabel')}
-                </label>
-                <select
-                  id="cs-cust-food"
-                  style={styles.input}
-                  value={formData.preferredFood}
-                  onChange={(e) => setFormData({ ...formData, preferredFood: e.target.value })}
-                >
-                  <option value="Veg">{t('posFoodVeg')}</option>
-                  <option value="Non-Veg">{t('posFoodNonVeg')}</option>
-                  <option value="Vegan">{t('posFoodVegan')}</option>
-                  <option value="Eggetarian">{t('posFoodEggetarian')}</option>
-                </select>
-              </div>
-
-              <div style={{ flex: '1 1 140px' }}>
-                <label style={styles.label} htmlFor="cs-cust-phone">
-                  {t('posPhoneNumberRequired')}
-                </label>
-                <input
-                  id="cs-cust-phone"
-                  type="tel"
-                  style={styles.input}
-                  placeholder={t('posTenDigitMobile')}
-                  value={formData.customerPhone}
-                  onChange={(e) =>
-                    setFormData({ ...formData, customerPhone: e.target.value })
-                  }
-                  required
-                />
-              </div>
-            </div>
-
-            <label style={styles.label} htmlFor="cs-cust-email">
-              {t('posEmailAddressLabel')}
-            </label>
-            <input
-              id="cs-cust-email"
-              type="email"
-              style={styles.input}
-              placeholder="customer@email.com"
-              value={formData.customerEmail}
-              onChange={(e) => setFormData({ ...formData, customerEmail: e.target.value })}
-            />
-
-            <label style={styles.label} htmlFor="cs-cust-addr">
-              {t('receiptDeliveryAddress')}
-            </label>
-            <textarea
-              id="cs-cust-addr"
-              style={{ ...styles.input, height: '65px', resize: 'none' }}
-              placeholder={t('posAddressPlaceholder')}
-              value={formData.address}
-              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-            />
-
-            <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+            <div className="cs-modal-actions" style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
               <button type="submit" style={styles.saveCustomerBtn}>
                 {editingCustomer ? 'Update Profile' : t('csSaveProfileBtn')}
               </button>
@@ -780,11 +784,11 @@ export default function CustomersModule() {
       )
     : null;
 
-  // Portaled Delete Confirmation Modal
+  // Portaled Delete Confirmation Modal (App-Level Dialog)
   const confirmModalNode = confirmDialog
     ? createPortal(
         <div
-          className="cs-portal-root"
+          className="cs-portal-root cs-confirm-overlay"
           style={styles.modalOverlay}
           role="dialog"
           aria-modal="true"
@@ -793,6 +797,7 @@ export default function CustomersModule() {
         >
           <div
             ref={confirmModalRef}
+            className="cs-confirm-card"
             style={{ ...styles.modalCard, width: 'min(420px, 100%)' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -820,6 +825,7 @@ export default function CustomersModule() {
               </button>
             </div>
             <p
+              className="cs-confirm-msg"
               style={{
                 margin: '0 0 20px 0',
                 fontSize: '14px',
@@ -830,7 +836,7 @@ export default function CustomersModule() {
             >
               {confirmDialog.message}
             </p>
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+            <div className="cs-confirm-actions" style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
               <button type="button" onClick={closeConfirmDialog} style={styles.cancelModalBtn}>
                 {t('cancelBtn')}
               </button>
@@ -852,6 +858,11 @@ export default function CustomersModule() {
     <div style={styles.container} className="mu-root cs-root">
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap');
+
+        @keyframes cs-page-in {
+          from { transform: translateX(100%); }
+          to { transform: none; }
+        }
 
         .cs-root, .cs-portal-root {
           color-scheme: light;
@@ -913,6 +924,281 @@ export default function CustomersModule() {
           font-weight: 800;
           color: #0f172a;
         }
+
+        /* Mobile card list is completely hidden on web/desktop */
+        .cs-mobile-list {
+          display: none;
+        }
+
+        /* ---------- ultra-compact mobile view only (web/desktop untouched) ---------- */
+        @media (max-width: 640px) {
+          .cs-root {
+            padding: 6px !important;
+          }
+
+          /* Ultra-compact header & actions */
+          .cs-header-row {
+            flex-direction: column !important;
+            align-items: stretch !important;
+            gap: 5px !important;
+            margin-bottom: 8px !important;
+          }
+          .cs-search-group {
+            width: 100% !important;
+            gap: 3px !important;
+            flex-direction: column !important;
+            align-items: stretch !important;
+          }
+          .cs-search-input {
+            width: 100% !important;
+            padding: 7px 10px !important;
+            font-size: 11px !important;
+            border-radius: 8px !important;
+            box-sizing: border-box !important;
+          }
+          .cs-profile-count {
+            font-size: 10px !important;
+            color: #475569 !important;
+          }
+          .cs-kbd-hint {
+            display: none !important;
+          }
+          .cs-actions-group {
+            width: 100% !important;
+            display: grid !important;
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            gap: 5px !important;
+          }
+          .cs-secondary-btn,
+          .cs-primary-btn {
+            padding: 6px 4px !important;
+            font-size: 10px !important;
+            border-radius: 7px !important;
+            text-align: center !important;
+            white-space: nowrap !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+          }
+
+          /* Swap wide table for ultra-compact mobile cards */
+          .cs-table-card {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            border-radius: 0 !important;
+            overflow: visible !important;
+          }
+          .cs-desktop-table {
+            display: none !important;
+          }
+          .cs-mobile-list {
+            display: flex !important;
+            flex-direction: column;
+            gap: 5px;
+          }
+          .cs-mobile-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 6px 8px;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+          }
+          .cs-mc-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+          }
+          .cs-mc-user {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+          }
+          .cs-mc-avatar {
+            width: 20px !important;
+            height: 20px !important;
+            font-size: 9.5px !important;
+          }
+          .cs-mc-name-row {
+            display: flex;
+            align-items: baseline;
+            gap: 5px;
+            min-width: 0;
+            flex-wrap: nowrap;
+          }
+          .cs-mc-name {
+            font-size: 11.5px;
+            font-weight: 800;
+            color: #0f172a;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .cs-mc-phone {
+            font-size: 10px;
+            font-weight: 700;
+            color: #475569;
+            white-space: nowrap;
+            flex-shrink: 0;
+          }
+          .cs-mc-badge {
+            padding: 1px 5px !important;
+            font-size: 8.5px !important;
+            line-height: 1.3 !important;
+          }
+          .cs-mc-details {
+            font-size: 9.5px;
+            font-weight: 600;
+            color: #64748b;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .cs-mc-foot {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            padding-top: 4px;
+            border-top: 1px solid #f1f5f9;
+          }
+          .cs-mc-meta {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            min-width: 0;
+          }
+          .cs-mc-chip {
+            background: #f1f5f9;
+            color: #334155;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            padding: 1px 4px;
+            font-size: 9px;
+            font-weight: 700;
+            white-space: nowrap;
+          }
+          .cs-mc-actions {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+          }
+          .cs-mc-btn {
+            padding: 2px 6px !important;
+            font-size: 9.5px !important;
+            border-radius: 5px !important;
+            line-height: 1.3 !important;
+          }
+          .cs-state-box {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 24px 12px !important;
+            font-size: 11px !important;
+          }
+
+          /* Full-page app screen for Add/Edit modal on mobile */
+          .cs-form-overlay {
+            align-items: stretch !important;
+            justify-content: stretch !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+          }
+          .cs-form-modal {
+            width: 100vw !important;
+            max-width: none !important;
+            height: 100dvh !important;
+            max-height: 100dvh !important;
+            border-radius: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            overflow: hidden !important;
+            display: flex !important;
+            flex-direction: column !important;
+            animation: cs-page-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+          }
+          .cs-modal-head {
+            flex-shrink: 0;
+            margin-bottom: 0 !important;
+            padding: 10px 12px !important;
+            border-bottom: 1px solid #e2e8f0;
+            background: #ffffff;
+          }
+          .cs-modal-head h3 {
+            font-size: 14px !important;
+          }
+          .cs-modal-body {
+            flex: 1 1 auto;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 10px 12px 14px !important;
+          }
+          .cs-modal-body label {
+            font-size: 10px !important;
+            margin-bottom: 3px !important;
+          }
+          .cs-modal-body input,
+          .cs-modal-body select,
+          .cs-modal-body textarea {
+            padding: 8px 9px !important;
+            font-size: 11.5px !important;
+            border-radius: 8px !important;
+            margin-bottom: 8px !important;
+          }
+          .cs-field-pair {
+            gap: 6px !important;
+          }
+          .cs-field-pair > div {
+            flex: 1 1 calc(50% - 3px) !important;
+            min-width: 0 !important;
+          }
+          .cs-modal-actions {
+            flex-shrink: 0;
+            margin-top: 0 !important;
+            gap: 6px !important;
+            padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+            border-top: 1px solid #e2e8f0;
+            background: #ffffff;
+          }
+          .cs-modal-actions button {
+            padding: 9px !important;
+            font-size: 11.5px !important;
+            border-radius: 8px !important;
+          }
+
+          /* Compact in-app confirm dialog & toast on mobile */
+          .cs-confirm-card {
+            padding: 14px !important;
+            border-radius: 12px !important;
+          }
+          .cs-confirm-card h3 {
+            font-size: 14px !important;
+          }
+          .cs-confirm-msg {
+            font-size: 11.5px !important;
+            margin-bottom: 12px !important;
+          }
+          .cs-confirm-actions button {
+            padding: 8px 10px !important;
+            font-size: 11px !important;
+          }
+          .cs-toast {
+            left: 10px !important;
+            right: 10px !important;
+            bottom: 12px !important;
+            font-size: 11px !important;
+            padding: 8px 12px !important;
+            text-align: center !important;
+          }
+        }
       `}</style>
 
       {/* Hidden CSV File Input */}
@@ -925,8 +1211,8 @@ export default function CustomersModule() {
       />
 
       {/* Header Bar */}
-      <div style={styles.headerRow}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, flexWrap: 'wrap' }}>
+      <div className="cs-header-row" style={styles.headerRow}>
+        <div className="cs-search-group" style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, flexWrap: 'wrap' }}>
           <input
             type="text"
             aria-label={t('csSearchPlaceholder')}
@@ -936,12 +1222,12 @@ export default function CustomersModule() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
-          <span style={styles.profileCount}>
+          <span className="cs-profile-count" style={styles.profileCount}>
             {t('csProfilesRegistered').replace('{count}', String(customers.length))}
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <div className="cs-actions-group" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <div className="cs-kbd-hint" aria-label="Keyboard navigation shortcuts">
             <span>
               ⌨️ <kbd>Tab</kbd> Navigate
@@ -962,6 +1248,7 @@ export default function CustomersModule() {
 
           <button
             type="button"
+            className="cs-secondary-btn"
             onClick={handleDownloadSampleCsv}
             onMouseEnter={() => setHoveredBtn('sample')}
             onMouseLeave={() => setHoveredBtn(null)}
@@ -975,6 +1262,7 @@ export default function CustomersModule() {
 
           <button
             type="button"
+            className="cs-secondary-btn"
             disabled={importingCsv}
             onClick={handleTriggerCsvUpload}
             onMouseEnter={() => setHoveredBtn('upload')}
@@ -990,6 +1278,7 @@ export default function CustomersModule() {
 
           <button
             type="button"
+            className="cs-primary-btn"
             onClick={openAddModal}
             onMouseEnter={() => setHoveredBtn('add')}
             onMouseLeave={() => setHoveredBtn(null)}
@@ -1007,134 +1296,213 @@ export default function CustomersModule() {
         </div>
       </div>
 
-      {/* CRM Table */}
-      <div style={styles.tableCard}>
+      {/* CRM Table (Desktop) & Ultra-Compact Cards (Mobile) */}
+      <div className="cs-table-card" style={styles.tableCard}>
         {loading ? (
-          <div style={{ padding: '50px', textAlign: 'center', color: '#1e293b', fontWeight: '700' }}>
+          <div className="cs-state-box" style={{ padding: '50px', textAlign: 'center', color: '#1e293b', fontWeight: '700' }}>
             <div className="mu-spinner" />
             <div style={{ marginTop: '12px' }}>{t('csLoadingProfiles')}</div>
           </div>
         ) : filteredCustomers.length === 0 ? (
-          <div style={{ padding: '60px', textAlign: 'center', color: '#334155', fontWeight: '700' }}>
+          <div className="cs-state-box" style={{ padding: '60px', textAlign: 'center', color: '#334155', fontWeight: '700' }}>
             <div style={{ fontSize: '40px', marginBottom: '8px' }}>👥</div>
             {t('csNoCustomersFound')}
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={styles.table}>
-              <thead>
-                <tr style={styles.thRow}>
-                  <th style={styles.th}>{t('mnNameCol').toUpperCase()}</th>
-                  <th style={styles.th}>{t('posGenderLabel').toUpperCase()}</th>
-                  <th style={styles.th}>{t('posAgeGroupLabel').toUpperCase()}</th>
-                  <th style={styles.th}>{t('posPreferredFoodLabel').toUpperCase()}</th>
-                  <th style={styles.th}>{t('tbPhoneUpper')}</th>
-                  <th style={styles.th}>{t('emailLoginId').split(' ')[0].toUpperCase()}</th>
-                  <th style={styles.th}>
-                    {t('smAreaLabel').toUpperCase()} / {t('csAddressColUpper')}
-                  </th>
-                  <th style={{ ...styles.th, textAlign: 'center' }}>
-                    {t('rpActionsCol').toUpperCase()}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredCustomers.map((c, index) => {
-                  const foodStyle = getFoodBadgeStyle(c.preferredFood);
-                  const isHovered = hoveredRow === index;
-                  const cName = getLocalizedField(c, 'customerName') || c.customerName;
-                  const cAddr = getLocalizedField(c, 'address') || c.address;
+          <>
+            {/* Desktop Table View (untouched) */}
+            <div className="cs-desktop-table" style={{ overflowX: 'auto' }}>
+              <table style={styles.table}>
+                <thead>
+                  <tr style={styles.thRow}>
+                    <th style={styles.th}>{t('mnNameCol').toUpperCase()}</th>
+                    <th style={styles.th}>{t('posGenderLabel').toUpperCase()}</th>
+                    <th style={styles.th}>{t('posAgeGroupLabel').toUpperCase()}</th>
+                    <th style={styles.th}>{t('posPreferredFoodLabel').toUpperCase()}</th>
+                    <th style={styles.th}>{t('tbPhoneUpper')}</th>
+                    <th style={styles.th}>{t('emailLoginId').split(' ')[0].toUpperCase()}</th>
+                    <th style={styles.th}>
+                      {t('smAreaLabel').toUpperCase()} / {t('csAddressColUpper')}
+                    </th>
+                    <th style={{ ...styles.th, textAlign: 'center' }}>
+                      {t('rpActionsCol').toUpperCase()}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredCustomers.map((c, index) => {
+                    const foodStyle = getFoodBadgeStyle(c.preferredFood);
+                    const isHovered = hoveredRow === index;
+                    const cName = getLocalizedField(c, 'customerName') || c.customerName;
+                    const cAddr = getLocalizedField(c, 'address') || c.address;
 
-                  return (
-                    <tr
-                      key={getCustomerId(c) || c.customerPhone || index}
-                      onMouseEnter={() => setHoveredRow(index)}
-                      onMouseLeave={() => setHoveredRow(null)}
-                      style={{
-                        ...styles.tr,
-                        background: isHovered ? '#f1f5f9' : '#ffffff'
-                      }}
-                    >
-                      <td style={{ ...styles.td, fontWeight: '800', color: '#0f172a' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <span style={styles.avatar}>{getInitial(cName)}</span>
-                          <span>{cName}</span>
-                        </div>
-                      </td>
-                      <td style={{ ...styles.td, color: '#1e293b', fontWeight: '700' }}>
-                        {formatGender(c.gender)}
-                      </td>
-                      <td style={styles.td}>
-                        <span style={styles.ageBadge}>{c.ageGroup || '—'}</span>
-                      </td>
-                      <td style={styles.td}>
-                        {c.preferredFood && (
-                          <span
-                            style={{
-                              ...styles.badge,
-                              background: foodStyle.bg,
-                              color: foodStyle.text,
-                              borderColor: foodStyle.border
-                            }}
-                          >
-                            {formatFood(c.preferredFood)}
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ ...styles.td, color: '#0f172a', fontWeight: '800' }}>
-                        {c.customerPhone || '—'}
-                      </td>
-                      <td style={{ ...styles.td, color: '#1e293b', fontWeight: '600' }}>
-                        {c.customerEmail || '—'}
-                      </td>
-                      <td
+                    return (
+                      <tr
+                        key={getCustomerId(c) || c.customerPhone || index}
+                        onMouseEnter={() => setHoveredRow(index)}
+                        onMouseLeave={() => setHoveredRow(null)}
                         style={{
-                          ...styles.td,
-                          color: '#334155',
-                          fontWeight: '600',
-                          maxWidth: '200px',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis'
+                          ...styles.tr,
+                          background: isHovered ? '#f1f5f9' : '#ffffff'
                         }}
                       >
-                        {cAddr || '—'}
-                      </td>
-                      <td style={{ ...styles.td, textAlign: 'center' }}>
-                        <div
+                        <td style={{ ...styles.td, fontWeight: '800', color: '#0f172a' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <span style={styles.avatar}>{getInitial(cName)}</span>
+                            <span>{cName}</span>
+                          </div>
+                        </td>
+                        <td style={{ ...styles.td, color: '#1e293b', fontWeight: '700' }}>
+                          {formatGender(c.gender)}
+                        </td>
+                        <td style={styles.td}>
+                          <span style={styles.ageBadge}>{c.ageGroup || '—'}</span>
+                        </td>
+                        <td style={styles.td}>
+                          {c.preferredFood && (
+                            <span
+                              style={{
+                                ...styles.badge,
+                                background: foodStyle.bg,
+                                color: foodStyle.text,
+                                borderColor: foodStyle.border
+                              }}
+                            >
+                              {formatFood(c.preferredFood)}
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ ...styles.td, color: '#0f172a', fontWeight: '800' }}>
+                          {c.customerPhone || '—'}
+                        </td>
+                        <td style={{ ...styles.td, color: '#1e293b', fontWeight: '600' }}>
+                          {c.customerEmail || '—'}
+                        </td>
+                        <td
                           style={{
-                            display: 'inline-flex',
-                            gap: '8px',
-                            alignItems: 'center',
-                            justifyContent: 'center'
+                            ...styles.td,
+                            color: '#334155',
+                            fontWeight: '600',
+                            maxWidth: '200px',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
                           }}
                         >
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(c)}
-                            title={`Edit ${cName || 'customer'}`}
-                            aria-label={`Edit ${cName || 'customer'}`}
-                            style={styles.editRowBtn}
+                          {cAddr || '—'}
+                        </td>
+                        <td style={{ ...styles.td, textAlign: 'center' }}>
+                          <div
+                            style={{
+                              display: 'inline-flex',
+                              gap: '8px',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}
                           >
-                            ✏️ Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => requestDeleteCustomer(c, cName)}
-                            title={t('csDeleteProfileTitle')}
-                            aria-label={`Delete ${cName || 'customer'}`}
-                            style={styles.deleteRowBtn}
-                          >
-                            🗑️ {t('tbDeleteBtn')}
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(c)}
+                              title={`Edit ${cName || 'customer'}`}
+                              aria-label={`Edit ${cName || 'customer'}`}
+                              style={styles.editRowBtn}
+                            >
+                              ✏️ Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => requestDeleteCustomer(c, cName)}
+                              title={t('csDeleteProfileTitle')}
+                              aria-label={`Delete ${cName || 'customer'}`}
+                              style={styles.deleteRowBtn}
+                            >
+                              🗑️ {t('tbDeleteBtn')}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Ultra-Compact Mobile Cards View (<= 640px only) */}
+            <div className="cs-mobile-list">
+              {filteredCustomers.map((c, index) => {
+                const foodStyle = getFoodBadgeStyle(c.preferredFood);
+                const cName = getLocalizedField(c, 'customerName') || c.customerName;
+                const cAddr = getLocalizedField(c, 'address') || c.address;
+
+                return (
+                  <div
+                    key={getCustomerId(c) || c.customerPhone || index}
+                    className="cs-mobile-card"
+                  >
+                    <div className="cs-mc-top">
+                      <div className="cs-mc-user">
+                        <span className="cs-mc-avatar" style={styles.avatar}>
+                          {getInitial(cName)}
+                        </span>
+                        <div className="cs-mc-name-row">
+                          <span className="cs-mc-name">{cName}</span>
+                          <span className="cs-mc-phone">· {c.customerPhone || '—'}</span>
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </div>
+                      {c.preferredFood && (
+                        <span
+                          className="cs-mc-badge"
+                          style={{
+                            ...styles.badge,
+                            background: foodStyle.bg,
+                            color: foodStyle.text,
+                            borderColor: foodStyle.border,
+                            flexShrink: 0
+                          }}
+                        >
+                          {formatFood(c.preferredFood)}
+                        </span>
+                      )}
+                    </div>
+
+                    {(c.customerEmail || cAddr) && (
+                      <div className="cs-mc-details">
+                        {[c.customerEmail, cAddr].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+
+                    <div className="cs-mc-foot">
+                      <div className="cs-mc-meta">
+                        <span className="cs-mc-chip">{formatGender(c.gender)}</span>
+                        {c.ageGroup && <span className="cs-mc-chip">{c.ageGroup}</span>}
+                      </div>
+
+                      <div className="cs-mc-actions">
+                        <button
+                          type="button"
+                          className="cs-mc-btn"
+                          onClick={() => openEditModal(c)}
+                          aria-label={`Edit ${cName || 'customer'}`}
+                          style={styles.editRowBtn}
+                        >
+                          ✏️ Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="cs-mc-btn"
+                          onClick={() => requestDeleteCustomer(c, cName)}
+                          aria-label={`Delete ${cName || 'customer'}`}
+                          style={styles.deleteRowBtn}
+                        >
+                          🗑️ {t('tbDeleteBtn')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
 
@@ -1147,6 +1515,7 @@ export default function CustomersModule() {
           <div
             role="status"
             aria-live="polite"
+            className="cs-toast"
             style={{
               ...styles.toast,
               ...(toast.type === 'error' ? styles.toastError : {})
