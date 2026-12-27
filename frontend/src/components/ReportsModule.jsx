@@ -55,6 +55,64 @@ function getOrderLifecycle(o) {
   return 'ACTIVE';
 }
 
+// Normalized Payment Mode helper (matches Order.java -> paymentMethod)
+function getPaymentMode(o) {
+  const raw = String(o?.paymentMethod || o?.paymentMode || o?.payment_method || '')
+    .trim()
+    .toUpperCase();
+  if (!raw) return 'UNKNOWN';
+  if (raw.includes('UPI') || raw.includes('GPAY') || raw.includes('PHONEPE') || raw.includes('PAYTM') || raw.includes('QR')) {
+    return 'UPI';
+  }
+  if (raw.includes('CASH') || raw === 'COD' || raw.includes('DELIVERY')) {
+    return 'CASH';
+  }
+  if (raw.includes('CARD') || raw.includes('CREDIT') || raw.includes('DEBIT')) {
+    return 'CARD';
+  }
+  if (raw.includes('ONLINE') || raw.includes('RAZORPAY') || raw.includes('STRIPE') || raw.includes('NET') || raw.includes('WALLET')) {
+    return 'ONLINE';
+  }
+  return raw;
+}
+
+function formatPaymentMode(o) {
+  const raw = String(o?.paymentMethod || o?.paymentMode || o?.payment_method || '').trim();
+  if (!raw) return 'Not Set';
+  const mode = getPaymentMode(o);
+  if (mode === 'UPI') return 'UPI';
+  if (mode === 'CASH') return 'Cash';
+  if (mode === 'CARD') return 'Card';
+  if (mode === 'ONLINE') return 'Online';
+  return raw;
+}
+
+// Normalized Payment Status helper (matches Order.java -> paymentStatus)
+function getPaymentStatus(o) {
+  const raw = String(o?.paymentStatus || o?.payment_status || '')
+    .trim()
+    .toUpperCase();
+  if (!raw) return 'PENDING';
+  if (raw.includes('PAID') || raw.includes('SETTLED') || raw.includes('SUCCESS') || raw.includes('CAPTURED') || raw === 'COMPLETED') {
+    return 'PAID';
+  }
+  if (raw.includes('REFUND')) {
+    return 'REFUNDED';
+  }
+  if (raw.includes('FAIL') || raw.includes('DECLIN') || raw.includes('CANCEL')) {
+    return 'FAILED';
+  }
+  return 'PENDING';
+}
+
+function formatPaymentStatus(o) {
+  const st = getPaymentStatus(o);
+  if (st === 'PAID') return 'Paid';
+  if (st === 'REFUNDED') return 'Refunded';
+  if (st === 'FAILED') return 'Failed';
+  return 'Pending';
+}
+
 // Accurate multi-field timestamp parser (returns null if no valid timestamp exists)
 function parseOrderTimestamp(order) {
   const raw =
@@ -94,6 +152,68 @@ function parseOrderTimestamp(order) {
   ts = ts.replace(/\.(\d{3})\d+/, '.$1');
   const d = new Date(ts);
   return isNaN(d.getTime()) ? null : d;
+}
+
+// Consistent IST timestamp formatter for display, print & export
+function formatOrderTimestamp(order) {
+  const d = parseOrderTimestamp(order);
+  if (d) {
+    return d.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    });
+  }
+  return order?.timestamp ? String(order.timestamp) : '—';
+}
+
+// Reusable multi-criteria sorter for Active & Past Orders
+function sortOrdersList(list, sortBy) {
+  const paymentStatusRank = { PENDING: 1, FAILED: 2, PAID: 3, REFUNDED: 4 };
+  const arr = [...list];
+
+  arr.sort((a, b) => {
+    const ta = parseOrderTimestamp(a)?.getTime() || 0;
+    const tb = parseOrderTimestamp(b)?.getTime() || 0;
+
+    switch (sortBy) {
+      case 'TIME_ASC':
+        return ta - tb;
+      case 'STATUS_ASC': {
+        const sa = String(a?.status || '').toLowerCase();
+        const sb = String(b?.status || '').toLowerCase();
+        return sa.localeCompare(sb) || tb - ta;
+      }
+      case 'PAYMENT_MODE_ASC': {
+        const ma = formatPaymentMode(a).toLowerCase();
+        const mb = formatPaymentMode(b).toLowerCase();
+        return ma.localeCompare(mb) || tb - ta;
+      }
+      case 'PAYMENT_STATUS_PENDING': {
+        const ra = paymentStatusRank[getPaymentStatus(a)] || 99;
+        const rb = paymentStatusRank[getPaymentStatus(b)] || 99;
+        return ra - rb || tb - ta;
+      }
+      case 'PAYMENT_STATUS_PAID': {
+        const ra = paymentStatusRank[getPaymentStatus(a)] || 99;
+        const rb = paymentStatusRank[getPaymentStatus(b)] || 99;
+        return rb - ra || tb - ta;
+      }
+      case 'AMOUNT_DESC':
+        return (Number(b?.totalAmount) || 0) - (Number(a?.totalAmount) || 0);
+      case 'AMOUNT_ASC':
+        return (Number(a?.totalAmount) || 0) - (Number(b?.totalAmount) || 0);
+      case 'TIME_DESC':
+      default:
+        return tb - ta;
+    }
+  });
+
+  return arr;
 }
 
 // Build time-series buckets for the Area & Bar Graphs based on the selected date range
@@ -230,16 +350,28 @@ export default function ReportsModule({ orders: parentOrders }) {
     }
   });
 
-  // Filter States
+  // Section 1: Active Orders Filters & Sort
   const [orderChannelFilter, setOrderChannelFilter] = useState('ALL');
   const [activeDateRange, setActiveDateRange] = useState('all');
+  const [activeStatusFilter, setActiveStatusFilter] = useState('ALL');
+  const [activePaymentModeFilter, setActivePaymentModeFilter] = useState('ALL');
+  const [activePaymentStatusFilter, setActivePaymentStatusFilter] = useState('ALL');
+  const [activeSortBy, setActiveSortBy] = useState('TIME_DESC');
 
+  // Section 2: Past Orders Filters & Sort
   const [historyDateRange, setHistoryDateRange] = useState('all');
   const [historyChannelFilter, setHistoryChannelFilter] = useState('ALL');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState('ALL');
+  const [historyPaymentModeFilter, setHistoryPaymentModeFilter] = useState('ALL');
+  const [historyPaymentStatusFilter, setHistoryPaymentStatusFilter] = useState('ALL');
+  const [historySortBy, setHistorySortBy] = useState('TIME_DESC');
 
+  // Section 4: Analytics Filters
   const [analyticsDateRange, setAnalyticsDateRange] = useState('today');
   const [analyticsCategoryFilter, setAnalyticsCategoryFilter] = useState('ALL');
   const [analyticsStatusFilter, setAnalyticsStatusFilter] = useState('ALL');
+  const [analyticsPaymentModeFilter, setAnalyticsPaymentModeFilter] = useState('ALL');
+  const [analyticsPaymentStatusFilter, setAnalyticsPaymentStatusFilter] = useState('ALL');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCustomerHistory, setSelectedCustomerHistory] = useState(null);
@@ -413,40 +545,151 @@ export default function ReportsModule({ orders: parentOrders }) {
     return `name:${lower}`;
   };
 
-  // SECTION 1: Active Orders (excludes Completed & Rejected)
-  const activeBreakdownOrders = orders.filter((o) => {
-    if (getOrderLifecycle(o) !== 'ACTIVE') return false;
+  // Dynamic status options so any custom backend status is selectable
+  const activeStatusOptions = Array.from(
+    new Set([
+      'New',
+      'Accepted',
+      'Preparing',
+      'Ready',
+      ...orders
+        .filter((o) => getOrderLifecycle(o) === 'ACTIVE')
+        .map((o) => String(o.status || 'New').trim())
+    ])
+  );
 
-    const orderDate = parseOrderTimestamp(o);
-    if (!checkDateMatch(orderDate, activeDateRange)) return false;
+  const historyStatusOptions = Array.from(
+    new Set([
+      'Completed',
+      'Delivered',
+      'Picked Up',
+      'Settled',
+      'Served',
+      ...orders
+        .filter((o) => getOrderLifecycle(o) === 'COMPLETED')
+        .map((o) => String(o.status || 'Completed').trim())
+    ])
+  );
 
-    const bucket = getOrderBucket(o);
-    const matchesChannel = orderChannelFilter === 'ALL' || bucket === orderChannelFilter;
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    orderChannelFilter !== 'ALL' ||
+    activeDateRange !== 'all' ||
+    activeStatusFilter !== 'ALL' ||
+    activePaymentModeFilter !== 'ALL' ||
+    activePaymentStatusFilter !== 'ALL' ||
+    activeSortBy !== 'TIME_DESC';
 
-    let matchesSearch = true;
-    if (searchQuery.trim() !== '') {
-      const q = searchQuery.toLowerCase();
-      const cName = (o.customerName || '').toLowerCase();
-      const oId = (o.displayId || o.orderId || '').toLowerCase();
-      const phone = String(o.customerPhone || o.phone || '').toLowerCase();
-      matchesSearch = cName.includes(q) || oId.includes(q) || phone.includes(q);
-    }
+  const resetActiveFilters = () => {
+    setSearchQuery('');
+    setOrderChannelFilter('ALL');
+    setActiveDateRange('all');
+    setActiveStatusFilter('ALL');
+    setActivePaymentModeFilter('ALL');
+    setActivePaymentStatusFilter('ALL');
+    setActiveSortBy('TIME_DESC');
+  };
 
-    return matchesChannel && matchesSearch;
-  });
+  const hasHistoryFilters =
+    historyChannelFilter !== 'ALL' ||
+    historyDateRange !== 'all' ||
+    historyStatusFilter !== 'ALL' ||
+    historyPaymentModeFilter !== 'ALL' ||
+    historyPaymentStatusFilter !== 'ALL' ||
+    historySortBy !== 'TIME_DESC';
 
-  // SECTION 2: Past Completed Orders
-  const completedHistoryOrders = orders.filter((o) => {
-    if (getOrderLifecycle(o) !== 'COMPLETED') return false;
+  const resetHistoryFilters = () => {
+    setHistoryChannelFilter('ALL');
+    setHistoryDateRange('all');
+    setHistoryStatusFilter('ALL');
+    setHistoryPaymentModeFilter('ALL');
+    setHistoryPaymentStatusFilter('ALL');
+    setHistorySortBy('TIME_DESC');
+  };
 
-    const orderDate = parseOrderTimestamp(o);
-    const matchesDate = checkDateMatch(orderDate, historyDateRange);
+  // SECTION 1: Active Orders (excludes Completed & Rejected) + Filters + Sort
+  const activeBreakdownOrders = sortOrdersList(
+    orders.filter((o) => {
+      if (getOrderLifecycle(o) !== 'ACTIVE') return false;
 
-    const bucket = getOrderBucket(o);
-    const matchesChannel = historyChannelFilter === 'ALL' || bucket === historyChannelFilter;
+      const orderDate = parseOrderTimestamp(o);
+      if (!checkDateMatch(orderDate, activeDateRange)) return false;
 
-    return matchesDate && matchesChannel;
-  });
+      const bucket = getOrderBucket(o);
+      if (orderChannelFilter !== 'ALL' && bucket !== orderChannelFilter) return false;
+
+      const st = String(o.status || 'New').trim().toLowerCase();
+      if (activeStatusFilter !== 'ALL' && st !== activeStatusFilter.toLowerCase()) return false;
+
+      if (
+        activePaymentModeFilter !== 'ALL' &&
+        getPaymentMode(o) !== activePaymentModeFilter
+      ) {
+        return false;
+      }
+
+      if (
+        activePaymentStatusFilter !== 'ALL' &&
+        getPaymentStatus(o) !== activePaymentStatusFilter
+      ) {
+        return false;
+      }
+
+      if (searchQuery.trim() !== '') {
+        const q = searchQuery.toLowerCase();
+        const cName = (o.customerName || '').toLowerCase();
+        const oId = (o.displayId || o.orderId || '').toLowerCase();
+        const phone = String(o.customerPhone || o.phone || '').toLowerCase();
+        const payMode = formatPaymentMode(o).toLowerCase();
+        const payStatus = formatPaymentStatus(o).toLowerCase();
+        if (
+          !cName.includes(q) &&
+          !oId.includes(q) &&
+          !phone.includes(q) &&
+          !payMode.includes(q) &&
+          !payStatus.includes(q)
+        ) {
+          return false;
+        }
+      }
+
+      return true;
+    }),
+    activeSortBy
+  );
+
+  // SECTION 2: Past Completed Orders + Filters + Sort
+  const completedHistoryOrders = sortOrdersList(
+    orders.filter((o) => {
+      if (getOrderLifecycle(o) !== 'COMPLETED') return false;
+
+      const orderDate = parseOrderTimestamp(o);
+      if (!checkDateMatch(orderDate, historyDateRange)) return false;
+
+      const bucket = getOrderBucket(o);
+      if (historyChannelFilter !== 'ALL' && bucket !== historyChannelFilter) return false;
+
+      const st = String(o.status || 'Completed').trim().toLowerCase();
+      if (historyStatusFilter !== 'ALL' && st !== historyStatusFilter.toLowerCase()) return false;
+
+      if (
+        historyPaymentModeFilter !== 'ALL' &&
+        getPaymentMode(o) !== historyPaymentModeFilter
+      ) {
+        return false;
+      }
+
+      if (
+        historyPaymentStatusFilter !== 'ALL' &&
+        getPaymentStatus(o) !== historyPaymentStatusFilter
+      ) {
+        return false;
+      }
+
+      return true;
+    }),
+    historySortBy
+  );
 
   // SECTION 4: Revenue Distribution & Analytics (excludes Rejected)
   const analyticsOrders = orders.filter((o) => {
@@ -460,6 +703,20 @@ export default function ReportsModule({ orders: parentOrders }) {
 
     const bucket = getOrderBucket(o);
     if (analyticsCategoryFilter !== 'ALL' && bucket !== analyticsCategoryFilter) return false;
+
+    if (
+      analyticsPaymentModeFilter !== 'ALL' &&
+      getPaymentMode(o) !== analyticsPaymentModeFilter
+    ) {
+      return false;
+    }
+
+    if (
+      analyticsPaymentStatusFilter !== 'ALL' &&
+      getPaymentStatus(o) !== analyticsPaymentStatusFilter
+    ) {
+      return false;
+    }
 
     return true;
   });
@@ -569,9 +826,9 @@ export default function ReportsModule({ orders: parentOrders }) {
     1
   );
 
-  // Customer History Lookup Map
+  // Customer History Lookup Map (sorted newest first)
   const customerHistoryMap = {};
-  orders.forEach((o) => {
+  sortOrdersList(orders, 'TIME_DESC').forEach((o) => {
     const key = getCustomerHistoryKey(o);
     if (!customerHistoryMap[key]) customerHistoryMap[key] = [];
     customerHistoryMap[key].push(o);
@@ -579,13 +836,7 @@ export default function ReportsModule({ orders: parentOrders }) {
 
   // Thermal Receipt Printer Utility
   const printSingleReceipt = (o) => {
-    const parsedDate = parseOrderTimestamp(o);
-    const dateStr =
-      o.timestamp ||
-      (parsedDate
-        ? parsedDate.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
-        : new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }));
-
+    const dateStr = formatOrderTimestamp(o);
     const items = o.items || o.orderItems || [];
     const toggles = receiptConfig.toggles || {};
 
@@ -634,6 +885,7 @@ export default function ReportsModule({ orders: parentOrders }) {
           <div><strong>${t('receiptCustomer')}:</strong> ${o.customerName || t('kdsWalkIn')}</div>
           <div><strong>${t('rpChannelCol')}:</strong> ${translateDbValue(o.channel || 'COUNTER')}</div>
           <div><strong>${t('rpStatusCol')}:</strong> ${translateDbValue(o.status || 'Completed')}</div>
+          <div><strong>Payment:</strong> ${formatPaymentMode(o)} (${formatPaymentStatus(o)})</div>
           <div class="line"></div>
           <div class="bold" style="margin-bottom: 6px;">${t('receiptItemsHeading')}:</div>
           ${itemsHtml}
@@ -664,18 +916,17 @@ export default function ReportsModule({ orders: parentOrders }) {
 
     const rowsHtml = dataList
       .map((o) => {
-        const parsedDate = parseOrderTimestamp(o);
-        const tsDisplay =
-          o.timestamp ||
-          (parsedDate ? parsedDate.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '');
+        const tsDisplay = formatOrderTimestamp(o);
         return `
       <tr>
         <td style="border: 1px solid #cbd5e1; padding: 8px; mso-number-format:'\\@';">${o.displayId || o.orderId || ''}</td>
+        <td style="border: 1px solid #cbd5e1; padding: 8px;">${tsDisplay}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px;">${o.customerName || t('kdsWalkIn')}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px;">${translateDbValue(o.channel || 'COUNTER')}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px;">${translateDbValue(o.status || '')}</td>
+        <td style="border: 1px solid #cbd5e1; padding: 8px;">${formatPaymentMode(o)}</td>
+        <td style="border: 1px solid #cbd5e1; padding: 8px;">${formatPaymentStatus(o)}</td>
         <td style="border: 1px solid #cbd5e1; padding: 8px; mso-number-format:'Currency';">₹${o.totalAmount || 0}</td>
-        <td style="border: 1px solid #cbd5e1; padding: 8px;">${tsDisplay}</td>
       </tr>
     `;
       })
@@ -685,11 +936,13 @@ export default function ReportsModule({ orders: parentOrders }) {
       rowsHtml,
       `
         <th>${t('receiptOrderId')}</th>
+        <th>${t('rpTimestampCol')}</th>
         <th>${t('rpCustomerNameCol')}</th>
         <th>${t('rpChannelCol')}</th>
         <th>${t('rpStatusCol')}</th>
+        <th>Payment Mode</th>
+        <th>Payment Status</th>
         <th>${t('rpTotalAmountCol')}</th>
-        <th>${t('rpTimestampCol')}</th>
       `,
       filename
     );
@@ -764,7 +1017,7 @@ export default function ReportsModule({ orders: parentOrders }) {
 
   // Simple Print for Active Orders
   const printSimpleActiveOrders = () => {
-    let printWin = window.open('', '_blank', 'width=800,height=600');
+    let printWin = window.open('', '_blank', 'width=900,height=650');
     if (!printWin) return;
 
     const rowsHtml = activeBreakdownOrders
@@ -772,9 +1025,11 @@ export default function ReportsModule({ orders: parentOrders }) {
         (o) => `
       <tr>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${o.displayId || o.orderId}</td>
+        <td style="padding: 10px; border-bottom: 1px solid #ddd;">${formatOrderTimestamp(o)}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${o.customerName || t('kdsWalkIn')}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${translateDbValue(o.channel || 'COUNTER')}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${translateDbValue(o.status || 'New')}</td>
+        <td style="padding: 10px; border-bottom: 1px solid #ddd;">${formatPaymentMode(o)} (${formatPaymentStatus(o)})</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd; font-weight: bold;">₹${o.totalAmount || 0}</td>
       </tr>
     `
@@ -787,13 +1042,15 @@ export default function ReportsModule({ orders: parentOrders }) {
         <body style="font-family: 'Inter', sans-serif; padding: 30px; color: #1e293b;">
           <h2 style="margin-bottom: 5px;">${receiptConfig.restaurantName} - ${t('rpActiveOrdersPrintTitle')}</h2>
           <p style="color: #64748b; font-size: 13px; margin-bottom: 20px;">${t('rpGeneratedOnLabel')}: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} (IST)</p>
-          <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 14px;">
+          <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
             <thead>
               <tr style="background: #f1f5f9; border-bottom: 2px solid #cbd5e1;">
                 <th style="padding: 10px;">${t('receiptOrderId')}</th>
+                <th style="padding: 10px;">${t('rpTimestampCol')}</th>
                 <th style="padding: 10px;">${t('receiptCustomer')}</th>
                 <th style="padding: 10px;">${t('rpChannelCol')}</th>
                 <th style="padding: 10px;">${t('rpStatusCol')}</th>
+                <th style="padding: 10px;">Payment</th>
                 <th style="padding: 10px;">${t('total')}</th>
               </tr>
             </thead>
@@ -810,7 +1067,7 @@ export default function ReportsModule({ orders: parentOrders }) {
   };
 
   const printBulkHistory = () => {
-    let printWin = window.open('', '_blank', 'width=800,height=600');
+    let printWin = window.open('', '_blank', 'width=900,height=650');
     if (!printWin) return;
 
     const rowsHtml = completedHistoryOrders
@@ -818,9 +1075,11 @@ export default function ReportsModule({ orders: parentOrders }) {
         (o) => `
       <tr>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${o.displayId || o.orderId}</td>
+        <td style="padding: 10px; border-bottom: 1px solid #ddd;">${formatOrderTimestamp(o)}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${o.customerName || t('kdsWalkIn')}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${translateDbValue(o.channel || 'COUNTER')}</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd;">${translateDbValue(o.status || 'Completed')}</td>
+        <td style="padding: 10px; border-bottom: 1px solid #ddd;">${formatPaymentMode(o)} (${formatPaymentStatus(o)})</td>
         <td style="padding: 10px; border-bottom: 1px solid #ddd; font-weight: bold;">₹${o.totalAmount || 0}</td>
       </tr>
     `
@@ -833,13 +1092,15 @@ export default function ReportsModule({ orders: parentOrders }) {
         <body style="font-family: 'Inter', sans-serif; padding: 30px; color: #1e293b;">
           <h2 style="margin-bottom: 5px;">${receiptConfig.restaurantName} - ${t('rpCompletedHistoryPrintTitle')}</h2>
           <p style="color: #64748b; font-size: 13px; margin-bottom: 20px;">${t('rpGeneratedOnLabel')}: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} (IST)</p>
-          <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 14px;">
+          <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
             <thead>
               <tr style="background: #f1f5f9; border-bottom: 2px solid #cbd5e1;">
                 <th style="padding: 10px;">${t('receiptOrderId')}</th>
+                <th style="padding: 10px;">${t('rpTimestampCol')}</th>
                 <th style="padding: 10px;">${t('receiptCustomer')}</th>
                 <th style="padding: 10px;">${t('rpChannelCol')}</th>
                 <th style="padding: 10px;">${t('rpStatusCol')}</th>
+                <th style="padding: 10px;">Payment</th>
                 <th style="padding: 10px;">${t('total')}</th>
               </tr>
             </thead>
@@ -931,6 +1192,19 @@ export default function ReportsModule({ orders: parentOrders }) {
     }, 250);
   };
 
+  const renderPaymentStatusPill = (order) => {
+    const st = getPaymentStatus(order);
+    const cls =
+      st === 'PAID'
+        ? 'is-paid'
+        : st === 'FAILED'
+          ? 'is-failed'
+          : st === 'REFUNDED'
+            ? 'is-refunded'
+            : 'is-pending';
+    return <span className={`rp-pay-status ${cls}`}>{formatPaymentStatus(order)}</span>;
+  };
+
   return (
     <div className="rp">
       <style>{css}</style>
@@ -1011,6 +1285,44 @@ export default function ReportsModule({ orders: parentOrders }) {
               <option value="WEB">Web Orders</option>
             </select>
             <select
+              aria-label="Filter active orders by status"
+              value={activeStatusFilter}
+              onChange={(e) => setActiveStatusFilter(e.target.value)}
+              className="rp-select"
+            >
+              <option value="ALL">All Statuses</option>
+              {activeStatusOptions.map((st) => (
+                <option key={st} value={st}>
+                  {translateDbValue(st)}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter active orders by payment mode"
+              value={activePaymentModeFilter}
+              onChange={(e) => setActivePaymentModeFilter(e.target.value)}
+              className="rp-select"
+            >
+              <option value="ALL">All Payment Modes</option>
+              <option value="CASH">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="CARD">Card</option>
+              <option value="ONLINE">Online</option>
+              <option value="UNKNOWN">Not Set</option>
+            </select>
+            <select
+              aria-label="Filter active orders by payment status"
+              value={activePaymentStatusFilter}
+              onChange={(e) => setActivePaymentStatusFilter(e.target.value)}
+              className="rp-select"
+            >
+              <option value="ALL">All Payment Status</option>
+              <option value="PAID">Paid</option>
+              <option value="PENDING">Pending / Unpaid</option>
+              <option value="FAILED">Failed</option>
+              <option value="REFUNDED">Refunded</option>
+            </select>
+            <select
               aria-label="Filter active orders by date"
               value={activeDateRange}
               onChange={(e) => setActiveDateRange(e.target.value)}
@@ -1023,6 +1335,30 @@ export default function ReportsModule({ orders: parentOrders }) {
               <option value="month">{t('rpRangeMonth')}</option>
               <option value="year">{t('rpRangeYear')}</option>
             </select>
+            <select
+              aria-label="Sort active orders"
+              value={activeSortBy}
+              onChange={(e) => setActiveSortBy(e.target.value)}
+              className="rp-select rp-select-sort"
+            >
+              <option value="TIME_DESC">Sort: Newest First</option>
+              <option value="TIME_ASC">Sort: Oldest First</option>
+              <option value="STATUS_ASC">Sort: Order Status</option>
+              <option value="PAYMENT_MODE_ASC">Sort: Payment Mode</option>
+              <option value="PAYMENT_STATUS_PENDING">Sort: Payment (Pending First)</option>
+              <option value="PAYMENT_STATUS_PAID">Sort: Payment (Paid First)</option>
+              <option value="AMOUNT_DESC">Sort: Amount (High → Low)</option>
+              <option value="AMOUNT_ASC">Sort: Amount (Low → High)</option>
+            </select>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetActiveFilters}
+                className="rp-reset-btn"
+              >
+                ↺ Reset
+              </button>
+            )}
           </div>
 
           {loading ? (
@@ -1035,9 +1371,11 @@ export default function ReportsModule({ orders: parentOrders }) {
                 <thead>
                   <tr>
                     <th>{t('receiptOrderId')}</th>
+                    <th>{t('rpTimestampCol')}</th>
                     <th>{t('receiptCustomer')}</th>
                     <th>{t('rpChannelTypeCol')}</th>
                     <th>{t('rpStatusCol')}</th>
+                    <th>Payment</th>
                     <th>{t('rpTotalAmountCol')}</th>
                     <th>{t('rpActionsCol')}</th>
                   </tr>
@@ -1051,6 +1389,7 @@ export default function ReportsModule({ orders: parentOrders }) {
                         <td>
                           <strong className="rp-strong">{o.displayId || o.orderId}</strong>
                         </td>
+                        <td className="rp-ts">🕒 {formatOrderTimestamp(o)}</td>
                         <td>{o.customerName || t('kdsWalkIn')}</td>
                         <td>
                           <span className="rp-badge">
@@ -1063,6 +1402,12 @@ export default function ReportsModule({ orders: parentOrders }) {
                           >
                             {translateDbValue(o.status || 'New')}
                           </span>
+                        </td>
+                        <td>
+                          <div className="rp-pay-cell">
+                            <span className="rp-pay-mode">{formatPaymentMode(o)}</span>
+                            {renderPaymentStatusPill(o)}
+                          </div>
                         </td>
                         <td className="rp-amount">₹{o.totalAmount || 0}</td>
                         <td>
@@ -1108,30 +1453,6 @@ export default function ReportsModule({ orders: parentOrders }) {
               <p className="rp-section-desc">{t('rpPastOrdersDesc')}</p>
             </div>
             <div className="rp-tools">
-              <select
-                aria-label="Filter past orders by channel"
-                value={historyChannelFilter}
-                onChange={(e) => setHistoryChannelFilter(e.target.value)}
-                className="rp-select"
-              >
-                <option value="ALL">{t('rpAllChannelsOpt')}</option>
-                <option value="TABLE">{t('rpTableOrdersOpt')}</option>
-                <option value="COUNTER">{t('rpCounterPosOpt')}</option>
-                <option value="WEB">Web Orders</option>
-              </select>
-              <select
-                aria-label="Filter past orders by date"
-                value={historyDateRange}
-                onChange={(e) => setHistoryDateRange(e.target.value)}
-                className="rp-select"
-              >
-                <option value="all">{t('rpAllTimeDefaultOpt')}</option>
-                <option value="today">{t('rpRangeToday')}</option>
-                <option value="yesterday">{t('rpRangeYesterday')}</option>
-                <option value="week">{t('rpRangeWeek')}</option>
-                <option value="month">{t('rpRangeMonth')}</option>
-                <option value="year">{t('rpRangeYear')}</option>
-              </select>
               <button
                 type="button"
                 onClick={() =>
@@ -1147,6 +1468,95 @@ export default function ReportsModule({ orders: parentOrders }) {
             </div>
           </div>
 
+          <div className="rp-filters">
+            <select
+              aria-label="Filter past orders by channel"
+              value={historyChannelFilter}
+              onChange={(e) => setHistoryChannelFilter(e.target.value)}
+              className="rp-select"
+            >
+              <option value="ALL">{t('rpAllChannelsOpt')}</option>
+              <option value="TABLE">{t('rpTableOrdersOpt')}</option>
+              <option value="COUNTER">{t('rpCounterPosOpt')}</option>
+              <option value="WEB">Web Orders</option>
+            </select>
+            <select
+              aria-label="Filter past orders by status"
+              value={historyStatusFilter}
+              onChange={(e) => setHistoryStatusFilter(e.target.value)}
+              className="rp-select"
+            >
+              <option value="ALL">All Statuses</option>
+              {historyStatusOptions.map((st) => (
+                <option key={st} value={st}>
+                  {translateDbValue(st)}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter past orders by payment mode"
+              value={historyPaymentModeFilter}
+              onChange={(e) => setHistoryPaymentModeFilter(e.target.value)}
+              className="rp-select"
+            >
+              <option value="ALL">All Payment Modes</option>
+              <option value="CASH">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="CARD">Card</option>
+              <option value="ONLINE">Online</option>
+              <option value="UNKNOWN">Not Set</option>
+            </select>
+            <select
+              aria-label="Filter past orders by payment status"
+              value={historyPaymentStatusFilter}
+              onChange={(e) => setHistoryPaymentStatusFilter(e.target.value)}
+              className="rp-select"
+            >
+              <option value="ALL">All Payment Status</option>
+              <option value="PAID">Paid</option>
+              <option value="PENDING">Pending / Unpaid</option>
+              <option value="FAILED">Failed</option>
+              <option value="REFUNDED">Refunded</option>
+            </select>
+            <select
+              aria-label="Filter past orders by date"
+              value={historyDateRange}
+              onChange={(e) => setHistoryDateRange(e.target.value)}
+              className="rp-select"
+            >
+              <option value="all">{t('rpAllTimeDefaultOpt')}</option>
+              <option value="today">{t('rpRangeToday')}</option>
+              <option value="yesterday">{t('rpRangeYesterday')}</option>
+              <option value="week">{t('rpRangeWeek')}</option>
+              <option value="month">{t('rpRangeMonth')}</option>
+              <option value="year">{t('rpRangeYear')}</option>
+            </select>
+            <select
+              aria-label="Sort past orders"
+              value={historySortBy}
+              onChange={(e) => setHistorySortBy(e.target.value)}
+              className="rp-select rp-select-sort"
+            >
+              <option value="TIME_DESC">Sort: Newest First</option>
+              <option value="TIME_ASC">Sort: Oldest First</option>
+              <option value="STATUS_ASC">Sort: Order Status</option>
+              <option value="PAYMENT_MODE_ASC">Sort: Payment Mode</option>
+              <option value="PAYMENT_STATUS_PENDING">Sort: Payment (Pending First)</option>
+              <option value="PAYMENT_STATUS_PAID">Sort: Payment (Paid First)</option>
+              <option value="AMOUNT_DESC">Sort: Amount (High → Low)</option>
+              <option value="AMOUNT_ASC">Sort: Amount (Low → High)</option>
+            </select>
+            {hasHistoryFilters && (
+              <button
+                type="button"
+                onClick={resetHistoryFilters}
+                className="rp-reset-btn"
+              >
+                ↺ Reset
+              </button>
+            )}
+          </div>
+
           {completedHistoryOrders.length === 0 ? (
             <div className="rp-empty">{t('rpNoPastCompletedOrders')}</div>
           ) : (
@@ -1155,6 +1565,7 @@ export default function ReportsModule({ orders: parentOrders }) {
                 <div key={o.orderId || o.displayId || idx} className="rp-hist-row">
                   <div className="rp-row-left">
                     <span className="rp-hist-id">{o.displayId || o.orderId}</span>
+                    <span className="rp-ts">🕒 {formatOrderTimestamp(o)}</span>
                     <span className="rp-badge">{translateDbValue(o.channel || 'COUNTER')}</span>
                     <span className="rp-hist-customer">
                       👤 {o.customerName || t('kdsWalkIn')}
@@ -1162,6 +1573,8 @@ export default function ReportsModule({ orders: parentOrders }) {
                     <span className="rp-hist-status">
                       {t('kdsStatusLabel')} {translateDbValue(o.status)}
                     </span>
+                    <span className="rp-pay-mode">{formatPaymentMode(o)}</span>
+                    {renderPaymentStatusPill(o)}
                   </div>
                   <div className="rp-row-right">
                     <span className="rp-hist-amount">₹{o.totalAmount || 0}</span>
@@ -1265,6 +1678,30 @@ export default function ReportsModule({ orders: parentOrders }) {
                 <option value="TABLE">{t('rpTableOrdersOpt')}</option>
                 <option value="COUNTER">{t('rpCounterPosOpt')}</option>
                 <option value="WEB">Web Orders</option>
+              </select>
+              <select
+                aria-label="Filter analytics by payment mode"
+                value={analyticsPaymentModeFilter}
+                onChange={(e) => setAnalyticsPaymentModeFilter(e.target.value)}
+                className="rp-select"
+              >
+                <option value="ALL">All Payment Modes</option>
+                <option value="CASH">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="CARD">Card</option>
+                <option value="ONLINE">Online</option>
+              </select>
+              <select
+                aria-label="Filter analytics by payment status"
+                value={analyticsPaymentStatusFilter}
+                onChange={(e) => setAnalyticsPaymentStatusFilter(e.target.value)}
+                className="rp-select"
+              >
+                <option value="ALL">All Payment Status</option>
+                <option value="PAID">Paid</option>
+                <option value="PENDING">Pending / Unpaid</option>
+                <option value="FAILED">Failed</option>
+                <option value="REFUNDED">Refunded</option>
               </select>
               <select
                 aria-label="Filter analytics by date range"
@@ -1643,8 +2080,9 @@ export default function ReportsModule({ orders: parentOrders }) {
                       <div className="rp-mr-id">
                         {pastOrder.displayId || pastOrder.orderId || t('orderWord')}
                       </div>
+                      <div className="rp-mr-ts">🕒 {formatOrderTimestamp(pastOrder)}</div>
                       <div className="rp-mr-status">
-                        {translateDbValue(pastOrder.status)}
+                        {translateDbValue(pastOrder.status)} · {formatPaymentMode(pastOrder)} ({formatPaymentStatus(pastOrder)})
                       </div>
                     </div>
                     <div className="rp-mr-right">
@@ -1825,15 +2263,15 @@ const css = `
 }
 .rp-history-btn:hover { background: #10b981; color: #fff; transform: translateY(-2px); }
 
-.rp-filters { display: flex; gap: 14px; margin-bottom: 22px; flex-wrap: wrap; align-items: center; }
+.rp-filters { display: flex; gap: 10px; margin-bottom: 22px; flex-wrap: wrap; align-items: center; }
 .rp-search {
   flex: 1;
-  min-width: 240px;
+  min-width: 220px;
   font-family: inherit;
-  padding: 13px 18px;
+  padding: 12px 16px;
   border-radius: 12px;
   border: 2px solid #d5dde8;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--ink);
   background: #f8fafc;
@@ -1842,32 +2280,73 @@ const css = `
 
 .rp-select {
   font-family: inherit;
-  padding: 13px 16px;
+  padding: 11px 14px;
   border-radius: 12px;
   border: 2px solid #d5dde8;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   background: #f8fafc;
   cursor: pointer;
   color: var(--ink-soft);
 }
 .rp-select:hover { border-color: #b6c3d4; background: #fff; }
+.rp-select-sort { border-color: #bfdbfe; background: #eff6ff; color: #1e3a8a; }
+
+.rp-reset-btn {
+  font-family: inherit;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.rp-reset-btn:hover { background: #dc2626; color: #fff; }
 
 .rp-table-wrap { overflow-x: auto; border-radius: 16px; border: 1px solid var(--line); }
-.rp-table { width: 100%; border-collapse: collapse; font-size: 15px; min-width: 680px; }
+.rp-table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 880px; }
 .rp-table thead tr { background: #f1f5f9; }
-.rp-table th { padding: 16px 18px; font-weight: 800; font-size: 14px; color: #475569; text-align: left; border-bottom: 2px solid var(--line); }
-.rp-table td { padding: 16px 18px; color: var(--ink-soft); font-weight: 700; border-bottom: 1px solid #eef2f7; }
+.rp-table th { padding: 15px 16px; font-weight: 800; font-size: 13px; color: #475569; text-align: left; border-bottom: 2px solid var(--line); white-space: nowrap; }
+.rp-table td { padding: 15px 16px; color: var(--ink-soft); font-weight: 700; border-bottom: 1px solid #eef2f7; }
 .rp-table tbody tr:hover { background: #eff6ff; }
 .rp-actions-cell { display: flex; gap: 8px; align-items: center; }
 
 .rp-strong { color: var(--ink); font-weight: 800; }
-.rp-amount { color: var(--green) !important; font-weight: 800 !important; font-size: 16px; }
+.rp-ts { font-size: 13px; font-weight: 700; color: var(--ink-faint); white-space: nowrap; }
+.rp-amount { color: var(--green) !important; font-weight: 800 !important; font-size: 16px; white-space: nowrap; }
 
-.rp-status { display: inline-block; padding: 5px 10px; border-radius: 999px; font-size: 13px; font-weight: 800; color: #b45309; background: #fef3c7; }
+.rp-status { display: inline-block; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; color: #b45309; background: #fef3c7; white-space: nowrap; }
 .rp-status.is-ready { color: var(--blue); background: #dbeafe; }
 
-.rp-badge { display: inline-block; background: #e0f2fe; color: #0369a1; padding: 5px 10px; border-radius: 8px; font-size: 13px; font-weight: 800; border: 1.5px solid #bae6fd; }
+.rp-badge { display: inline-block; background: #e0f2fe; color: #0369a1; padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 800; border: 1.5px solid #bae6fd; white-space: nowrap; }
+
+.rp-pay-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rp-pay-mode {
+  display: inline-block;
+  background: #eef2ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.rp-pay-status {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.rp-pay-status.is-paid { background: #d1fae5; color: #065f46; }
+.rp-pay-status.is-pending { background: #fef3c7; color: #92400e; }
+.rp-pay-status.is-failed { background: #fee2e2; color: #991b1b; }
+.rp-pay-status.is-refunded { background: #e2e8f0; color: #334155; }
 
 .rp-list { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 4px; }
 .rp-list-400 { max-height: 440px; }
@@ -1877,7 +2356,7 @@ const css = `
   background: #f8fafc;
   border: 1.5px solid var(--line);
   border-radius: 16px;
-  padding: 18px 22px;
+  padding: 16px 20px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1888,12 +2367,12 @@ const css = `
 .rp-hist-row:hover { border-color: var(--green); background: #f0fdf4; transform: translateY(-2px); }
 .rp-complaint-row:hover { border-color: #a7f3d0; background: #f0fdf9; }
 
-.rp-row-left { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.rp-row-right { display: flex; align-items: center; gap: 18px; }
-.rp-hist-id { font-weight: 800; color: var(--ink); font-size: 17px; }
-.rp-hist-customer { font-size: 15px; color: var(--ink-soft); font-weight: 700; }
-.rp-hist-status { font-size: 14px; color: var(--green); font-weight: 800; }
-.rp-hist-amount { font-weight: 800; color: var(--green); font-size: 19px; }
+.rp-row-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rp-row-right { display: flex; align-items: center; gap: 16px; }
+.rp-hist-id { font-weight: 800; color: var(--ink); font-size: 16px; }
+.rp-hist-customer { font-size: 14px; color: var(--ink-soft); font-weight: 700; }
+.rp-hist-status { font-size: 13px; color: var(--green); font-weight: 800; }
+.rp-hist-amount { font-weight: 800; color: var(--green); font-size: 18px; }
 
 .rp-complaint-type { background: #d1fae5; color: #065f46; padding: 5px 10px; border-radius: 8px; font-size: 13px; font-weight: 800; }
 .rp-closed { font-size: 13px; color: #10b981; font-weight: 800; }
@@ -2092,7 +2571,8 @@ const css = `
 .rp-modal-list-300 { max-height: 300px; }
 .rp-modal-row { background: #f8fafc; padding: 14px 18px; border-radius: 14px; border: 1.5px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .rp-mr-id { font-weight: 800; color: var(--ink); font-size: 16px; }
-.rp-mr-status { font-size: 13px; color: var(--ink-faint); font-weight: 700; margin-top: 3px; }
+.rp-mr-ts { font-size: 12px; color: var(--ink-faint); font-weight: 700; margin-top: 2px; }
+.rp-mr-status { font-size: 13px; color: var(--ink-soft); font-weight: 700; margin-top: 3px; }
 .rp-mr-right { text-align: right; }
 .rp-mr-amount { font-weight: 800; color: var(--green); font-size: 18px; }
 .rp-modal-close { width: 100%; font-family: inherit; padding: 14px; background: var(--ink); color: #fff; border: none; border-radius: 12px; font-weight: 800; cursor: pointer; font-size: 15px; }

@@ -21,11 +21,12 @@ const UI_CSS = `
 @keyframes cm-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes cm-fade{from{opacity:0}to{opacity:1}}
 @keyframes cm-pop{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:none}}
-@keyframes cm-sheet{from{transform:translateY(100%)}to{transform:none}}
+@keyframes cm-page-in{from{transform:translateX(100%)}to{transform:none}}
 @keyframes cm-numpop{0%{transform:scale(.8);opacity:.3}60%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}
 @keyframes cm-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 @keyframes cm-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes cm-drop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@keyframes cm-toast-in{from{opacity:0;transform:translate(-50%,14px)}to{opacity:1;transform:translate(-50%,0)}}
 
 /* ---------- entrance (only fades/slides in, never blocks hover transforms) ---------- */
 .cm-rise{animation:cm-rise .5s cubic-bezier(.2,.7,.2,1) backwards}
@@ -88,6 +89,14 @@ const UI_CSS = `
 .cm-overlay{animation:cm-fade .2s ease;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 .cm-modal{animation:cm-pop .3s cubic-bezier(.2,.9,.3,1.15) backwards}
 
+/* ---------- app-level toast (replaces browser-level popups) ---------- */
+.cm-toast{
+  position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:2000;
+  display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;
+  font-size:13px;font-weight:800;color:#fff;box-shadow:0 12px 28px rgba(15,23,42,.28);
+  animation:cm-toast-in .22s ease;max-width:calc(100vw - 24px);box-sizing:border-box
+}
+
 /* ---------- empty state ---------- */
 .cm-bob{display:inline-block;animation:cm-bob 2.4s ease-in-out infinite}
 .cm-pulse{animation:cm-pulse 1.6s ease-in-out infinite}
@@ -96,25 +105,99 @@ const UI_CSS = `
 @media (max-width:900px){
   .cm-root{padding:20px !important}
 }
+
+/* ---------- mobile view only (web/desktop untouched) ---------- */
 @media (max-width:640px){
-  .cm-root{padding:14px !important}
-  .cm-metrics{grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:10px !important;margin-bottom:18px !important}
-  .cm-metric{padding:14px 12px !important}
-  .cm-top{flex-direction:column;align-items:stretch !important}
-  .cm-top .cm-btn-primary{width:100%}
-  .cm-filters{padding:14px !important;gap:10px !important}
-  .cm-filters select{flex:1 1 calc(50% - 10px);min-width:0}
-  .cm-dates{margin-left:0 !important;width:100%}
-  .cm-dates input{flex:1;min-width:0}
-  .cm-card{padding:16px !important}
+  .cm-root{padding:10px !important}
+
+  /* Compact 3x2 metric boxes */
+  .cm-metrics{grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:7px !important;margin-bottom:12px !important}
+  .cm-metric{padding:8px 9px !important;border-radius:11px !important;gap:3px !important;border-top-width:3px !important}
+  .cm-metric:hover{transform:none}
+  .cm-metric-title{font-size:8.5px !important;letter-spacing:0.2px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cm-metric-val{font-size:17px !important;line-height:1.15 !important}
+
+  /* Compact search & action row */
+  .cm-top{flex-direction:column;align-items:stretch !important;gap:8px !important;margin-bottom:10px !important}
+  .cm-search-wrap{min-width:0 !important;width:100% !important}
+  .cm-search-input{padding:9px 12px !important;font-size:12px !important;border-radius:10px !important}
+  .cm-top .cm-btn-primary{width:100%;padding:10px 14px !important;font-size:12px !important;border-radius:10px !important}
+
+  /* Compact filters & dates */
+  .cm-filters{padding:9px !important;gap:7px !important;margin-bottom:12px !important;border-radius:12px !important}
+  .cm-filters select{flex:1 1 calc(33.33% - 6px);min-width:0;padding:7px 6px !important;font-size:11px !important;border-radius:9px !important}
+  .cm-dates{margin-left:0 !important;width:100%;gap:6px !important}
+  .cm-dates input{flex:1;min-width:0;padding:7px 8px !important;font-size:11px !important;border-radius:9px !important}
+  .cm-dates span{font-size:10px !important}
+
+  /* Compact complaint cards */
+  .cm-grid{grid-template-columns:1fr !important;gap:10px !important}
+  .cm-card{padding:11px 12px !important;border-radius:12px !important;border-left-width:4px !important}
   .cm-card:hover{transform:none}
-  .cm-overlay{align-items:flex-end !important;padding:0 !important}
-  .cm-modal{max-width:none !important;border-radius:22px 22px 0 0 !important;padding:20px !important;max-height:92vh !important;animation:cm-sheet .3s cubic-bezier(.2,.8,.2,1)}
+  .cm-card-head{margin-bottom:6px !important;gap:6px !important}
+  .cm-cid{font-size:10px !important}
+  .cm-oid{font-size:13.5px !important;margin:1px 0 !important}
+  .cm-status{font-size:10px !important;padding:4px 7px !important;border-radius:8px !important}
+  .cm-customer{font-size:11.5px !important;margin-bottom:8px !important}
+  .cm-tags{gap:5px !important;margin-bottom:9px !important}
+  .cm-tag{padding:3px 8px !important;font-size:10px !important}
+  .cm-notes-box{font-size:11px !important;padding:7px 9px !important;border-radius:8px !important;margin-bottom:9px !important;line-height:1.35 !important}
+  .cm-card-foot{font-size:10.5px !important;padding-top:8px !important;gap:6px !important}
+  .cm-chip-btn{padding:3px 7px !important;font-size:10.5px !important;border-radius:7px !important}
+
+  /* Compact empty state */
+  .cm-empty{padding:32px 14px !important;border-radius:12px !important;font-size:12px !important}
+  .cm-empty .cm-bob{font-size:28px !important}
+
+  /* Full-page app screen for modals on mobile */
+  .cm-overlay{
+    align-items:stretch !important;justify-content:stretch !important;
+    padding:0 !important;background:#fff !important;
+    -webkit-backdrop-filter:none !important;backdrop-filter:none !important
+  }
+  .cm-modal{
+    width:100vw !important;max-width:none !important;
+    height:100dvh !important;max-height:100dvh !important;
+    border-radius:0 !important;border:none !important;box-shadow:none !important;
+    padding:0 !important;overflow:hidden !important;
+    display:flex !important;flex-direction:column !important;
+    animation:cm-page-in .24s cubic-bezier(.2,.8,.2,1) !important
+  }
+  .cm-modal-head{
+    flex-shrink:0;margin-bottom:0 !important;padding:12px 14px !important;
+    border-bottom:1px solid #e2e8f0;background:#fff
+  }
+  .cm-modal-head h3{font-size:15px !important}
+  .cm-modal-form{
+    flex:1 1 auto;min-height:0;gap:0 !important
+  }
+  .cm-modal-fields{
+    flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    padding:12px 14px 18px !important;gap:10px !important
+  }
+  .cm-modal-actions{
+    flex-shrink:0;margin-top:0 !important;gap:8px !important;
+    padding:10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    border-top:1px solid #e2e8f0;background:#fff
+  }
+  .cm-modal-actions button{padding:11px !important;font-size:12.5px !important;border-radius:10px !important}
+  .cm-modal label{font-size:10px !important;margin-bottom:4px !important}
+  .cm-modal input,.cm-modal select,.cm-modal textarea{
+    padding:9px 11px !important;font-size:12px !important;border-radius:10px !important
+  }
+  .cm-modal textarea{height:70px !important}
+  .cm-comment-meta{font-size:11.5px !important;margin-bottom:4px !important}
+  .cm-comment-history{
+    font-size:11.5px !important;padding:10px !important;border-radius:10px !important;
+    max-height:180px !important;margin-bottom:4px !important
+  }
+  .cm-dd-item{padding:8px 10px !important;font-size:11px !important}
+  .cm-toast{bottom:14px;font-size:11.5px;padding:8px 12px}
 }
 
 /* ---------- accessibility ---------- */
 @media (prefers-reduced-motion:reduce){
-  .cm-rise,.cm-num,.cm-bob,.cm-pulse,.cm-dd,.cm-overlay,.cm-modal,.cm-card::before,.cm-metric::before{animation:none !important}
+  .cm-rise,.cm-num,.cm-bob,.cm-pulse,.cm-dd,.cm-overlay,.cm-modal,.cm-toast,.cm-card::before,.cm-metric::before{animation:none !important}
   .cm-card,.cm-metric,.cm-btn-primary,.cm-btn-save,.cm-btn-blue,.cm-btn-neutral,.cm-chip-btn,.cm-close,.cm-status,.cm-dd-item{transition:none !important}
 }
 `;
@@ -140,6 +223,9 @@ export default function ComplaintsModule() {
   const [activeComplaintForComment, setActiveComplaintForComment] = useState(null);
   const [newCommentText, setNewCommentText] = useState('');
 
+  // App-level toast state (prevents any browser-level alert/validation popups)
+  const [appToast, setAppToast] = useState(null);
+
   const [selectedOrderToLink, setSelectedOrderToLink] = useState(null);
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [showOrderDropdown, setShowOrderDropdown] = useState(false);
@@ -152,6 +238,16 @@ export default function ComplaintsModule() {
     channel: 'WhatsApp Ordering',
     notes: ''
   });
+
+  const showAppToast = (message, type = 'error') => {
+    setAppToast({ message, type });
+  };
+
+  useEffect(() => {
+    if (!appToast) return;
+    const timer = setTimeout(() => setAppToast(null), 3000);
+    return () => clearTimeout(timer);
+  }, [appToast]);
 
   useEffect(() => {
     fetchComplaints();
@@ -198,6 +294,15 @@ export default function ComplaintsModule() {
 
   const handleCreateComplaint = (e) => {
     e.preventDefault();
+    if (!newComplaint.orderId.trim()) {
+      showAppToast(`${t('cmOrderIdRequired')}`, 'error');
+      return;
+    }
+    if (!newComplaint.customerName.trim()) {
+      showAppToast(`${t('posCustomerNameRequired')}`, 'error');
+      return;
+    }
+
     const userEmail = localStorage.getItem('userEmail') || '';
     const payload = {
       ...newComplaint,
@@ -238,7 +343,10 @@ export default function ComplaintsModule() {
   // Add Comment / Note to a complaint
   const handleAddCommentSubmit = (e) => {
     e.preventDefault();
-    if (!activeComplaintForComment || !newCommentText.trim()) return;
+    if (!activeComplaintForComment || !newCommentText.trim()) {
+      showAppToast(t('cmCommentPlaceholder'), 'error');
+      return;
+    }
 
     const existingNotes = activeComplaintForComment.notes || '';
     const timestampTag = `[${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}]:`;
@@ -317,39 +425,58 @@ export default function ComplaintsModule() {
     <div className="mu-root cm-root" style={{ padding: '32px', background: 'linear-gradient(180deg, #f1f5f9 0%, #e8edf4 100%)', minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif', boxSizing: 'border-box' }}>
       <UiStyles />
 
+      {/* App-Level Toast Notification */}
+      {appToast && (
+        <div
+          role="alert"
+          className="cm-toast"
+          style={{ background: appToast.type === 'error' ? '#dc2626' : '#059669' }}
+        >
+          <span>{appToast.message}</span>
+          <button
+            type="button"
+            onClick={() => setAppToast(null)}
+            style={{ background: 'none', border: 'none', color: '#fff', fontWeight: '900', cursor: 'pointer', padding: '0 2px', fontSize: '13px' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Top Metric Cards Row */}
       <div className="cm-metrics" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', gap: '16px', marginBottom: '28px' }}>
         <div className="cm-metric cm-rise" style={{ ...styles.metricCard, borderTop: '4px solid #64748b', '--ring': '#64748b', animationDelay: '0ms' }}>
-          <span style={styles.metricTitle}>{t('cmTotalComplaintsMetric')}</span>
-          <h2 key={totalCount} className="cm-num" style={styles.metricValue}>{totalCount}</h2>
+          <span className="cm-metric-title" style={styles.metricTitle}>{t('cmTotalComplaintsMetric')}</span>
+          <h2 key={totalCount} className="cm-num cm-metric-val" style={styles.metricValue}>{totalCount}</h2>
         </div>
         <div className="cm-metric cm-rise" style={{ ...styles.metricCard, borderTop: '4px solid #ef4444', '--ring': '#ef4444', animationDelay: '50ms' }}>
-          <span style={{ ...styles.metricTitle, color: '#ef4444' }}>{t('cmOpenUpper')}</span>
-          <h2 key={openCount} className="cm-num" style={{ ...styles.metricValue, color: '#ef4444' }}>{openCount}</h2>
+          <span className="cm-metric-title" style={{ ...styles.metricTitle, color: '#ef4444' }}>{t('cmOpenUpper')}</span>
+          <h2 key={openCount} className="cm-num cm-metric-val" style={{ ...styles.metricValue, color: '#ef4444' }}>{openCount}</h2>
         </div>
         <div className="cm-metric cm-rise" style={{ ...styles.metricCard, borderTop: '4px solid #f59e0b', '--ring': '#f59e0b', animationDelay: '100ms' }}>
-          <span style={{ ...styles.metricTitle, color: '#f59e0b' }}>{t('cmFollowingUpUpper')}</span>
-          <h2 key={followingUpCount} className="cm-num" style={{ ...styles.metricValue, color: '#f59e0b' }}>{followingUpCount}</h2>
+          <span className="cm-metric-title" style={{ ...styles.metricTitle, color: '#f59e0b' }}>{t('cmFollowingUpUpper')}</span>
+          <h2 key={followingUpCount} className="cm-num cm-metric-val" style={{ ...styles.metricValue, color: '#f59e0b' }}>{followingUpCount}</h2>
         </div>
         <div className="cm-metric cm-rise" style={{ ...styles.metricCard, borderTop: '4px solid #10b981', '--ring': '#10b981', animationDelay: '150ms' }}>
-          <span style={{ ...styles.metricTitle, color: '#10b981' }}>{t('cmClosedUpper')}</span>
-          <h2 key={closedCount} className="cm-num" style={{ ...styles.metricValue, color: '#10b981' }}>{closedCount}</h2>
+          <span className="cm-metric-title" style={{ ...styles.metricTitle, color: '#10b981' }}>{t('cmClosedUpper')}</span>
+          <h2 key={closedCount} className="cm-num cm-metric-val" style={{ ...styles.metricValue, color: '#10b981' }}>{closedCount}</h2>
         </div>
         <div className="cm-metric cm-rise" style={{ ...styles.metricCard, borderTop: '4px solid #94a3b8', '--ring': '#94a3b8', animationDelay: '200ms' }}>
-          <span style={styles.metricTitle}>{t('todayTag')}</span>
-          <h2 key={totalCount} className="cm-num" style={styles.metricValue}>{totalCount}</h2>
+          <span className="cm-metric-title" style={styles.metricTitle}>{t('todayTag')}</span>
+          <h2 key={totalCount} className="cm-num cm-metric-val" style={styles.metricValue}>{totalCount}</h2>
         </div>
         <div className="cm-metric cm-rise" style={{ ...styles.metricCard, borderTop: '4px solid #0284c7', '--ring': '#0284c7', animationDelay: '250ms' }}>
-          <span style={styles.metricTitle}>{t('cmAvgResolutionMetric')}</span>
-          <h2 className="cm-num" style={{ ...styles.metricValue, fontSize: '22px', color: '#0284c7' }}>{calculateRealAvgResolution()}</h2>
+          <span className="cm-metric-title" style={styles.metricTitle}>{t('cmAvgResolutionMetric')}</span>
+          <h2 className="cm-num cm-metric-val" style={{ ...styles.metricValue, fontSize: '22px', color: '#0284c7' }}>{calculateRealAvgResolution()}</h2>
         </div>
       </div>
 
       {/* Top Search Bar & Action */}
       <div className="cm-top" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '15px', flexWrap: 'wrap' }}>
-        <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
+        <div className="cm-search-wrap" style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
           <input
             type="text"
+            className="cm-search-input"
             placeholder={`🔍 ${t('cmSearchPlaceholder')}`}
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
@@ -403,12 +530,12 @@ export default function ComplaintsModule() {
 
       {/* Complaints Cards Grid */}
       {filteredComplaints.length === 0 ? (
-        <div className="cm-rise" style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8', fontWeight: '800', background: '#fff', borderRadius: '18px', border: '2px dashed #cbd5e1' }}>
+        <div className="cm-rise cm-empty" style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8', fontWeight: '800', background: '#fff', borderRadius: '18px', border: '2px dashed #cbd5e1' }}>
           <div className="cm-bob" style={{ fontSize: '40px', marginBottom: '8px' }}>📭</div>
           <div>{t('cmNoPreviousNotes')}</div>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))', gap: '18px' }}>
+        <div className="cm-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))', gap: '18px' }}>
           {filteredComplaints.map((c, idx) => {
             const statusColor = c.status === 'Closed' ? '#10b981' : c.status === 'Following Up' ? '#f59e0b' : '#ef4444';
             const cName = getLocalizedField(c, 'customerName') || c.customerName || t('rpGuestWord');
@@ -417,10 +544,10 @@ export default function ComplaintsModule() {
             return (
               <div key={idx} className="cm-card cm-rise" style={{ background: '#fff', padding: '22px', borderRadius: '18px', border: '1.5px solid #e2e8f0', borderLeft: `5px solid ${statusColor}`, boxShadow: '0 6px 16px rgba(15,23,42,0.04)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', '--ring': statusColor, animationDelay: `${Math.min(idx, 10) * 45}ms` }}>
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px', gap: '8px', flexWrap: 'wrap' }}>
+                  <div className="cm-card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px', gap: '8px', flexWrap: 'wrap' }}>
                     <div style={{ minWidth: 0 }}>
-                      <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '800' }}>{c.complaintId}</span>
-                      <h4 style={{ margin: '2px 0', fontSize: '16px', fontWeight: '950', color: '#0f172a', wordBreak: 'break-word' }}>{c.orderId}</h4>
+                      <span className="cm-cid" style={{ fontSize: '12px', color: '#64748b', fontWeight: '800' }}>{c.complaintId}</span>
+                      <h4 className="cm-oid" style={{ margin: '2px 0', fontSize: '16px', fontWeight: '950', color: '#0f172a', wordBreak: 'break-word' }}>{c.orderId}</h4>
                     </div>
                     <select
                       value={c.status}
@@ -434,23 +561,23 @@ export default function ComplaintsModule() {
                     </select>
                   </div>
 
-                  <div style={{ fontSize: '13px', color: '#334155', fontWeight: '800', marginBottom: '14px', wordBreak: 'break-word' }}>
+                  <div className="cm-customer" style={{ fontSize: '13px', color: '#334155', fontWeight: '800', marginBottom: '14px', wordBreak: 'break-word' }}>
                     👤 {cName} {c.customerPhone ? `• ${c.customerPhone}` : ''}
                   </div>
 
-                  <div style={{ display: 'flex', gap: '6px', marginBottom: '16px', flexWrap: 'wrap' }}>
-                    <span style={{ background: '#e0f2fe', color: '#0369a1', padding: '5px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '950' }}>{translateDbValue(c.complaintType)}</span>
-                    <span style={{ background: '#f1f5f9', color: '#475569', padding: '5px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '800' }}>{translateDbValue(c.channel)}</span>
+                  <div className="cm-tags" style={{ display: 'flex', gap: '6px', marginBottom: '16px', flexWrap: 'wrap' }}>
+                    <span className="cm-tag" style={{ background: '#e0f2fe', color: '#0369a1', padding: '5px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '950' }}>{translateDbValue(c.complaintType)}</span>
+                    <span className="cm-tag" style={{ background: '#f1f5f9', color: '#475569', padding: '5px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '800' }}>{translateDbValue(c.channel)}</span>
                   </div>
 
                   {cNotes && (
-                    <div style={{ fontSize: '12px', color: '#334155', background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', marginBottom: '14px', border: '1px solid #e2e8f0', whiteSpace: 'pre-line', lineHeight: '1.4', wordBreak: 'break-word' }}>
+                    <div className="cm-notes-box" style={{ fontSize: '12px', color: '#334155', background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', marginBottom: '14px', border: '1px solid #e2e8f0', whiteSpace: 'pre-line', lineHeight: '1.4', wordBreak: 'break-word' }}>
                       💬 {cNotes}
                     </div>
                   )}
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: '#94a3b8', borderTop: '1px solid #f1f5f9', paddingTop: '12px', fontWeight: '800', gap: '8px', flexWrap: 'wrap' }}>
+                <div className="cm-card-foot" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: '#94a3b8', borderTop: '1px solid #f1f5f9', paddingTop: '12px', fontWeight: '800', gap: '8px', flexWrap: 'wrap' }}>
                   <span>🕒 {t('cmRecentlyLogged')}</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <span className={c.status === 'Open' ? 'cm-pulse' : undefined} style={{ color: statusColor }}>● {translateDbValue(c.status)}</span>
@@ -470,95 +597,97 @@ export default function ComplaintsModule() {
         </div>
       )}
 
-      {/* Modal for + New Complaint */}
+      {/* Modal / Full-Page Screen for + New Complaint */}
       {isModalOpen && (
         <div className="cm-overlay" style={styles.modalOverlay} onClick={() => { setIsModalOpen(false); setShowOrderDropdown(false); }}>
           <div className="cm-modal" style={styles.modalCard} onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+            <div className="cm-modal-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
               <h3 style={{ margin: 0, color: '#0f172a', fontWeight: '950' }}>{t('cmCreateModalTitle')}</h3>
-              <button onClick={() => { setIsModalOpen(false); setShowOrderDropdown(false); }} className="cm-close" style={styles.closeXBtn}>✕</button>
+              <button type="button" onClick={() => { setIsModalOpen(false); setShowOrderDropdown(false); }} className="cm-close" style={styles.closeXBtn}>✕</button>
             </div>
 
-            <form onSubmit={handleCreateComplaint} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ position: 'relative' }}>
-                <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('cmSearchOrderDbLabel')}</label>
-                <input
-                  type="text"
-                  placeholder={t('cmSelectOrderPlaceholder')}
-                  value={orderSearchQuery}
-                  onFocus={() => setShowOrderDropdown(true)}
-                  onChange={e => {
-                    setOrderSearchQuery(e.target.value);
-                    setShowOrderDropdown(true);
-                    setNewComplaint(prev => ({ ...prev, orderId: e.target.value }));
-                  }}
-                  style={styles.input}
-                />
+            <form noValidate onSubmit={handleCreateComplaint} className="cm-modal-form" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div className="cm-modal-fields" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div style={{ position: 'relative' }}>
+                  <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('cmSearchOrderDbLabel')}</label>
+                  <input
+                    type="text"
+                    placeholder={t('cmSelectOrderPlaceholder')}
+                    value={orderSearchQuery}
+                    onFocus={() => setShowOrderDropdown(true)}
+                    onChange={e => {
+                      setOrderSearchQuery(e.target.value);
+                      setShowOrderDropdown(true);
+                      setNewComplaint(prev => ({ ...prev, orderId: e.target.value }));
+                    }}
+                    style={styles.input}
+                  />
 
-                {showOrderDropdown && matchingOrdersForDropdown.length > 0 && (
-                  <div className="cm-dd" style={styles.dropdownResults}>
-                    <div style={{ padding: '8px 12px', fontSize: '10px', fontWeight: '900', color: '#94a3b8', background: '#f8fafc', borderBottom: '1px solid #f1f5f9' }}>
-                      {t('cmRecentOrdersDropdownHint')}
-                    </div>
-                    {matchingOrdersForDropdown.map((ord, oIdx) => (
-                      <div
-                        key={oIdx}
-                        className="cm-dd-item"
-                        onClick={() => handleSelectOrderForComplaint(ord)}
-                        style={styles.dropdownItem}
-                      >
-                        <strong>{ord.displayId || ord.orderId}</strong> — {ord.customerName} ({ord.customerPhone || t('cmNoPhone')}) · ₹{ord.totalAmount || 0}
+                  {showOrderDropdown && matchingOrdersForDropdown.length > 0 && (
+                    <div className="cm-dd" style={styles.dropdownResults}>
+                      <div style={{ padding: '8px 12px', fontSize: '10px', fontWeight: '900', color: '#94a3b8', background: '#f8fafc', borderBottom: '1px solid #f1f5f9' }}>
+                        {t('cmRecentOrdersDropdownHint')}
                       </div>
-                    ))}
-                  </div>
-                )}
+                      {matchingOrdersForDropdown.map((ord, oIdx) => (
+                        <div
+                          key={oIdx}
+                          className="cm-dd-item"
+                          onClick={() => handleSelectOrderForComplaint(ord)}
+                          style={styles.dropdownItem}
+                        >
+                          <strong>{ord.displayId || ord.orderId}</strong> — {ord.customerName} ({ord.customerPhone || t('cmNoPhone')}) · ₹{ord.totalAmount || 0}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('cmOrderIdRequired')}</label>
+                  <input type="text" placeholder="e.g. KO01/002978" value={newComplaint.orderId} onChange={e => setNewComplaint({...newComplaint, orderId: e.target.value})} style={styles.input} />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('posCustomerNameRequired')}</label>
+                  <input type="text" placeholder={t('posFullNamePlaceholder')} value={newComplaint.customerName} onChange={e => setNewComplaint({...newComplaint, customerName: e.target.value})} style={styles.input} />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('loginEmailLabel').replace('Login Email', t('phoneNumberLabel'))}</label>
+                  <input type="text" placeholder={t('phoneNumberLabel')} value={newComplaint.customerPhone} onChange={e => setNewComplaint({...newComplaint, customerPhone: e.target.value})} style={styles.input} />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('cmComplaintTypeLabel')}</label>
+                  <select value={newComplaint.complaintType} onChange={e => setNewComplaint({...newComplaint, complaintType: e.target.value})} style={styles.input}>
+                    <option value="Missing Item">{t('cmTypeMissingItem')}</option>
+                    <option value="Wrong Item">{t('cmTypeWrongItem')}</option>
+                    <option value="Late Delivery">{t('cmTypeLateDelivery')}</option>
+                    <option value="Food Quality">{t('cmTypeFoodQuality')}</option>
+                    <option value="Packaging">{t('cmTypePackaging')}</option>
+                    <option value="Payment Issue">{t('cmTypePaymentIssue')}</option>
+                    <option value="Other">{t('posGenderOther')}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('mnChannelWord')}</label>
+                  <select value={newComplaint.channel} onChange={e => setNewComplaint({...newComplaint, channel: e.target.value})} style={styles.input}>
+                    <option value="WhatsApp Ordering">{t('cmChanWhatsApp')}</option>
+                    <option value="Web Ordering">{t('cmChanWeb')}</option>
+                    <option value="Zomato">Zomato</option>
+                    <option value="Swiggy">Swiggy</option>
+                    <option value="Counter">{translateDbValue('COUNTER')}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('cmNotesDescLabel')}</label>
+                  <textarea placeholder={t('cmNotesPlaceholder')} value={newComplaint.notes} onChange={e => setNewComplaint({...newComplaint, notes: e.target.value})} style={{...styles.input, height: '80px', resize: 'vertical', fontFamily: 'inherit'}} />
+                </div>
               </div>
 
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('cmOrderIdRequired')}</label>
-                <input type="text" placeholder="e.g. KO01/002978" required value={newComplaint.orderId} onChange={e => setNewComplaint({...newComplaint, orderId: e.target.value})} style={styles.input} />
-              </div>
-
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('posCustomerNameRequired')}</label>
-                <input type="text" placeholder={t('posFullNamePlaceholder')} required value={newComplaint.customerName} onChange={e => setNewComplaint({...newComplaint, customerName: e.target.value})} style={styles.input} />
-              </div>
-
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('loginEmailLabel').replace('Login Email', t('phoneNumberLabel'))}</label>
-                <input type="text" placeholder={t('phoneNumberLabel')} value={newComplaint.customerPhone} onChange={e => setNewComplaint({...newComplaint, customerPhone: e.target.value})} style={styles.input} />
-              </div>
-
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('cmComplaintTypeLabel')}</label>
-                <select value={newComplaint.complaintType} onChange={e => setNewComplaint({...newComplaint, complaintType: e.target.value})} style={styles.input}>
-                  <option value="Missing Item">{t('cmTypeMissingItem')}</option>
-                  <option value="Wrong Item">{t('cmTypeWrongItem')}</option>
-                  <option value="Late Delivery">{t('cmTypeLateDelivery')}</option>
-                  <option value="Food Quality">{t('cmTypeFoodQuality')}</option>
-                  <option value="Packaging">{t('cmTypePackaging')}</option>
-                  <option value="Payment Issue">{t('cmTypePaymentIssue')}</option>
-                  <option value="Other">{t('posGenderOther')}</option>
-                </select>
-              </div>
-
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('mnChannelWord')}</label>
-                <select value={newComplaint.channel} onChange={e => setNewComplaint({...newComplaint, channel: e.target.value})} style={styles.input}>
-                  <option value="WhatsApp Ordering">{t('cmChanWhatsApp')}</option>
-                  <option value="Web Ordering">{t('cmChanWeb')}</option>
-                  <option value="Zomato">Zomato</option>
-                  <option value="Swiggy">Swiggy</option>
-                  <option value="Counter">{translateDbValue('COUNTER')}</option>
-                </select>
-              </div>
-
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('cmNotesDescLabel')}</label>
-                <textarea placeholder={t('cmNotesPlaceholder')} value={newComplaint.notes} onChange={e => setNewComplaint({...newComplaint, notes: e.target.value})} style={{...styles.input, height: '80px', resize: 'vertical', fontFamily: 'inherit'}} />
-              </div>
-
-              <div style={{ display: 'flex', gap: '12px', marginTop: '12px' }}>
+              <div className="cm-modal-actions" style={{ display: 'flex', gap: '12px', marginTop: '12px' }}>
                 <button type="submit" className="cm-btn-save" style={{ flex: 1, background: '#059669', color: '#fff', padding: '14px', border: 'none', borderRadius: '12px', fontWeight: '950', cursor: 'pointer' }}>{t('cmSaveComplaintBtn')}</button>
                 <button type="button" className="cm-btn-neutral" onClick={() => { setIsModalOpen(false); setShowOrderDropdown(false); }} style={{ flex: 1, background: '#e2e8f0', color: '#0f172a', padding: '14px', border: 'none', borderRadius: '12px', fontWeight: '950', cursor: 'pointer' }}>{t('cancelBtn')}</button>
               </div>
@@ -567,36 +696,37 @@ export default function ComplaintsModule() {
         </div>
       )}
 
-      {/* Modal for Adding Comments / Viewing Notes */}
+      {/* Modal / Full-Page Screen for Adding Comments / Viewing Notes */}
       {commentModalOpen && activeComplaintForComment && (
         <div className="cm-overlay" style={styles.modalOverlay} onClick={() => { setCommentModalOpen(false); setActiveComplaintForComment(null); }}>
           <div className="cm-modal" style={styles.modalCard} onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div className="cm-modal-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h3 style={{ margin: 0, color: '#0f172a', fontWeight: '950' }}>{t('cmNotesCommentsTitle')}</h3>
-              <button onClick={() => { setCommentModalOpen(false); setActiveComplaintForComment(null); }} className="cm-close" style={styles.closeXBtn}>✕</button>
+              <button type="button" onClick={() => { setCommentModalOpen(false); setActiveComplaintForComment(null); }} className="cm-close" style={styles.closeXBtn}>✕</button>
             </div>
 
-            <div style={{ fontSize: '13px', color: '#64748b', marginBottom: '14px', fontWeight: '800' }}>
-              {t('orderWord')}: <strong>{activeComplaintForComment.orderId}</strong> ({activeComplaintForComment.customerName})
-            </div>
+            <form noValidate onSubmit={handleAddCommentSubmit} className="cm-modal-form" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className="cm-modal-fields" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div className="cm-comment-meta" style={{ fontSize: '13px', color: '#64748b', marginBottom: '2px', fontWeight: '800' }}>
+                  {t('orderWord')}: <strong>{activeComplaintForComment.orderId}</strong> ({activeComplaintForComment.customerName})
+                </div>
 
-            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px', maxHeight: '160px', overflowY: 'auto', marginBottom: '16px', whiteSpace: 'pre-line', fontSize: '13px', color: '#334155', fontWeight: '700', wordBreak: 'break-word' }}>
-              {activeComplaintForComment.notes ? activeComplaintForComment.notes : t('cmNoPreviousNotes')}
-            </div>
+                <div className="cm-comment-history" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px', maxHeight: '160px', overflowY: 'auto', marginBottom: '4px', whiteSpace: 'pre-line', fontSize: '13px', color: '#334155', fontWeight: '700', wordBreak: 'break-word' }}>
+                  {activeComplaintForComment.notes ? activeComplaintForComment.notes : t('cmNoPreviousNotes')}
+                </div>
 
-            <form onSubmit={handleAddCommentSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('cmAddFollowupLabel')}</label>
-                <textarea
-                  placeholder={t('cmCommentPlaceholder')}
-                  value={newCommentText}
-                  onChange={e => setNewCommentText(e.target.value)}
-                  style={{ ...styles.input, height: '80px', resize: 'vertical', fontFamily: 'inherit' }}
-                  required
-                />
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: '950', color: '#64748b', display: 'block', marginBottom: '6px' }}>{t('cmAddFollowupLabel')}</label>
+                  <textarea
+                    placeholder={t('cmCommentPlaceholder')}
+                    value={newCommentText}
+                    onChange={e => setNewCommentText(e.target.value)}
+                    style={{ ...styles.input, height: '80px', resize: 'vertical', fontFamily: 'inherit' }}
+                  />
+                </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '12px' }}>
+              <div className="cm-modal-actions" style={{ display: 'flex', gap: '12px' }}>
                 <button type="submit" className="cm-btn-blue" style={{ flex: 1, background: '#0284c7', color: '#fff', padding: '12px', border: 'none', borderRadius: '10px', fontWeight: '950', cursor: 'pointer' }}>{t('cmAddCommentBtn')}</button>
                 <button type="button" className="cm-btn-neutral" onClick={() => { setCommentModalOpen(false); setActiveComplaintForComment(null); }} style={{ flex: 1, background: '#e2e8f0', color: '#0f172a', padding: '12px', border: 'none', borderRadius: '10px', fontWeight: '950', cursor: 'pointer' }}>{t('closeBtn')}</button>
               </div>
