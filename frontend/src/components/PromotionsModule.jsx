@@ -960,10 +960,10 @@ export default function PromotionsModule() {
         )}
       </div>
 
-      {/* CREATE / EDIT GROUP MODAL */}
+      {/* CREATE / EDIT GROUP MODAL (Full-Page Screen on Mobile) */}
       {showGroupModal && (
         <div
-          className="pm-overlay"
+          className="pm-overlay pm-overlay-page"
           role="dialog"
           aria-modal="true"
           aria-labelledby="pm-group-modal-title"
@@ -998,95 +998,97 @@ export default function PromotionsModule() {
             )}
 
             <form onSubmit={handleSaveGroup} className="pm-form" noValidate>
-              <label className="pm-label" htmlFor="pm-group-name-input">
-                {t('pmGroupNameLabel')}
-              </label>
-              <input
-                id="pm-group-name-input"
-                type="text"
-                className="pm-input"
-                placeholder={t('pmGroupNamePlaceholder')}
-                value={groupName}
-                onChange={e => setGroupName(e.target.value)}
-                required
-              />
-              {groupName.length > 0 && groupName.length < 2 && (
-                <div className="pm-error-txt">{t('pmMinTwoCharsAlert')}</div>
-              )}
-              <span className="pm-hint">{t('pmGroupNameHint')}</span>
+              <div className="pm-modal-body">
+                <label className="pm-label" htmlFor="pm-group-name-input">
+                  {t('pmGroupNameLabel')}
+                </label>
+                <input
+                  id="pm-group-name-input"
+                  type="text"
+                  className="pm-input"
+                  placeholder={t('pmGroupNamePlaceholder')}
+                  value={groupName}
+                  onChange={e => setGroupName(e.target.value)}
+                  required
+                />
+                {groupName.length > 0 && groupName.length < 2 && (
+                  <div className="pm-error-txt">{t('pmMinTwoCharsAlert')}</div>
+                )}
+                <span className="pm-hint">{t('pmGroupNameHint')}</span>
 
-              <label className="pm-label" style={{ marginTop: '16px' }}>
-                {t('pmTypeLabel')}
-              </label>
-              <div className="pm-dropdown-wrap">
-                <div
-                  tabIndex={0}
-                  role="combobox"
-                  aria-expanded={groupTypeOpen}
-                  aria-haspopup="listbox"
-                  aria-label={t('pmTypeLabel')}
-                  className="pm-select-box"
-                  onClick={() => setGroupTypeOpen(!groupTypeOpen)}
-                  onKeyDown={(e) =>
-                    handleCustomSelectKeyDown(
-                      e,
-                      groupTypeOpen,
-                      setGroupTypeOpen,
-                      GROUP_TYPES,
-                      groupType,
-                      setGroupType
-                    )
-                  }
-                >
-                  <span>{translateDbValue(groupType)}</span>
-                  <span>▼</span>
-                </div>
-                {groupTypeOpen && (
-                  <div className="pm-dropdown-menu" role="listbox">
-                    {GROUP_TYPES.map(tp => (
-                      <div
-                        key={tp}
-                        tabIndex={0}
-                        role="option"
-                        aria-selected={groupType === tp}
-                        className={`pm-dropdown-item ${groupType === tp ? 'is-selected' : ''}`}
-                        onClick={() => {
-                          setGroupType(tp);
-                          setGroupTypeOpen(false);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
+                <label className="pm-label" style={{ marginTop: '16px' }}>
+                  {t('pmTypeLabel')}
+                </label>
+                <div className="pm-dropdown-wrap">
+                  <div
+                    tabIndex={0}
+                    role="combobox"
+                    aria-expanded={groupTypeOpen}
+                    aria-haspopup="listbox"
+                    aria-label={t('pmTypeLabel')}
+                    className="pm-select-box"
+                    onClick={() => setGroupTypeOpen(!groupTypeOpen)}
+                    onKeyDown={(e) =>
+                      handleCustomSelectKeyDown(
+                        e,
+                        groupTypeOpen,
+                        setGroupTypeOpen,
+                        GROUP_TYPES,
+                        groupType,
+                        setGroupType
+                      )
+                    }
+                  >
+                    <span>{translateDbValue(groupType)}</span>
+                    <span>▼</span>
+                  </div>
+                  {groupTypeOpen && (
+                    <div className="pm-dropdown-menu" role="listbox">
+                      {GROUP_TYPES.map(tp => (
+                        <div
+                          key={tp}
+                          tabIndex={0}
+                          role="option"
+                          aria-selected={groupType === tp}
+                          className={`pm-dropdown-item ${groupType === tp ? 'is-selected' : ''}`}
+                          onClick={() => {
                             setGroupType(tp);
                             setGroupTypeOpen(false);
-                          }
-                        }}
-                      >
-                        {translateDbValue(tp)}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <span className="pm-hint">{t('pmGroupTypeHint')}</span>
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setGroupType(tp);
+                              setGroupTypeOpen(false);
+                            }
+                          }}
+                        >
+                          {translateDbValue(tp)}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <span className="pm-hint">{t('pmGroupTypeHint')}</span>
 
-              <label
-                className="pm-label"
-                htmlFor="pm-group-desc-input"
-                style={{ marginTop: '16px' }}
-              >
-                {t('pmDescOptionalLabel')}
-              </label>
-              <textarea
-                id="pm-group-desc-input"
-                className="pm-textarea"
-                placeholder={t('pmGroupDescPlaceholder')}
-                value={groupDesc}
-                onChange={e => setGroupDesc(e.target.value)}
-                maxLength={500}
-              />
-              <div className="pm-counter">{groupDesc.length}/500</div>
-              <span className="pm-hint">{t('pmGroupDescHint')}</span>
+                <label
+                  className="pm-label"
+                  htmlFor="pm-group-desc-input"
+                  style={{ marginTop: '16px' }}
+                >
+                  {t('pmDescOptionalLabel')}
+                </label>
+                <textarea
+                  id="pm-group-desc-input"
+                  className="pm-textarea"
+                  placeholder={t('pmGroupDescPlaceholder')}
+                  value={groupDesc}
+                  onChange={e => setGroupDesc(e.target.value)}
+                  maxLength={500}
+                />
+                <div className="pm-counter">{groupDesc.length}/500</div>
+                <span className="pm-hint">{t('pmGroupDescHint')}</span>
+              </div>
 
               <div className="pm-modal-foot">
                 <button type="button" className="pm-btn-cancel" onClick={closeGroupModal}>
@@ -1101,10 +1103,10 @@ export default function PromotionsModule() {
         </div>
       )}
 
-      {/* CREATE / EDIT PROMOTION MODAL */}
+      {/* CREATE / EDIT PROMOTION MODAL (Full-Page Screen on Mobile) */}
       {showPromoModal && (
         <div
-          className="pm-overlay"
+          className="pm-overlay pm-overlay-page"
           role="dialog"
           aria-modal="true"
           aria-labelledby="pm-promo-modal-title"
@@ -1139,339 +1141,341 @@ export default function PromotionsModule() {
             )}
 
             <form onSubmit={handleSavePromo} className="pm-form" noValidate>
-              <div className="pm-section-title">{t('pmSectionPromoGroup')}</div>
+              <div className="pm-modal-body">
+                <div className="pm-section-title">{t('pmSectionPromoGroup')}</div>
 
-              <label className="pm-label" htmlFor="pm-select-group">
-                {t('pmSelectGroupRequired')}
-              </label>
-              <select
-                id="pm-select-group"
-                className="pm-input"
-                value={selectedGroup}
-                onChange={e => setSelectedGroup(e.target.value)}
-              >
-                {groups.map((g, idx) => (
-                  <option key={getGroupId(g) || idx} value={g.name}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
+                <label className="pm-label" htmlFor="pm-select-group">
+                  {t('pmSelectGroupRequired')}
+                </label>
+                <select
+                  id="pm-select-group"
+                  className="pm-input"
+                  value={selectedGroup}
+                  onChange={e => setSelectedGroup(e.target.value)}
+                >
+                  {groups.map((g, idx) => (
+                    <option key={getGroupId(g) || idx} value={g.name}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
 
-              <div className="pm-section-title" style={{ marginTop: '16px' }}>
-                {t('pmSectionCustomerFacing')}
-              </div>
-
-              <div className="pm-row-2">
-                <div>
-                  <label className="pm-label" htmlFor="pm-promo-code">
-                    {t('pmPromoCodeRequired')}
-                  </label>
-                  <input
-                    id="pm-promo-code"
-                    type="text"
-                    className="pm-input"
-                    placeholder={t('pmPromoCodePlaceholder')}
-                    value={promoCode}
-                    onChange={e => setPromoCode(e.target.value)}
-                    required
-                  />
-                  <span className="pm-hint">{t('pmPromoCodeHint')}</span>
+                <div className="pm-section-title" style={{ marginTop: '16px' }}>
+                  {t('pmSectionCustomerFacing')}
                 </div>
 
-                <div>
-                  <label className="pm-label">{t('pmOfferIconLabel')}</label>
-                  <div className="pm-dropdown-wrap">
-                    <div
-                      tabIndex={0}
-                      role="combobox"
-                      aria-expanded={offerIconOpen}
-                      aria-haspopup="listbox"
-                      aria-label={t('pmOfferIconLabel')}
-                      className="pm-select-box"
-                      onClick={() => setOfferIconOpen(!offerIconOpen)}
-                      onKeyDown={(e) =>
-                        handleCustomSelectKeyDown(
-                          e,
-                          offerIconOpen,
-                          setOfferIconOpen,
-                          ICON_KEYS,
-                          offerIcon,
-                          setOfferIcon
-                        )
-                      }
-                    >
-                      <span>
-                        {ICON_MAP[offerIcon]} {offerIcon}
-                      </span>
-                      <span>▼</span>
-                    </div>
-                    {offerIconOpen && (
-                      <div className="pm-dropdown-menu" role="listbox">
-                        {ICON_KEYS.map(ic => (
-                          <div
-                            key={ic}
-                            tabIndex={0}
-                            role="option"
-                            aria-selected={offerIcon === ic}
-                            className={`pm-dropdown-item ${offerIcon === ic ? 'is-selected' : ''}`}
-                            onClick={() => {
-                              setOfferIcon(ic);
-                              setOfferIconOpen(false);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
+                <div className="pm-row-2">
+                  <div>
+                    <label className="pm-label" htmlFor="pm-promo-code">
+                      {t('pmPromoCodeRequired')}
+                    </label>
+                    <input
+                      id="pm-promo-code"
+                      type="text"
+                      className="pm-input"
+                      placeholder={t('pmPromoCodePlaceholder')}
+                      value={promoCode}
+                      onChange={e => setPromoCode(e.target.value)}
+                      required
+                    />
+                    <span className="pm-hint">{t('pmPromoCodeHint')}</span>
+                  </div>
+
+                  <div>
+                    <label className="pm-label">{t('pmOfferIconLabel')}</label>
+                    <div className="pm-dropdown-wrap">
+                      <div
+                        tabIndex={0}
+                        role="combobox"
+                        aria-expanded={offerIconOpen}
+                        aria-haspopup="listbox"
+                        aria-label={t('pmOfferIconLabel')}
+                        className="pm-select-box"
+                        onClick={() => setOfferIconOpen(!offerIconOpen)}
+                        onKeyDown={(e) =>
+                          handleCustomSelectKeyDown(
+                            e,
+                            offerIconOpen,
+                            setOfferIconOpen,
+                            ICON_KEYS,
+                            offerIcon,
+                            setOfferIcon
+                          )
+                        }
+                      >
+                        <span>
+                          {ICON_MAP[offerIcon]} {offerIcon}
+                        </span>
+                        <span>▼</span>
+                      </div>
+                      {offerIconOpen && (
+                        <div className="pm-dropdown-menu" role="listbox">
+                          {ICON_KEYS.map(ic => (
+                            <div
+                              key={ic}
+                              tabIndex={0}
+                              role="option"
+                              aria-selected={offerIcon === ic}
+                              className={`pm-dropdown-item ${offerIcon === ic ? 'is-selected' : ''}`}
+                              onClick={() => {
                                 setOfferIcon(ic);
                                 setOfferIconOpen(false);
-                              }
-                            }}
-                          >
-                            {ICON_MAP[ic]} {ic}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <span className="pm-hint">{t('pmOfferIconHint')}</span>
-                </div>
-              </div>
-
-              <label
-                className="pm-label"
-                htmlFor="pm-display-name"
-                style={{ marginTop: '12px' }}
-              >
-                {t('pmDisplayNameRequired')}
-              </label>
-              <input
-                id="pm-display-name"
-                type="text"
-                className="pm-input"
-                placeholder={t('pmDisplayNamePlaceholder')}
-                value={displayName}
-                onChange={e => setDisplayName(e.target.value)}
-                required
-              />
-
-              <label
-                className="pm-label"
-                htmlFor="pm-display-desc"
-                style={{ marginTop: '12px' }}
-              >
-                {t('pmDisplayDescRequired')}
-              </label>
-              <textarea
-                id="pm-display-desc"
-                className="pm-textarea"
-                placeholder={t('pmDisplayDescPlaceholder')}
-                value={displayDesc}
-                onChange={e => setDisplayDesc(e.target.value)}
-                rows={2}
-              />
-
-              <label className="pm-label" htmlFor="pm-terms" style={{ marginTop: '12px' }}>
-                {t('pmTermsLabel')}
-              </label>
-              <textarea
-                id="pm-terms"
-                className="pm-textarea"
-                placeholder={t('pmTermsPlaceholder')}
-                value={terms}
-                onChange={e => setTerms(e.target.value)}
-                rows={2}
-              />
-
-              <div className="pm-section-title" style={{ marginTop: '16px' }}>
-                {t('pmSectionInternal')}
-              </div>
-              <div className="pm-row-2">
-                <div>
-                  <label className="pm-label" htmlFor="pm-internal-name">
-                    {t('pmInternalNameRequired')}
-                  </label>
-                  <input
-                    id="pm-internal-name"
-                    type="text"
-                    className="pm-input"
-                    placeholder={t('pmInternalNamePlaceholder')}
-                    value={internalName}
-                    onChange={e => setInternalName(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className="pm-label" htmlFor="pm-internal-desc">
-                    {t('pmInternalDescLabel')}
-                  </label>
-                  <input
-                    id="pm-internal-desc"
-                    type="text"
-                    className="pm-input"
-                    placeholder={t('pmOptionalNotesPlaceholder')}
-                    value={internalDesc}
-                    onChange={e => setInternalDesc(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="pm-section-title" style={{ marginTop: '16px' }}>
-                {t('pmSectionRedemptionFormula')}
-              </div>
-              <div className="pm-row-2">
-                <div>
-                  <label className="pm-label">{t('pmOfferTypeRequired')}</label>
-                  <div className="pm-dropdown-wrap">
-                    <div
-                      tabIndex={0}
-                      role="combobox"
-                      aria-expanded={offerTypeOpen}
-                      aria-haspopup="listbox"
-                      aria-label={t('pmOfferTypeRequired')}
-                      className="pm-select-box"
-                      onClick={() => setOfferTypeOpen(!offerTypeOpen)}
-                      onKeyDown={(e) =>
-                        handleCustomSelectKeyDown(
-                          e,
-                          offerTypeOpen,
-                          setOfferTypeOpen,
-                          OFFER_TYPES,
-                          offerType,
-                          setOfferType
-                        )
-                      }
-                    >
-                      <span>{translateDbValue(offerType)}</span>
-                      <span>▼</span>
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setOfferIcon(ic);
+                                  setOfferIconOpen(false);
+                                }
+                              }}
+                            >
+                              {ICON_MAP[ic]} {ic}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    {offerTypeOpen && (
-                      <div className="pm-dropdown-menu" role="listbox">
-                        {OFFER_TYPES.map(ot => (
-                          <div
-                            key={ot}
-                            tabIndex={0}
-                            role="option"
-                            aria-selected={offerType === ot}
-                            className={`pm-dropdown-item ${offerType === ot ? 'is-selected' : ''}`}
-                            onClick={() => {
-                              setOfferType(ot);
-                              setOfferTypeOpen(false);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
+                    <span className="pm-hint">{t('pmOfferIconHint')}</span>
+                  </div>
+                </div>
+
+                <label
+                  className="pm-label"
+                  htmlFor="pm-display-name"
+                  style={{ marginTop: '12px' }}
+                >
+                  {t('pmDisplayNameRequired')}
+                </label>
+                <input
+                  id="pm-display-name"
+                  type="text"
+                  className="pm-input"
+                  placeholder={t('pmDisplayNamePlaceholder')}
+                  value={displayName}
+                  onChange={e => setDisplayName(e.target.value)}
+                  required
+                />
+
+                <label
+                  className="pm-label"
+                  htmlFor="pm-display-desc"
+                  style={{ marginTop: '12px' }}
+                >
+                  {t('pmDisplayDescRequired')}
+                </label>
+                <textarea
+                  id="pm-display-desc"
+                  className="pm-textarea"
+                  placeholder={t('pmDisplayDescPlaceholder')}
+                  value={displayDesc}
+                  onChange={e => setDisplayDesc(e.target.value)}
+                  rows={2}
+                />
+
+                <label className="pm-label" htmlFor="pm-terms" style={{ marginTop: '12px' }}>
+                  {t('pmTermsLabel')}
+                </label>
+                <textarea
+                  id="pm-terms"
+                  className="pm-textarea"
+                  placeholder={t('pmTermsPlaceholder')}
+                  value={terms}
+                  onChange={e => setTerms(e.target.value)}
+                  rows={2}
+                />
+
+                <div className="pm-section-title" style={{ marginTop: '16px' }}>
+                  {t('pmSectionInternal')}
+                </div>
+                <div className="pm-row-2">
+                  <div>
+                    <label className="pm-label" htmlFor="pm-internal-name">
+                      {t('pmInternalNameRequired')}
+                    </label>
+                    <input
+                      id="pm-internal-name"
+                      type="text"
+                      className="pm-input"
+                      placeholder={t('pmInternalNamePlaceholder')}
+                      value={internalName}
+                      onChange={e => setInternalName(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="pm-label" htmlFor="pm-internal-desc">
+                      {t('pmInternalDescLabel')}
+                    </label>
+                    <input
+                      id="pm-internal-desc"
+                      type="text"
+                      className="pm-input"
+                      placeholder={t('pmOptionalNotesPlaceholder')}
+                      value={internalDesc}
+                      onChange={e => setInternalDesc(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="pm-section-title" style={{ marginTop: '16px' }}>
+                  {t('pmSectionRedemptionFormula')}
+                </div>
+                <div className="pm-row-2">
+                  <div>
+                    <label className="pm-label">{t('pmOfferTypeRequired')}</label>
+                    <div className="pm-dropdown-wrap">
+                      <div
+                        tabIndex={0}
+                        role="combobox"
+                        aria-expanded={offerTypeOpen}
+                        aria-haspopup="listbox"
+                        aria-label={t('pmOfferTypeRequired')}
+                        className="pm-select-box"
+                        onClick={() => setOfferTypeOpen(!offerTypeOpen)}
+                        onKeyDown={(e) =>
+                          handleCustomSelectKeyDown(
+                            e,
+                            offerTypeOpen,
+                            setOfferTypeOpen,
+                            OFFER_TYPES,
+                            offerType,
+                            setOfferType
+                          )
+                        }
+                      >
+                        <span>{translateDbValue(offerType)}</span>
+                        <span>▼</span>
+                      </div>
+                      {offerTypeOpen && (
+                        <div className="pm-dropdown-menu" role="listbox">
+                          {OFFER_TYPES.map(ot => (
+                            <div
+                              key={ot}
+                              tabIndex={0}
+                              role="option"
+                              aria-selected={offerType === ot}
+                              className={`pm-dropdown-item ${offerType === ot ? 'is-selected' : ''}`}
+                              onClick={() => {
                                 setOfferType(ot);
                                 setOfferTypeOpen(false);
-                              }
-                            }}
-                          >
-                            {translateDbValue(ot)}
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setOfferType(ot);
+                                  setOfferTypeOpen(false);
+                                }
+                              }}
+                            >
+                              {translateDbValue(ot)}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="pm-label" htmlFor="pm-discount-val">
+                      {t('pmDiscountPctRequired')}
+                    </label>
+                    <input
+                      id="pm-discount-val"
+                      type="text"
+                      className="pm-input"
+                      value={discountVal}
+                      onChange={e => setDiscountVal(e.target.value)}
+                    />
                   </div>
                 </div>
-                <div>
-                  <label className="pm-label" htmlFor="pm-discount-val">
-                    {t('pmDiscountPctRequired')}
-                  </label>
-                  <input
-                    id="pm-discount-val"
-                    type="text"
-                    className="pm-input"
-                    value={discountVal}
-                    onChange={e => setDiscountVal(e.target.value)}
-                  />
-                </div>
-              </div>
 
-              <div className="pm-row-2" style={{ marginTop: '12px' }}>
-                <div>
-                  <label className="pm-label" htmlFor="pm-min-order">
-                    {t('pmMinOrderValueLabel')}
-                  </label>
-                  <input
-                    id="pm-min-order"
-                    type="text"
-                    className="pm-input"
-                    value={minOrder}
-                    onChange={e => setMinOrder(e.target.value)}
-                  />
+                <div className="pm-row-2" style={{ marginTop: '12px' }}>
+                  <div>
+                    <label className="pm-label" htmlFor="pm-min-order">
+                      {t('pmMinOrderValueLabel')}
+                    </label>
+                    <input
+                      id="pm-min-order"
+                      type="text"
+                      className="pm-input"
+                      value={minOrder}
+                      onChange={e => setMinOrder(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="pm-label" htmlFor="pm-max-discount">
+                      {t('pmMaxDiscountCapRequired')}
+                    </label>
+                    <input
+                      id="pm-max-discount"
+                      type="text"
+                      className="pm-input"
+                      placeholder={t('pmMaxDiscountPlaceholder')}
+                      value={maxDiscount}
+                      onChange={e => setMaxDiscount(e.target.value)}
+                    />
+                    <span className="pm-hint">{t('pmMaxDiscountHint')}</span>
+                  </div>
                 </div>
-                <div>
-                  <label className="pm-label" htmlFor="pm-max-discount">
-                    {t('pmMaxDiscountCapRequired')}
-                  </label>
-                  <input
-                    id="pm-max-discount"
-                    type="text"
-                    className="pm-input"
-                    placeholder={t('pmMaxDiscountPlaceholder')}
-                    value={maxDiscount}
-                    onChange={e => setMaxDiscount(e.target.value)}
-                  />
-                  <span className="pm-hint">{t('pmMaxDiscountHint')}</span>
-                </div>
-              </div>
 
-              <div className="pm-section-title" style={{ marginTop: '16px' }}>
-                {t('pmSectionValidityPeriod')}
-              </div>
-              <div className="pm-row-2">
-                <div>
-                  <label className="pm-label" htmlFor="pm-start-date">
-                    {t('pmStartDateRequired')}
-                  </label>
-                  <input
-                    id="pm-start-date"
-                    type="date"
-                    className="pm-input pm-calendar-input"
-                    value={startDate}
-                    onChange={e => setStartDate(e.target.value)}
-                    required
-                  />
+                <div className="pm-section-title" style={{ marginTop: '16px' }}>
+                  {t('pmSectionValidityPeriod')}
                 </div>
-                <div>
-                  <label className="pm-label" htmlFor="pm-expiry-date">
-                    {t('pmExpiryDateRequired')}
-                  </label>
-                  <input
-                    id="pm-expiry-date"
-                    type="date"
-                    className="pm-input pm-calendar-input"
-                    value={expiryDate}
-                    onChange={e => setExpiryDate(e.target.value)}
-                    required
-                  />
+                <div className="pm-row-2">
+                  <div>
+                    <label className="pm-label" htmlFor="pm-start-date">
+                      {t('pmStartDateRequired')}
+                    </label>
+                    <input
+                      id="pm-start-date"
+                      type="date"
+                      className="pm-input pm-calendar-input"
+                      value={startDate}
+                      onChange={e => setStartDate(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="pm-label" htmlFor="pm-expiry-date">
+                      {t('pmExpiryDateRequired')}
+                    </label>
+                    <input
+                      id="pm-expiry-date"
+                      type="date"
+                      className="pm-input pm-calendar-input"
+                      value={expiryDate}
+                      onChange={e => setExpiryDate(e.target.value)}
+                      required
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div className="pm-section-title" style={{ marginTop: '16px' }}>
-                {t('pmSectionRedemptionLimits')}
-              </div>
-              <div className="pm-row-2">
-                <div>
-                  <label className="pm-label" htmlFor="pm-total-redemptions">
-                    {t('pmTotalRedemptionsLabel')}
-                  </label>
-                  <input
-                    id="pm-total-redemptions"
-                    type="text"
-                    className="pm-input"
-                    value={totalRedemptions}
-                    onChange={e => setTotalRedemptions(e.target.value)}
-                  />
+                <div className="pm-section-title" style={{ marginTop: '16px' }}>
+                  {t('pmSectionRedemptionLimits')}
                 </div>
-                <div>
-                  <label className="pm-label" htmlFor="pm-per-cust-redemptions">
-                    {t('pmRedemptionsPerCustLabel')}
-                  </label>
-                  <input
-                    id="pm-per-cust-redemptions"
-                    type="text"
-                    className="pm-input"
-                    value={redemptionsPerCust}
-                    onChange={e => setRedemptionsPerCust(e.target.value)}
-                  />
+                <div className="pm-row-2">
+                  <div>
+                    <label className="pm-label" htmlFor="pm-total-redemptions">
+                      {t('pmTotalRedemptionsLabel')}
+                    </label>
+                    <input
+                      id="pm-total-redemptions"
+                      type="text"
+                      className="pm-input"
+                      value={totalRedemptions}
+                      onChange={e => setTotalRedemptions(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="pm-label" htmlFor="pm-per-cust-redemptions">
+                      {t('pmRedemptionsPerCustLabel')}
+                    </label>
+                    <input
+                      id="pm-per-cust-redemptions"
+                      type="text"
+                      className="pm-input"
+                      value={redemptionsPerCust}
+                      onChange={e => setRedemptionsPerCust(e.target.value)}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1553,9 +1557,16 @@ export default function PromotionsModule() {
           from { opacity: 0; transform: scale(0.95); }
           to { opacity: 1; transform: scale(1); }
         }
+        @keyframes pmPageIn {
+          from { transform: translateX(100%); }
+          to { transform: none; }
+        }
         .pm-animate-card { animation: pmFadeIn 0.3s ease forwards; }
         .pm-animate-modal { animation: pmScaleIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
         .pm-animate-toast { animation: pmFadeIn 0.2s ease forwards; }
+
+        /* Transparent wrapper on desktop so web layout stays 100% untouched */
+        .pm-modal-body { display: contents; }
 
         .pm-container {
           font-family: 'Manrope', system-ui, sans-serif;
@@ -1951,6 +1962,259 @@ export default function PromotionsModule() {
         }
         .pm-toast-error { background: #fef2f2; color: #991b1b; border-color: #fca5a5; }
         .pm-empty { padding: 40px; text-align: center; color: #64748b; font-weight: 700; grid-column: 1 / -1; background: #fff; border: 2px dashed #cbd5e1; border-radius: 20px; }
+
+        /* ---------- ultra-compact mobile view only (web/desktop untouched) ---------- */
+        @media (max-width: 640px) {
+          .pm-container { padding: 6px; }
+
+          /* Ultra-compact header & actions */
+          .pm-header { gap: 6px; margin-bottom: 8px; }
+          .pm-title-row { gap: 6px; }
+          .pm-folder-icon { font-size: 16px; }
+          .pm-title { font-size: 15px; }
+          .pm-sub { font-size: 10px; margin-top: 2px; }
+          .pm-kbd-hint { display: none; }
+          .pm-header-right { width: 100%; }
+          .pm-top-actions {
+            width: 100%;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px;
+          }
+          .pm-btn-outline,
+          .pm-btn-primary {
+            padding: 7px 6px;
+            font-size: 10.5px;
+            border-radius: 8px;
+            border-width: 1.5px;
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+
+          /* Ultra-compact tabs & search */
+          .pm-toolbar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 6px;
+            margin-bottom: 8px;
+          }
+          .pm-tabs {
+            width: 100%;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 4px;
+            padding: 3px;
+            border-radius: 8px;
+            box-sizing: border-box;
+          }
+          .pm-tab {
+            padding: 6px 6px;
+            font-size: 10.5px;
+            border-radius: 6px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .pm-search-box {
+            width: 100%;
+            padding: 6px 10px;
+            border-radius: 8px;
+            border-width: 1.5px;
+            box-sizing: border-box;
+          }
+          .pm-search-box input { font-size: 11px; }
+
+          .pm-filter-banner {
+            padding: 6px 10px;
+            border-radius: 8px;
+            border-width: 1.5px;
+            margin-bottom: 8px;
+            font-size: 10.5px;
+          }
+          .pm-filter-banner button {
+            padding: 3px 7px;
+            font-size: 10px;
+            border-radius: 6px;
+          }
+
+          /* Ultra-compact group & offer cards */
+          .pm-grid { grid-template-columns: 1fr; gap: 6px; }
+          .pm-card {
+            padding: 8px 10px;
+            border-radius: 10px;
+            border-width: 1px;
+            box-shadow: 0 1px 4px rgba(15,23,42,0.04);
+          }
+          .pm-card:hover { transform: none; box-shadow: 0 1px 4px rgba(15,23,42,0.04); }
+          .pm-card-top { margin-bottom: 5px; gap: 6px; align-items: center; }
+          .pm-card-icon-title { gap: 7px; min-width: 0; }
+          .pm-mini-icon {
+            width: 26px;
+            height: 26px;
+            font-size: 13px;
+            border-radius: 7px;
+            border-width: 1.5px;
+            flex-shrink: 0;
+          }
+          .pm-card-name { font-size: 12px; line-height: 1.2; word-break: break-word; }
+          .pm-card-type { font-size: 9.5px; }
+          .pm-code-badge { font-size: 9px; padding: 1px 5px; border-radius: 4px; margin-top: 2px; }
+          .pm-group-actions-top { gap: 4px; flex-shrink: 0; }
+          .pm-edit-btn,
+          .pm-delete-btn {
+            padding: 3px 5px;
+            font-size: 10px;
+            border-radius: 6px;
+            border-width: 1px;
+          }
+          .pm-status-pill {
+            font-size: 9px;
+            padding: 2px 5px;
+            border-radius: 5px;
+            border-width: 1px;
+          }
+          .pm-card-desc {
+            font-size: 10px;
+            margin: 0 0 6px 0;
+            line-height: 1.3;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+          }
+          .pm-card-stats {
+            padding-top: 5px;
+            margin-bottom: 6px;
+            gap: 2px;
+            font-size: 10px;
+            border-top-width: 1px;
+          }
+          .pm-stat-row { gap: 8px; flex-wrap: wrap; }
+          .pm-card-bottom { padding-top: 6px; border-top-width: 1px; }
+          .pm-view-promo-btn { padding: 6px 8px; font-size: 10.5px; border-radius: 7px; }
+          .pm-card-bottom-actions { gap: 6px; padding-top: 6px; border-top-width: 1px; }
+          .pm-action-toggle,
+          .pm-action-delete {
+            padding: 5px 8px;
+            font-size: 10px;
+            border-radius: 6px;
+            border-width: 1px;
+          }
+          .pm-empty { padding: 24px 12px; font-size: 11px; border-radius: 10px; }
+
+          /* Full-page app screens for Create/Edit Group & Promotion modals */
+          .pm-overlay-page {
+            padding: 0;
+            background: #ffffff;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            align-items: stretch;
+            justify-content: stretch;
+          }
+          .pm-overlay-page .pm-modal {
+            width: 100vw;
+            max-width: none;
+            height: 100dvh;
+            max-height: 100dvh;
+            border-radius: 0;
+            border: none;
+            box-shadow: none;
+            padding: 0;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            animation: pmPageIn 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+          }
+          .pm-overlay-page .pm-modal-head {
+            flex-shrink: 0;
+            margin-bottom: 0;
+            padding: 10px 12px;
+            border-bottom: 1px solid #e2e8f0;
+            background: #ffffff;
+            align-items: center;
+          }
+          .pm-overlay-page .pm-modal-title { font-size: 14px; }
+          .pm-overlay-page .pm-modal-sub { font-size: 10px; margin-top: 2px; }
+          .pm-overlay-page .pm-close-x { width: 28px; height: 28px; font-size: 12px; }
+          .pm-overlay-page .pm-inline-alert {
+            margin: 8px 12px 0;
+            padding: 8px 10px;
+            font-size: 11px;
+            border-radius: 8px;
+          }
+          .pm-overlay-page .pm-form {
+            flex: 1 1 auto;
+            min-height: 0;
+            gap: 0;
+          }
+          .pm-overlay-page .pm-modal-body {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            flex: 1 1 auto;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 10px 12px 16px;
+          }
+          .pm-overlay-page .pm-label { font-size: 10.5px; margin-bottom: 3px; }
+          .pm-overlay-page .pm-input,
+          .pm-overlay-page .pm-textarea,
+          .pm-overlay-page select.pm-input,
+          .pm-overlay-page .pm-select-box {
+            padding: 8px 10px;
+            font-size: 11.5px;
+            border-radius: 8px;
+            border-width: 1.5px;
+          }
+          .pm-overlay-page .pm-textarea { height: 60px; }
+          .pm-overlay-page .pm-hint,
+          .pm-overlay-page .pm-counter,
+          .pm-overlay-page .pm-error-txt { font-size: 9.5px; }
+          .pm-overlay-page .pm-section-title {
+            font-size: 10px;
+            margin-top: 10px !important;
+            margin-bottom: 6px;
+          }
+          .pm-overlay-page .pm-row-2 { gap: 8px; }
+          .pm-overlay-page .pm-row-2 > div { min-width: 0; }
+          .pm-overlay-page .pm-dropdown-item { padding: 8px 10px; font-size: 11px; }
+          .pm-overlay-page .pm-modal-foot {
+            flex-shrink: 0;
+            margin-top: 0 !important;
+            padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+            border-top: 1px solid #e2e8f0;
+            background: #ffffff;
+            gap: 6px;
+          }
+          .pm-overlay-page .pm-modal-foot button {
+            flex: 1;
+            padding: 9px 10px;
+            font-size: 11.5px;
+            border-radius: 8px;
+          }
+
+          /* Compact in-app delete confirm dialog & toast on mobile */
+          .pm-modal-confirm { padding: 14px; border-radius: 12px; }
+          .pm-modal-confirm .pm-modal-title { font-size: 14px; }
+          .pm-confirm-msg { font-size: 11.5px; }
+          .pm-modal-confirm .pm-modal-foot { margin-top: 14px !important; gap: 6px; }
+          .pm-modal-confirm .pm-modal-foot button {
+            flex: 1;
+            padding: 8px 10px;
+            font-size: 11px;
+            border-radius: 8px;
+          }
+          .pm-toast {
+            left: 10px;
+            right: 10px;
+            bottom: 12px;
+            font-size: 11px;
+            padding: 8px 12px;
+            text-align: center;
+          }
+        }
       `}</style>
     </div>
   );
