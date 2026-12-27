@@ -91,7 +91,9 @@ function normalizeKitchenStatus(rawStatus) {
     upper === 'DONE' ||
     upper === 'SERVED' ||
     upper === 'DELIVERED' ||
-    upper === 'PICKED UP'
+    upper === 'PICKED UP' ||
+    upper === 'SETTLED' ||
+    upper === 'PAID'
   ) {
     return 'Completed';
   }
@@ -105,7 +107,9 @@ function isOrderCompletedStatus(rawStatus) {
     upper === 'DONE' ||
     upper === 'SERVED' ||
     upper === 'DELIVERED' ||
-    upper === 'PICKED UP'
+    upper === 'PICKED UP' ||
+    upper === 'SETTLED' ||
+    upper === 'PAID'
   );
 }
 
@@ -355,7 +359,8 @@ export default function TablesModule() {
     }
   }, []);
 
-  const markTableOrdersCleared = useCallback(async (tableId, tableName = '') => {
+  // Clears local table session storage & kitchen/live state WITHOUT deleting completed order records from DB
+  const clearLocalTableSession = useCallback((tableId, extraClearedOrderIds = []) => {
     const email = getLoggedInEmail();
     const keys = getTableStorageKeys(email, tableId);
     const activeOrderId = localStorage.getItem(keys.orderIdKey);
@@ -367,6 +372,11 @@ export default function TablesModule() {
     const existingCleared = safeParseJson(localStorage.getItem(keys.clearedOrderIdsKey), []);
     const clearedSet = new Set(Array.isArray(existingCleared) ? existingCleared.map(String) : []);
     if (activeOrderId) clearedSet.add(String(activeOrderId));
+    (extraClearedOrderIds || []).forEach(id => {
+      if (id !== undefined && id !== null && String(id).trim() !== '') {
+        clearedSet.add(String(id));
+      }
+    });
 
     // Remove account-scoped keys
     localStorage.removeItem(keys.orderIdKey);
@@ -382,6 +392,9 @@ export default function TablesModule() {
     localStorage.removeItem(`table_after_kot_${tableId}`);
     localStorage.removeItem(`table_after_kot_history_${tableId}`);
 
+    localStorage.setItem(keys.clearedOrderIdsKey, JSON.stringify([...clearedSet]));
+    localStorage.setItem('table_cleared_event', String(Date.now()));
+
     setKitchenOrderStatuses(prev => {
       if (!(tableId in prev)) return prev;
       const copy = { ...prev };
@@ -395,6 +408,21 @@ export default function TablesModule() {
       delete copy[tableId];
       return copy;
     });
+
+    window.dispatchEvent(
+      new CustomEvent('kitchenOrderUpdated', {
+        detail: {
+          tableId,
+          status: 'Cleared'
+        }
+      })
+    );
+  }, []);
+
+  // Used when manually clicking "Clear Table" (cancels/removes unbilled active table orders)
+  const markTableOrdersCleared = useCallback(async (tableId, tableName = '') => {
+    const email = getLoggedInEmail();
+    const deletedIds = [];
 
     try {
       const encodedEmail = encodeURIComponent(email);
@@ -411,13 +439,17 @@ export default function TablesModule() {
               ? data.content
               : [];
 
-        const tableOrders = orders.filter(ord => matchTableFromOrder(ord, tableName, tableId));
-        const deletePromises = [];
+        const activeTableOrders = orders.filter(ord => {
+          if (!matchTableFromOrder(ord, tableName, tableId)) return false;
+          const st = ord.kitchenStatus || ord.kotStatus || ord.status || ord.orderStatus || '';
+          return !isOrderCompletedStatus(st);
+        });
 
-        for (const ord of tableOrders) {
+        const deletePromises = [];
+        for (const ord of activeTableOrders) {
           const oid = ord?.id ?? ord?.orderId;
           if (oid !== undefined && oid !== null) {
-            clearedSet.add(String(oid));
+            deletedIds.push(String(oid));
             deletePromises.push(
               fetch(`${API_BASE_URL}/api/v1/orders/${encodeURIComponent(String(oid))}`, {
                 method: 'DELETE',
@@ -435,9 +467,8 @@ export default function TablesModule() {
       // Ignore network errors while clearing
     }
 
-    localStorage.setItem(keys.clearedOrderIdsKey, JSON.stringify([...clearedSet]));
-    localStorage.setItem('table_cleared_event', String(Date.now()));
-  }, []);
+    clearLocalTableSession(tableId, deletedIds);
+  }, [clearLocalTableSession]);
 
   const resolveTableIdFromEvent = useCallback((detail) => {
     if (!detail) return '';
@@ -800,7 +831,8 @@ export default function TablesModule() {
     }
   };
 
-  const syncToDatabase = async (updatedAreasAndTables) => {
+  const syncToDatabase = useCallback(async (updatedAreasAndTables) => {
+    if (!restaurantId) return;
     try {
       const payload = {
         ...fullProfile,
@@ -822,12 +854,43 @@ export default function TablesModule() {
       console.error('Error saving changes:', err);
       showMsg(t('tbSaveDbErrorToast'), 'error');
     }
-  };
+  }, [fullProfile, restaurantId, showMsg, t]);
+
+  // Reset a table back to Available & Captain Unassigned, and sync to DB
+  const resetTableToAvailable = useCallback(async (targetAreaId, targetTableId) => {
+    const baseAreas = areasRef.current;
+    if (!baseAreas?.areas) return;
+
+    const updated = {
+      ...baseAreas,
+      areas: baseAreas.areas.map(area => {
+        if (targetAreaId && area.id !== targetAreaId) return area;
+        return {
+          ...area,
+          tables: (area.tables || []).map(tbl => {
+            if (tbl.id === targetTableId) {
+              return {
+                ...tbl,
+                status: 'Available',
+                captain: 'Unassigned',
+                reservation: null
+              };
+            }
+            return tbl;
+          })
+        };
+      })
+    };
+
+    areasRef.current = updated;
+    setAreasAndTables(updated);
+    await syncToDatabase(updated);
+  }, [syncToDatabase]);
 
   const handleUpdateTableStatusAndCaptain = (targetAreaId, targetTableId, newStatus, assignedCaptain, shouldOpenPOS = false) => {
     const updated = {
-      ...areasAndTables,
-      areas: areasAndTables.areas.map(area => {
+      ...areasRef.current,
+      areas: (areasRef.current?.areas || []).map(area => {
         if (area.id === targetAreaId) {
           return {
             ...area,
@@ -836,7 +899,7 @@ export default function TablesModule() {
                 return {
                   ...tbl,
                   status: newStatus,
-                  captain: assignedCaptain || 'Unassigned',
+                  captain: newStatus === 'Available' ? 'Unassigned' : (assignedCaptain || 'Unassigned'),
                   reservation: newStatus === 'Reserved' ? (tbl.reservation || null) : null
                 };
               }
@@ -858,7 +921,9 @@ export default function TablesModule() {
       let foundTable = null;
       updated.areas.forEach(a => {
         a.tables.forEach(tbl => {
-          if (tbl.id === targetTableId) foundTable = { ...tbl, areaName: a.name };
+          if (tbl.id === targetTableId) {
+            foundTable = { ...tbl, areaId: a.id, areaName: a.name };
+          }
         });
       });
 
@@ -927,6 +992,24 @@ export default function TablesModule() {
     }
   };
 
+  // Clear Table action (lives inside Billing) — frees table & unassigns captain
+  const handleClearActiveTable = async () => {
+    if (!activeOrderTable) return;
+    const { areaId, id, name } = activeOrderTable;
+
+    await markTableOrdersCleared(id, name);
+    await resetTableToAvailable(areaId, id);
+
+    setShowBillingPage(false);
+    setShowMobileCart(false);
+    setActiveOrderTable(null);
+    setCartItems([]);
+    setSentSnapshotItems([]);
+    setAddedAfterKotItems([]);
+    setOrderNote('');
+    setMenuSearchQuery('');
+  };
+
   const handleSaveReservation = (e) => {
     e.preventDefault();
     if (!selectedTable || !reserveForm.guestName.trim() || !reserveForm.time.trim()) {
@@ -943,8 +1026,8 @@ export default function TablesModule() {
     };
 
     const updated = {
-      ...areasAndTables,
-      areas: areasAndTables.areas.map(area => {
+      ...areasRef.current,
+      areas: (areasRef.current?.areas || []).map(area => {
         if (area.id !== selectedTable.areaId) return area;
         return {
           ...area,
@@ -965,14 +1048,14 @@ export default function TablesModule() {
 
   const handleCancelReservation = (areaId, tableId) => {
     const updated = {
-      ...areasAndTables,
-      areas: areasAndTables.areas.map(area => {
+      ...areasRef.current,
+      areas: (areasRef.current?.areas || []).map(area => {
         if (area.id !== areaId) return area;
         return {
           ...area,
           tables: area.tables.map(tbl =>
             tbl.id === tableId
-              ? { ...tbl, status: 'Available', reservation: null }
+              ? { ...tbl, status: 'Available', captain: 'Unassigned', reservation: null }
               : tbl
           )
         };
@@ -985,7 +1068,164 @@ export default function TablesModule() {
     closeTableModal();
   };
 
+  // Finalizes Billing: marks order Completed + Paid, clears table session, sets table Available & Captain Unassigned
+  const handleCompleteBilling = async (paymentModeLabel = 'Cash/Online', paymentMethodValue = 'ONLINE') => {
+    if (!activeOrderTable || cartItems.length === 0) return;
+
+    const userEmail = getLoggedInEmail();
+    const { areaId, id: tableId, name: tableName, areaName, captain } = activeOrderTable;
+    const keys = getTableStorageKeys(userEmail, tableId);
+    const activeOrderId = localStorage.getItem(keys.orderIdKey);
+    const lastSentItems = safeParseJson(localStorage.getItem(keys.lastSentKey), []);
+    const existingHistory = safeParseJson(localStorage.getItem(keys.afterKotHistoryKey), []);
+
+    const fullSubtotal = cartItems.reduce((acc, i) => acc + (i.price * i.qty), 0);
+    const fullTax = cartItems.reduce((acc, i) => acc + ((i.price * i.qty * i.taxRate) / 100), 0);
+    const fullTotal = Math.round(fullSubtotal + fullTax);
+
+    try {
+      let finalOrderId = activeOrderId;
+
+      if (activeOrderId) {
+        // Append any unsent cart additions before marking Completed
+        const unsentDelta = Array.isArray(lastSentItems) && lastSentItems.length > 0
+          ? computeAfterKotDiff(cartItems, lastSentItems)
+          : [];
+
+        if (unsentDelta.length > 0) {
+          const appendPayload = {
+            displayId: `Table ${tableName}`,
+            tableId,
+            tableName,
+            isTableOrder: true,
+            restaurantEmail: userEmail,
+            customerName: `Table ${tableName} (${captain || 'Unassigned'})`,
+            channel: 'COUNTER',
+            orderType: 'Dine-In',
+            items: unsentDelta.map(i => ({
+              itemName: i.name,
+              quantity: i.qty,
+              unitPrice: i.price,
+              itemDescription: orderNote || '',
+              taxGroup: i.taxGroup
+            }))
+          };
+
+          await fetch(
+            `${API_BASE_URL}/api/v1/orders/table/${encodeURIComponent(tableName)}/append?email=${encodeURIComponent(userEmail)}`,
+            {
+              method: 'PUT',
+              headers: getAuthHeaders(),
+              body: JSON.stringify(appendPayload)
+            }
+          ).catch(() => {});
+        }
+
+        // Mark existing order as Completed
+        const statusRes = await fetch(
+          `${API_BASE_URL}/api/v1/orders/${encodeURIComponent(String(activeOrderId))}/status?status=Completed`,
+          {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+              status: 'Completed',
+              paymentMethod: paymentMethodValue,
+              paymentStatus: 'PAID'
+            })
+          }
+        );
+
+        if (statusRes.ok) {
+          const updatedOrd = await statusRes.json().catch(() => null);
+          finalOrderId = updatedOrd?.orderId || updatedOrd?.id || activeOrderId;
+        }
+      } else {
+        // No prior KOT — create the order directly as Completed & Paid
+        const orderPayload = {
+          displayId: `Table ${tableName}`,
+          tableId,
+          tableName,
+          isTableOrder: true,
+          restaurantEmail: userEmail,
+          customerName: `Table ${tableName} (${captain || 'Unassigned'})`,
+          channel: 'COUNTER',
+          orderType: 'Dine-In',
+          status: 'Completed',
+          kitchenStatus: 'Completed',
+          paymentMethod: paymentMethodValue,
+          paymentStatus: 'PAID',
+          subtotal: fullSubtotal,
+          totalAmount: fullTotal,
+          items: cartItems.map(i => ({
+            itemName: i.name,
+            quantity: i.qty,
+            unitPrice: i.price,
+            itemDescription: orderNote || '',
+            taxGroup: i.taxGroup
+          }))
+        };
+
+        const createRes = await fetch(`${API_BASE_URL}/api/v1/orders`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(orderPayload)
+        });
+
+        if (!createRes.ok) throw new Error('Server responded with error');
+        const createdData = await createRes.json();
+        finalOrderId = createdData.orderId || createdData.id || `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
+      }
+
+      if (finalOrderId) {
+        recentOrderUpdatesRef.current[String(finalOrderId)] = {
+          status: 'Completed',
+          timestamp: Date.now()
+        };
+      }
+
+      // Clear local session & kitchen badges, then reset table to Available + Captain Unassigned
+      clearLocalTableSession(tableId, finalOrderId ? [finalOrderId] : []);
+      await resetTableToAvailable(areaId, tableId);
+
+      const receiptData = {
+        orderId: finalOrderId || `ORD-${Math.floor(1000 + Math.random() * 9000)}`,
+        tableName,
+        areaName,
+        captain: captain || 'Unassigned',
+        orderType: 'Dine-In',
+        items: [...cartItems],
+        newlyAddedItems: existingHistory,
+        previousSentItems: lastSentItems,
+        subtotal: fullSubtotal,
+        totalTax: fullTax,
+        totalAmount: fullTotal,
+        paymentMode: paymentModeLabel,
+        timestamp: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+      };
+
+      setCompletedOrderReceipt(receiptData);
+      setShowReceiptPage(true);
+      setShowBillingPage(false);
+      setShowMobileCart(false);
+      setActiveOrderTable(null);
+      setCartItems([]);
+      setSentSnapshotItems([]);
+      setAddedAfterKotItems([]);
+      setOrderNote('');
+      setMenuSearchQuery('');
+    } catch (err) {
+      console.error('Error completing billing:', err);
+      showMsg(t('tbSendKitchenErrorAlert'), 'error');
+    }
+  };
+
+  // Sends items to Kitchen (KOT) — keeps table Occupied when Kitchen is enabled; completes & frees table if Kitchen is disabled
   const handleSendKOT = (paymentMode = 'Cash/Online') => {
+    if (!hasKitchen) {
+      handleCompleteBilling(paymentMode, paymentMode);
+      return;
+    }
+
     const userEmail = getLoggedInEmail();
     const keys = getTableStorageKeys(userEmail, activeOrderTable.id);
     const activeOrderId = localStorage.getItem(keys.orderIdKey);
@@ -1030,7 +1270,7 @@ export default function TablesModule() {
       isNewItem: Boolean(i.isNewItem)
     }));
 
-    const targetStatus = hasKitchen ? 'New' : 'Completed';
+    const targetStatus = 'New';
 
     const orderPayload = {
       displayId: `Table ${activeOrderTable.name}`,
@@ -1079,24 +1319,22 @@ export default function TablesModule() {
         localStorage.setItem(keys.afterKotHistoryKey, JSON.stringify(updatedCumulativeHistory));
         localStorage.setItem(keys.afterKotKey, JSON.stringify(updatedCumulativeHistory));
 
-        if (hasKitchen) {
-          setKitchenOrderStatuses(prev => ({
-            ...prev,
-            [activeOrderTable.id]: targetStatus
-          }));
+        setKitchenOrderStatuses(prev => ({
+          ...prev,
+          [activeOrderTable.id]: targetStatus
+        }));
 
-          window.dispatchEvent(
-            new CustomEvent('kitchenOrderUpdated', {
-              detail: {
-                tableId: activeOrderTable.id,
-                tableName: activeOrderTable.name,
-                orderId,
-                status: targetStatus,
-                newlyAddedItems: updatedCumulativeHistory
-              }
-            })
-          );
-        }
+        window.dispatchEvent(
+          new CustomEvent('kitchenOrderUpdated', {
+            detail: {
+              tableId: activeOrderTable.id,
+              tableName: activeOrderTable.name,
+              orderId,
+              status: targetStatus,
+              newlyAddedItems: updatedCumulativeHistory
+            }
+          })
+        );
 
         const receiptData = {
           orderId: orderId,
@@ -1616,8 +1854,9 @@ export default function TablesModule() {
           );
           return;
         }
-        await markTableOrdersCleared(activeOrderTable.id, activeOrderTable.name);
-        handleSendKOT(`Cash: ₹${c} | Online: ₹${o}`);
+        const paymentMethodValue =
+          c > 0 && o === 0 ? 'CASH' : o > 0 && c === 0 ? 'ONLINE' : 'Cash + Online';
+        await handleCompleteBilling(`Cash: ₹${c} | Online: ₹${o}`, paymentMethodValue);
       };
 
       return (
@@ -1629,6 +1868,11 @@ export default function TablesModule() {
               <button type="button" onClick={() => setShowBillingPage(false)} className="tb-back-btn">← Back to Order</button>
               <h3 className="tb-pos-title">Billing · {t('tbTablePrefix')} {activeOrderTable.name} ({activeOrderTable.areaName})</h3>
               <span className="tb-pos-captain">🧑‍✈️ {activeOrderTable.captain || t('tbUnassignedLabel')}</span>
+            </div>
+            <div className="tb-pos-header-right tb-always-show">
+              <button type="button" onClick={handleClearActiveTable} className="tb-clear-hdr-btn">
+                🟢 {t('tbClearTableBtn')}
+              </button>
             </div>
           </div>
 
@@ -1756,8 +2000,13 @@ export default function TablesModule() {
               </span>
             )}
           </div>
-          <div className="tb-pos-header-right">
-            <button type="button" onClick={handleSaveActiveCart} className="tb-save-btn">💾 {t('tbSaveCartBtn')}</button>
+          <div className="tb-pos-header-right tb-always-show">
+            <button type="button" onClick={handleClearActiveTable} className="tb-clear-hdr-btn">
+              🟢 {t('tbClearTableBtn')}
+            </button>
+            <button type="button" onClick={handleSaveActiveCart} className="tb-save-btn tb-hide-mobile-btn">
+              💾 {t('tbSaveCartBtn')}
+            </button>
           </div>
         </div>
 
@@ -2205,16 +2454,6 @@ export default function TablesModule() {
                           📅 Reserve Table
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await markTableOrdersCleared(selectedTable.id, selectedTable.name);
-                          handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Available', selectedTable.captain, false);
-                        }}
-                        className="tb-action-clear"
-                      >
-                        🟢 {t('tbClearTableBtn')}
-                      </button>
                       <button
                         type="button"
                         onClick={() => handleUpdateTableStatusAndCaptain(selectedTable.areaId, selectedTable.id, 'Occupied', selectedTable.captain, true)}
@@ -2948,7 +3187,7 @@ const css = `
   flex-shrink: 0;
 }
 .tb-pos-header-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
-.tb-pos-header-right { display: flex; gap: 10px; flex-wrap: wrap; }
+.tb-pos-header-right { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .tb-pos-title { margin: 0; font-size: clamp(16px, 1.8vw, 19px); font-weight: 800; letter-spacing: -0.01em; }
 .tb-pos-captain {
   background: var(--green);
@@ -2971,7 +3210,8 @@ const css = `
 .tb-kitchen-badge.is-completed { background: #059669; color: #fff; }
 
 .tb-back-btn,
-.tb-save-btn {
+.tb-save-btn,
+.tb-clear-hdr-btn {
   font-family: inherit;
   color: #fff;
   padding: 8px 15px;
@@ -2979,13 +3219,15 @@ const css = `
   cursor: pointer;
   font-weight: 800;
   font-size: 13.5px;
-  transition: background 0.18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease;
 }
 .tb-back-btn { background: rgba(255, 255, 255, 0.14); border: 1.5px solid rgba(255, 255, 255, 0.3); }
 .tb-back-btn:hover { background: rgba(255, 255, 255, 0.28); border-color: rgba(255, 255, 255, 0.6); }
 .tb-save-btn { background: #059669; border: 1.5px solid #10b981; }
 .tb-save-btn:hover { background: #047857; }
-.tb-back-btn:focus-visible, .tb-save-btn:focus-visible { outline: 3px solid #60a5fa !important; outline-offset: 2px; }
+.tb-clear-hdr-btn { background: #d1fae5; color: #065f46; border: 1.5px solid #34d399; }
+.tb-clear-hdr-btn:hover { background: #a7f3d0; }
+.tb-back-btn:focus-visible, .tb-save-btn:focus-visible, .tb-clear-hdr-btn:focus-visible { outline: 3px solid #60a5fa !important; outline-offset: 2px; }
 
 .tb-pos-body {
   display: flex;
@@ -3301,12 +3543,14 @@ const css = `
   .tb-input { padding: 10px 12px; font-size: 13px; margin-bottom: 10px; border-radius: 10px; }
   .tb-action-clear, .tb-action-open, .tb-action-reserve { padding: 12px; font-size: 13px; border-radius: 11px; }
 
-  .tb-pos-header { position: sticky; padding: 8px 10px; gap: 6px; }
+  .tb-pos-header { position: sticky; padding: 8px 10px; gap: 6px; flex-wrap: nowrap; }
   .tb-pos-header-left { gap: 8px; flex-wrap: nowrap; min-width: 0; }
   .tb-back-btn { padding: 5px 10px; font-size: 12px; border-radius: 9px; border-width: 1.5px; flex-shrink: 0; }
+  .tb-clear-hdr-btn { padding: 5px 9px; font-size: 11.5px; border-radius: 9px; flex-shrink: 0; }
   .tb-pos-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tb-pos-captain, .tb-kitchen-badge { display: none; }
-  .tb-pos-header-right { display: none; }
+  .tb-pos-header-right:not(.tb-always-show) { display: none; }
+  .tb-hide-mobile-btn { display: none; }
 
   .tb-pos-body { flex-direction: column; }
   .tb-menu-panel { padding: 8px; border-right: 0; border-bottom: 0; }
