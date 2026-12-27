@@ -32,6 +32,10 @@ const UI_CSS = `
 @property --ice-angle{syntax:'<angle>';initial-value:0deg;inherits:false}
 @keyframes as-ice-spin{to{--ice-angle:360deg}}
 @keyframes as-fade{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}
+@keyframes as-page-in{from{transform:translateX(100%)}to{transform:none}}
+
+/* Transparent wrapper on desktop so web modal layout stays 100% untouched */
+.as-kitchen-body{display:contents}
 
 .as-shell{
   font-family:'Manrope',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
@@ -149,7 +153,7 @@ const UI_CSS = `
 .as-preview-card{width:380px;max-width:100%}
 .as-subtabs{max-width:100%}
 
-/* ---------- responsive ---------- */
+/* ---------- responsive (tablet) ---------- */
 @media (max-width:900px){
   .as-preview-card{width:100% !important}
 }
@@ -168,13 +172,115 @@ const UI_CSS = `
   .as-subtabs .as-seg{flex:1 0 auto;white-space:nowrap}
   .as-collapse-body{padding-left:18px !important}
 }
-@media (max-width:420px){
-  .as-btn-outline{padding:8px 10px !important}
+
+/* ---------- ultra-compact mobile view only (web/desktop untouched) ---------- */
+@media (max-width:640px){
+  .as-shell{padding:6px !important;border-radius:10px !important}
+  .as-kbd-hint{display:none !important}
+
+  /* Compact top header & save button */
+  .as-head{gap:6px !important;margin-bottom:8px !important;flex-wrap:nowrap !important}
+  .as-head h3{font-size:14.5px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .as-btn-save{padding:7px 11px !important;font-size:10.5px !important;border-radius:8px !important;white-space:nowrap}
+  .as-btn-outline{padding:6px 9px !important;font-size:10.5px !important;border-radius:8px !important}
+  .as-btn-danger{padding:9px !important;font-size:11.5px !important;border-radius:8px !important}
+
+  /* Compact sub-tabs */
+  .as-subtabs{
+    display:grid !important;grid-template-columns:repeat(3,minmax(0,1fr)) !important;
+    width:100% !important;padding:3px !important;gap:3px !important;
+    border-radius:9px !important;margin-bottom:8px !important;box-sizing:border-box
+  }
+  .as-subtabs .as-seg{
+    padding:6px 4px !important;font-size:10px !important;border-radius:6px !important;
+    text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+  }
+
+  /* Ultra-compact cards, stacks & grids */
+  .as-stack{gap:8px !important}
+  .as-receipt-wrap{gap:8px !important}
+  .as-rules-grid{gap:8px !important;grid-template-columns:1fr !important}
+  .as-chime-grid{gap:6px !important;grid-template-columns:1fr !important;margin-top:6px !important}
+  .as-two-col{gap:6px !important}
+
+  .as-card{padding:9px 10px !important;border-radius:10px !important;border-width:1px !important;box-shadow:0 1px 4px rgba(15,23,42,.04) !important}
+  .as-card-flush{border-radius:10px !important;border-width:1px !important}
+  .as-section-head{gap:6px !important;margin-bottom:8px !important}
+  .as-sec-title{font-size:12px !important}
+  .as-sec-desc{font-size:10px !important;margin-top:2px !important;line-height:1.35 !important}
+  .as-sec-sub{font-size:9.5px !important}
+
+  /* Compact setting rows, toggle cards, chimes & printer chips */
+  .as-row{padding:7px 9px !important;gap:8px !important;border-radius:8px !important;border-width:1px !important;flex-wrap:nowrap !important}
+  .as-row-title{font-size:11px !important}
+  .as-row-hint{font-size:9.5px !important;line-height:1.3 !important}
+
+  .as-toggle-card{padding:7px 9px !important;border-radius:8px !important;border-width:1px !important}
+  .as-tc-label{font-size:11px !important}
+  .as-tc-hint{font-size:9.5px !important}
+  .as-toggle-card .as-field{margin-top:5px !important;padding:6px 8px !important;font-size:10.5px !important;border-radius:7px !important}
+
+  .as-chime{padding:7px 9px !important;gap:6px !important;border-radius:8px !important;border-width:1px !important;flex-wrap:nowrap !important}
+  .as-chime-label{font-size:11px !important}
+  .as-chime-desc{font-size:9.5px !important;line-height:1.3 !important}
+  .as-chime .as-btn-outline{padding:4px 8px !important;font-size:10px !important}
+
+  .as-printer-top{gap:8px !important}
+  .as-printer-chip{padding:6px 8px !important;font-size:10.5px !important;border-radius:7px !important;border-width:1px !important}
+  .as-kitchen-card{min-height:auto !important;padding:12px 10px !important}
+  .as-collapse{padding:9px 10px !important;gap:8px !important}
+  .as-collapse-body{padding:0 10px 10px 12px !important;font-size:10px !important;line-height:1.45 !important}
+
+  /* Compact form fields, timers & radios */
+  .as-field{padding:7px 9px !important;font-size:11px !important;border-radius:8px !important}
+  .as-timer-row{gap:6px !important}
+  .as-timer-row input{width:54px !important;padding:6px !important;font-size:11.5px !important}
+  .as-radio{font-size:10.5px !important;gap:6px !important}
+  .as-msg{font-size:10px !important;padding:5px 8px !important;margin-top:6px !important;border-radius:7px !important}
+
+  /* Compact switch */
+  .as-switch{width:30px !important;height:17px !important}
+  .as-switch span{width:13px !important;height:13px !important}
+  .as-switch[aria-checked="true"] span{left:15px !important}
+
+  /* Full-page app screen for Kitchen Printer modal on mobile */
+  .as-kitchen-overlay{
+    padding:0 !important;background:#ffffff !important;
+    backdrop-filter:none !important;-webkit-backdrop-filter:none !important;
+    align-items:stretch !important;justify-content:stretch !important
+  }
+  .as-kitchen-modal{
+    width:100vw !important;max-width:none !important;
+    height:100dvh !important;max-height:100dvh !important;
+    border-radius:0 !important;border:none !important;box-shadow:none !important;
+    padding:0 !important;overflow:hidden !important;
+    display:flex !important;flex-direction:column !important;
+    animation:as-page-in .24s cubic-bezier(.2,.8,.2,1) both
+  }
+  .as-kitchen-head{
+    flex-shrink:0;margin-bottom:0 !important;padding:10px 12px !important;
+    border-bottom:1px solid #e2e8f0;background:#ffffff
+  }
+  .as-kitchen-head h3{font-size:14px !important}
+  .as-kitchen-body{
+    display:flex;flex-direction:column;flex:1 1 auto;min-height:0;
+    overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px !important
+  }
+  .as-kitchen-foot{
+    flex-shrink:0;margin-top:0 !important;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px)) !important;
+    border-top:1px solid #e2e8f0;background:#ffffff
+  }
+
+  /* Full-width compact mobile toast */
+  .as-toast{
+    left:10px !important;right:10px !important;bottom:12px !important;
+    font-size:11px !important;padding:8px 12px !important;text-align:center !important
+  }
 }
 
 @media (prefers-reduced-motion:reduce){
   .as-card::before,.as-card-flush::before,.as-toggle-card::before,.as-chime::before,.as-row::before,.as-btn-outline::before{animation:none !important}
-  .as-btn-outline,.as-btn-save,.as-btn-danger,.as-seg,.as-switch,.as-field,.as-toggle-card,.as-row,.as-chime,.as-collapse,.as-link-btn,.as-msg,.as-card,.as-card-flush{
+  .as-btn-outline,.as-btn-save,.as-btn-danger,.as-seg,.as-switch,.as-field,.as-toggle-card,.as-row,.as-chime,.as-collapse,.as-link-btn,.as-msg,.as-card,.as-card-flush,.as-kitchen-modal{
     transition:none !important;animation:none !important}
 }
 `;
@@ -328,9 +434,9 @@ function ToggleCard({ field, on, onToggle, value, onValueChange, requiredBadgeTe
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a' }}>{field.label}</div>
+          <div className="as-tc-label" style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a' }}>{field.label}</div>
           {field.hint && (
-            <div style={{ fontSize: '10.5px', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>{field.hint}</div>
+            <div className="as-tc-hint" style={{ fontSize: '10.5px', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>{field.hint}</div>
           )}
         </div>
         {locked ? (
@@ -1032,12 +1138,12 @@ function SectionCard({ icon, title, description, sub, right, children }) {
     <div className="as-card" style={{ ...card, maxWidth: '760px' }}>
       <div className="as-section-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '12px' }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>
+          <div className="as-sec-title" style={{ fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>
             <span style={{ color: BRAND_DARK, marginRight: '6px' }}>{icon}</span>
             {title}
           </div>
-          {description && <div style={{ fontSize: '12px', color: '#475569', fontWeight: '600', marginTop: '4px', lineHeight: 1.5 }}>{description}</div>}
-          {sub && <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', marginTop: '3px' }}>{sub}</div>}
+          {description && <div className="as-sec-desc" style={{ fontSize: '12px', color: '#475569', fontWeight: '600', marginTop: '4px', lineHeight: 1.5 }}>{description}</div>}
+          {sub && <div className="as-sec-sub" style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', marginTop: '3px' }}>{sub}</div>}
         </div>
         {right}
       </div>
@@ -1063,8 +1169,8 @@ function SettingRow({ title, hint, disabled, control, bordered = true }) {
       }}
     >
       <div style={{ minWidth: 0, flex: '1 1 180px' }}>
-        <div style={{ fontSize: '13px', fontWeight: '800', color: disabled ? '#64748b' : '#0f172a' }}>{title}</div>
-        {hint && <div style={{ fontSize: '11px', fontWeight: '600', color: '#64748b', marginTop: '2px', lineHeight: 1.45 }}>{hint}</div>}
+        <div className="as-row-title" style={{ fontSize: '13px', fontWeight: '800', color: disabled ? '#64748b' : '#0f172a' }}>{title}</div>
+        {hint && <div className="as-row-hint" style={{ fontSize: '11px', fontWeight: '600', color: '#64748b', marginTop: '2px', lineHeight: 1.45 }}>{hint}</div>}
       </div>
       {control}
     </div>
@@ -1225,14 +1331,14 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+      <div className="as-stack" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
         {/* ===== 1. ORDER AUTO APPROVAL ===== */}
         <SectionCard
           icon="🕒"
           title={t('asOrderAutoApprovalTitle')}
           description={t('asOrderAutoApprovalDesc')}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div className="as-stack" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <SettingRow
               title={t('asAutoApproveToggleTitle')}
               hint={t('asAutoApproveToggleHint')}
@@ -1384,6 +1490,7 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
           />
 
           <div
+            className="as-chime-grid"
             role="radiogroup"
             aria-label={t('asSoundTitle')}
             style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '10px', marginTop: '10px' }}
@@ -1426,8 +1533,8 @@ function SystemTab({ styles, systemSettings, branchName, onSaveAutoApprove, onSa
                       style={{ accentColor: BRAND, marginTop: '3px', cursor: 'pointer', flexShrink: 0 }}
                     />
                     <span>
-                      <span style={{ display: 'block', fontSize: '13px', fontWeight: '800', color: '#0f172a' }}>{t(c.labelKey) || c.label}</span>
-                      <span style={{ display: 'block', fontSize: '11px', fontWeight: '600', color: '#64748b', marginTop: '2px', lineHeight: 1.4 }}>{t(c.descKey) || c.desc}</span>
+                      <span className="as-chime-label" style={{ display: 'block', fontSize: '13px', fontWeight: '800', color: '#0f172a' }}>{t(c.labelKey) || c.label}</span>
+                      <span className="as-chime-desc" style={{ display: 'block', fontSize: '11px', fontWeight: '600', color: '#64748b', marginTop: '2px', lineHeight: 1.4 }}>{t(c.descKey) || c.desc}</span>
                     </span>
                   </div>
                   <button
@@ -1820,11 +1927,11 @@ export default function AdvancedSettingsTab({
     );
   });
 
-  // Portaled Kitchen Printer Setup Modal
+  // Portaled Kitchen Printer Setup Modal (Full-Page Screen on Mobile)
   const kitchenModalNode = showKitchenModal
     ? createPortal(
         <div
-          className="as-portal-root"
+          className="as-portal-root as-kitchen-overlay"
           style={portalModalOverlay}
           role="dialog"
           aria-modal="true"
@@ -1833,12 +1940,13 @@ export default function AdvancedSettingsTab({
         >
           <form
             ref={kitchenModalRef}
+            className="as-kitchen-modal"
             onSubmit={handleSaveKitchenPrinter}
             onClick={(e) => e.stopPropagation()}
             style={portalModalCard}
             noValidate
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+            <div className="as-kitchen-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <h3 id="as-kitchen-modal-title" style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a' }}>
                 👨‍🍳 {t('asKitchenPrinterTitle') || 'Configure Kitchen Printer'}
               </h3>
@@ -1852,59 +1960,61 @@ export default function AdvancedSettingsTab({
               </button>
             </div>
 
-            {kitchenFormError && (
-              <div
-                role="alert"
-                style={{
-                  backgroundColor: '#fef2f2',
-                  color: '#991b1b',
-                  border: '1.5px solid #fca5a5',
-                  borderRadius: '10px',
-                  padding: '8px 11px',
-                  fontSize: '12px',
-                  fontWeight: '800',
-                  marginBottom: '12px'
-                }}
-              >
-                {kitchenFormError}
-              </div>
-            )}
+            <div className="as-kitchen-body">
+              {kitchenFormError && (
+                <div
+                  role="alert"
+                  style={{
+                    backgroundColor: '#fef2f2',
+                    color: '#991b1b',
+                    border: '1.5px solid #fca5a5',
+                    borderRadius: '10px',
+                    padding: '8px 11px',
+                    fontSize: '12px',
+                    fontWeight: '800',
+                    marginBottom: '12px'
+                  }}
+                >
+                  {kitchenFormError}
+                </div>
+              )}
 
-            <label style={modalLabelStyle} htmlFor="as-kitchen-select">Select Connected Printer for KOT</label>
-            {selectablePrinters.length === 0 ? (
-              <div
-                style={{
-                  backgroundColor: '#f8fafc',
-                  border: '1.5px dashed #cbd5e1',
-                  borderRadius: '12px',
-                  padding: '14px',
-                  fontSize: '12px',
-                  fontWeight: '700',
-                  color: '#475569',
-                  marginBottom: '14px',
-                  lineHeight: 1.5
-                }}
-              >
-                No connected printers detected yet. Click Scan Printers below once your printer is connected.
-              </div>
-            ) : (
-              <select
-                id="as-kitchen-select"
-                className="as-field"
-                value={kitchenSelection}
-                onChange={(e) => setKitchenSelection(e.target.value)}
-                style={modalInputStyle}
-              >
-                <option value="">-- Select a detected printer --</option>
-                {selectablePrinters.map((p) => (
-                  <option key={p.id} value={p.name}>
-                    {p.name} ({p.type}{p.address ? ` · ${p.address}` : ''})
-                  </option>
-                ))}
-              </select>
-            )}
+              <label style={modalLabelStyle} htmlFor="as-kitchen-select">Select Connected Printer for KOT</label>
+              {selectablePrinters.length === 0 ? (
+                <div
+                  style={{
+                    backgroundColor: '#f8fafc',
+                    border: '1.5px dashed #cbd5e1',
+                    borderRadius: '12px',
+                    padding: '14px',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    color: '#475569',
+                    marginBottom: '14px',
+                    lineHeight: 1.5
+                  }}
+                >
+                  No connected printers detected yet. Click Scan Printers below once your printer is connected.
+                </div>
+              ) : (
+                <select
+                  id="as-kitchen-select"
+                  className="as-field"
+                  value={kitchenSelection}
+                  onChange={(e) => setKitchenSelection(e.target.value)}
+                  style={modalInputStyle}
+                >
+                  <option value="">-- Select a detected printer --</option>
+                  {selectablePrinters.map((p) => (
+                    <option key={p.id} value={p.name}>
+                      {p.name} ({p.type}{p.address ? ` · ${p.address}` : ''})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+            <div className="as-kitchen-foot" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
               <button
                 type="button"
                 disabled={scanningPrinters}
@@ -1948,7 +2058,7 @@ export default function AdvancedSettingsTab({
   const toastNode = toast
     ? createPortal(
         <div
-          className="as-portal-root as-msg"
+          className="as-portal-root as-msg as-toast"
           role="status"
           aria-live="polite"
           style={{
@@ -2057,16 +2167,16 @@ export default function AdvancedSettingsTab({
           </div>
 
           {receiptSubTab === 'printers' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="as-stack" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div className="as-card as-printer-top" style={{ ...card, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
                 <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', minWidth: 0 }}>
                   <span style={{ fontSize: '20px' }}>🖨️</span>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '13.5px', marginBottom: '3px' }}>{t('asPrintingThisDevice')}</div>
+                    <div className="as-sec-title" style={{ fontWeight: '800', color: '#0f172a', fontSize: '13.5px', marginBottom: '3px' }}>{t('asPrintingThisDevice')}</div>
                     <div style={{ fontSize: '11.5px', color: BRAND_DARK, fontWeight: '800', marginBottom: '4px' }}>
                       ● {t('asDirectThermalSupported')} ({selectablePrinters.length} detected)
                     </div>
-                    <div style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600', lineHeight: 1.5 }}>
+                    <div className="as-sec-desc" style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600', lineHeight: 1.5 }}>
                       {t('asThermalConnectionsHint')}
                     </div>
                   </div>
@@ -2093,8 +2203,8 @@ export default function AdvancedSettingsTab({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
                     <span style={{ width: '32px', height: '32px', flexShrink: 0, borderRadius: '8px', background: 'linear-gradient(135deg,#ecfdf5,#d1fae5)', border: '1px solid #a7f3d0', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: BRAND_DARK }}>⚡</span>
                     <div>
-                      <div style={{ fontWeight: '800', fontSize: '13px', color: '#0f172a' }}>{t('asOneClickTitle')}</div>
-                      <div style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600' }}>
+                      <div className="as-sec-title" style={{ fontWeight: '800', fontSize: '13px', color: '#0f172a' }}>{t('asOneClickTitle')}</div>
+                      <div className="as-sec-desc" style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600' }}>
                         {t('asOneClickDesc')}
                       </div>
                     </div>
@@ -2110,11 +2220,11 @@ export default function AdvancedSettingsTab({
                 )}
               </div>
 
-              <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'stretch' }}>
+              <div className="as-stack" style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'stretch' }}>
                 {/* COUNTER PRINTER CARD */}
                 <div className="as-card as-fluid" style={{ ...card, flex: '1 1 360px', maxWidth: '480px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-                    <div style={{ fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>🖨️ {t('asCounterPrinterTitle')}</div>
+                    <div className="as-sec-title" style={{ fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>🖨️ {t('asCounterPrinterTitle')}</div>
                     <button
                       type="button"
                       disabled={scanningPrinters}
@@ -2125,7 +2235,7 @@ export default function AdvancedSettingsTab({
                       {scanningPrinters ? '⏳ Scanning...' : '🔍 Scan'}
                     </button>
                   </div>
-                  <p style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600', margin: '4px 0 12px', lineHeight: 1.5 }}>
+                  <p className="as-sec-desc" style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600', margin: '4px 0 12px', lineHeight: 1.5 }}>
                     {t('asCounterPrinterDesc')}
                   </p>
 
@@ -2265,9 +2375,9 @@ export default function AdvancedSettingsTab({
                 </div>
 
                 {/* KITCHEN PRINTER CARD */}
-                <div className="as-card as-fluid" style={{ ...card, flex: '1 1 320px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', minHeight: '260px' }}>
+                <div className="as-card as-fluid as-kitchen-card" style={{ ...card, flex: '1 1 320px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', minHeight: '260px' }}>
                   <div style={{ fontSize: '28px', marginBottom: '8px' }}>👨‍🍳</div>
-                  <h4 style={{ margin: '0 0 6px', fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>{t('asKitchenPrinterTitle')}</h4>
+                  <h4 className="as-sec-title" style={{ margin: '0 0 6px', fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>{t('asKitchenPrinterTitle')}</h4>
                   {kitchenPrinterName ? (
                     <>
                       <div
@@ -2301,8 +2411,8 @@ export default function AdvancedSettingsTab({
                     </>
                   ) : (
                     <>
-                      <div style={{ fontSize: '12px', color: '#475569', fontWeight: '600' }}>{t('asNoKitchenPrinterMsg')}</div>
-                      <div style={{ fontSize: '11.5px', color: '#64748b', fontWeight: '600', marginBottom: '14px' }}>
+                      <div className="as-sec-desc" style={{ fontSize: '12px', color: '#475569', fontWeight: '600' }}>{t('asNoKitchenPrinterMsg')}</div>
+                      <div className="as-sec-desc" style={{ fontSize: '11.5px', color: '#64748b', fontWeight: '600', marginBottom: '14px' }}>
                         {t('asKitchenPrinterOptionalHint')}
                       </div>
                       <button type="button" className="as-btn-outline" style={outlineBtn} onClick={openKitchenModal}>
@@ -2316,7 +2426,7 @@ export default function AdvancedSettingsTab({
           )}
 
           {receiptSubTab === 'receipt' && (
-            <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+            <div className="as-receipt-wrap" style={{ display: 'flex', gap: '24px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
               <div className="as-card as-fluid" style={{ ...card, flex: '1 1 520px', maxWidth: '720px', backgroundColor: '#ffffff' }}>
                 <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', marginBottom: '8px', letterSpacing: '0.04em' }}>{t('asReceiptDensityLabel')}</div>
                 <div style={{ display: 'inline-flex', border: '1.5px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden' }}>
@@ -2493,7 +2603,7 @@ export default function AdvancedSettingsTab({
 
           {receiptSubTab === 'rules' && (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '16px', alignItems: 'start' }}>
+              <div className="as-rules-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '16px', alignItems: 'start' }}>
                 {ruleGroups.map((g) => {
                   const receipt = getRule(g.id, 'receipt', g.receiptDefault);
                   const kot = getRule(g.id, 'kot', g.kotDefault);
@@ -2504,7 +2614,7 @@ export default function AdvancedSettingsTab({
                   );
                   return (
                     <div key={g.id} className="as-card" style={card}>
-                      <h4 style={{ margin: '0 0 14px', fontSize: '13.5px', fontWeight: '800', color: '#0f172a' }}>{g.title}</h4>
+                      <h4 className="as-sec-title" style={{ margin: '0 0 14px', fontSize: '13.5px', fontWeight: '800', color: '#0f172a' }}>{g.title}</h4>
 
                       <div style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a', marginBottom: '8px' }}>{t('asWhenReceiptPrintQ')}</div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
