@@ -45,6 +45,8 @@ public class SecurityConfig {
                     "/actuator/health",
                     "/api/v1/health",
                     "/api/v1/auth/**",
+                    "/api/v1/customer-auth/**",
+                    "/api/v1/online-orders/**",
                     "/api/v1/webhooks/**",
                     "/api/v1/public/**"
                 ).permitAll()
@@ -64,6 +66,8 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
 
         configuration.setAllowedOriginPatterns(List.of(
+            "https://pos.orders24.in",
+            "https://orders24.in",
             "https://restaurant-onboarding-system.pages.dev",
             "https://restaurant-system-sand-gamma.vercel.app",
             "http://localhost:*",

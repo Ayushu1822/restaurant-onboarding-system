@@ -1,5 +1,6 @@
 package com.restaurant.auth_service.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.util.UUID;
 
@@ -130,6 +131,24 @@ public class RestaurantProfile {
 
     @Column(name = "notification_sound", columnDefinition = "TEXT")
     private String notificationSound;
+
+    // 💰 Per-Restaurant Razorpay Payment Configuration (Multi-Tenant)
+    @Column(name = "razorpay_enabled")
+    private Boolean razorpayEnabled = false;
+
+    @Column(name = "razorpay_mode", length = 16)
+    private String razorpayMode = "TEST"; // "TEST" or "LIVE"
+
+    @Column(name = "razorpay_key_id", length = 120)
+    private String razorpayKeyId;
+
+    @JsonIgnore
+    @Column(name = "razorpay_key_secret_enc", columnDefinition = "TEXT")
+    private String razorpayKeySecretEnc;
+
+    @JsonIgnore
+    @Column(name = "razorpay_webhook_secret_enc", columnDefinition = "TEXT")
+    private String razorpayWebhookSecretEnc;
 
     @PrePersist
     public void ensureSlug() {
@@ -280,4 +299,19 @@ public class RestaurantProfile {
 
     public String getNotificationSound() { return notificationSound; }
     public void setNotificationSound(String notificationSound) { this.notificationSound = notificationSound; }
+
+    public Boolean getRazorpayEnabled() { return razorpayEnabled; }
+    public void setRazorpayEnabled(Boolean razorpayEnabled) { this.razorpayEnabled = razorpayEnabled; }
+
+    public String getRazorpayMode() { return razorpayMode; }
+    public void setRazorpayMode(String razorpayMode) { this.razorpayMode = razorpayMode; }
+
+    public String getRazorpayKeyId() { return razorpayKeyId; }
+    public void setRazorpayKeyId(String razorpayKeyId) { this.razorpayKeyId = razorpayKeyId; }
+
+    public String getRazorpayKeySecretEnc() { return razorpayKeySecretEnc; }
+    public void setRazorpayKeySecretEnc(String razorpayKeySecretEnc) { this.razorpayKeySecretEnc = razorpayKeySecretEnc; }
+
+    public String getRazorpayWebhookSecretEnc() { return razorpayWebhookSecretEnc; }
+    public void setRazorpayWebhookSecretEnc(String razorpayWebhookSecretEnc) { this.razorpayWebhookSecretEnc = razorpayWebhookSecretEnc; }
 }

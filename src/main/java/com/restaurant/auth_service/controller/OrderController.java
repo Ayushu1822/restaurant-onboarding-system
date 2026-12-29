@@ -23,11 +23,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-@EnableScheduling // ✅ turns on @Scheduled for the whole app
+@EnableScheduling
 @RestController
 @RequestMapping({"/api/orders", "/api/v1/orders"})
 @CrossOrigin(
     origins = {
+        "https://pos.orders24.in",
+        "https://orders24.in",
         "https://restaurant-onboarding-system.pages.dev",
         "https://restaurant-system-sand-gamma.vercel.app",
         "http://localhost:3000",
@@ -37,9 +39,9 @@ import java.util.stream.Collectors;
 )
 public class OrderController {
 
-    // Matches what the dashboard's Accept button sends
     private static final String STATUS_NEW = "New";
     private static final String STATUS_APPROVED = "Accepted";
+    private static final String STATUS_PAYMENT_PENDING = "PAYMENT_PENDING";
 
     @Autowired
     private OrderRepository orderRepository;
@@ -50,7 +52,7 @@ public class OrderController {
     @Autowired
     private WhatsAppCoreService whatsAppCoreService;
 
-    // ✅ FETCH ALL ORDERS (Active + Completed) STRICTLY FILTERED BY RESTAURANT EMAIL
+    // ✅ FETCH ALL CONFIRMED ORDERS STRICTLY FILTERED BY RESTAURANT EMAIL (hides unpaid drafts)
     @GetMapping
     public List<Order> getOrdersByEmail(@RequestParam(required = false) String email) {
         if (email == null || email.trim().isEmpty()) {
@@ -61,6 +63,7 @@ public class OrderController {
         List<Order> filteredOrders = orderRepository.findAll().stream()
             .filter(o -> o.getRestaurantEmail() != null
                     && o.getRestaurantEmail().trim().equalsIgnoreCase(targetEmail))
+            .filter(o -> !STATUS_PAYMENT_PENDING.equalsIgnoreCase(o.getStatus()))
             .collect(Collectors.toList());
 
         System.out.println("📦 FETCHED ALL ORDERS FOR EMAIL: " + targetEmail + " — Count: " + filteredOrders.size());
@@ -88,7 +91,7 @@ public class OrderController {
             }
         }
 
-        applyAutoApproval(newOrder); // ✅ online orders only
+        applyAutoApproval(newOrder);
 
         Order savedOrder = orderRepository.save(newOrder);
         System.out.println("✅ NEW ORDER CREATED for restaurant: " + savedOrder.getRestaurantEmail());
@@ -115,7 +118,8 @@ public class OrderController {
                 .filter(o -> o.getDisplayId() != null
                         && o.getDisplayId().equalsIgnoreCase("Table " + tableName))
                 .filter(o -> !"Completed".equalsIgnoreCase(o.getStatus())
-                        && !"Settled".equalsIgnoreCase(o.getStatus()))
+                        && !"Settled".equalsIgnoreCase(o.getStatus())
+                        && !STATUS_PAYMENT_PENDING.equalsIgnoreCase(o.getStatus()))
                 .findFirst();
 
             if (activeOrderOpt.isPresent()) {
@@ -139,7 +143,6 @@ public class OrderController {
                     }
                 }
 
-                // Recalculate Subtotal & Total Amount using BigDecimal safely
                 BigDecimal newSubtotal = BigDecimal.ZERO;
                 if (existingOrder.getItems() != null) {
                     for (OrderItem item : existingOrder.getItems()) {
@@ -157,7 +160,6 @@ public class OrderController {
                 return ResponseEntity.ok(updatedOrder);
             }
 
-            // Fallback: Ensure tenant email is attached before creating a new order
             if (incomingOrder.getRestaurantEmail() == null || incomingOrder.getRestaurantEmail().trim().isEmpty()) {
                 incomingOrder.setRestaurantEmail(targetEmail);
             }
@@ -194,7 +196,7 @@ public class OrderController {
                             cleanedStatus.toLowerCase()
                     );
                     order.setStatus(cleanedStatus);
-                    order.setAutoApproveAt(null); // ✅ staff acted, so cancel any pending auto-approval
+                    order.setAutoApproveAt(null);
                 }
 
                 if (body != null) {
@@ -230,7 +232,6 @@ public class OrderController {
         return ResponseEntity.notFound().build();
     }
 
-    // ✅ Match strictly by unique orderId so "Table T1" can never collide across restaurants
     private Optional<Order> findOrderById(String id) {
         if (id == null || id.trim().isEmpty()) {
             return Optional.empty();
@@ -273,10 +274,6 @@ public class OrderController {
                         : "Orders24")
                 .orElse("Orders24");
     }
-
-    // =====================================================================
-    // ⏱️ AUTO-APPROVAL (online orders only)
-    // =====================================================================
 
     private boolean isOnlineOrder(Order order) {
         String ch = (order.getChannel() != null && !order.getChannel().trim().isEmpty())

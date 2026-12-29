@@ -10,10 +10,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public interface OrderRepository extends JpaRepository<Order, UUID> { // <--- MUST BE UUID!
+public interface OrderRepository extends JpaRepository<Order, UUID> {
+
+    Optional<Order> findByRazorpayOrderId(String razorpayOrderId);
 
     // Orders still in the given status whose auto-approve time has passed
     List<Order> findByStatusAndAutoApproveAtLessThanEqual(String status, Instant now);

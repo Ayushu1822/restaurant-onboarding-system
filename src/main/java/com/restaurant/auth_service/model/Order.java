@@ -36,9 +36,9 @@ public class Order {
     @Column(name = "customer_request")
     private String customerRequest;
 
-    private String channel; 
+    private String channel;
     @Column(name = "order_type")
-    private String orderType; 
+    private String orderType;
     private String status;
     private BigDecimal subtotal;
 
@@ -50,6 +50,12 @@ public class Order {
 
     @Column(name = "payment_status")
     private String paymentStatus;
+
+    @Column(name = "razorpay_order_id", length = 120)
+    private String razorpayOrderId;
+
+    @Column(name = "razorpay_payment_id", length = 120)
+    private String razorpayPaymentId;
 
     @Column(name = "order_timestamp")
     private String timestamp;
@@ -123,6 +129,12 @@ public class Order {
     public String getPaymentStatus() { return paymentStatus; }
     public void setPaymentStatus(String paymentStatus) { this.paymentStatus = paymentStatus; }
 
+    public String getRazorpayOrderId() { return razorpayOrderId; }
+    public void setRazorpayOrderId(String razorpayOrderId) { this.razorpayOrderId = razorpayOrderId; }
+
+    public String getRazorpayPaymentId() { return razorpayPaymentId; }
+    public void setRazorpayPaymentId(String razorpayPaymentId) { this.razorpayPaymentId = razorpayPaymentId; }
+
     public String getTimestamp() { return timestamp; }
     public void setTimestamp(String timestamp) { this.timestamp = timestamp; }
 
@@ -130,7 +142,7 @@ public class Order {
     public void setAutoApproveAt(Instant autoApproveAt) { this.autoApproveAt = autoApproveAt; }
 
     public List<OrderItem> getItems() { return items; }
-    public void setItems(List<OrderItem> items) { 
+    public void setItems(List<OrderItem> items) {
         this.items = items;
         if (items != null) {
             for (OrderItem item : items) {
