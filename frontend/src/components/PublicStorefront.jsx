@@ -8,6 +8,8 @@ const API_BASE_URL = (
 
 const STATUS_STEPS = ["New", "Accepted", "Preparing", "Ready", "Picked Up"];
 const TERMINAL_STATUSES = ["picked up", "completed", "served", "done", "rejected"];
+const CUSTOMER_TOKEN_KEY = "orders24_customer_token";
+const CUSTOMER_PROFILE_KEY = "orders24_customer_profile";
 
 const readStorage = (key, fallback) => {
   if (typeof window === "undefined") return fallback;
@@ -27,6 +29,28 @@ const writeStorage = (key, value) => {
   } catch {
     // ignore storage quota / privacy mode errors
   }
+};
+
+const loadRazorpayScript = () => {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    const existing = document.querySelector(
+      'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
+    );
+    if (existing) {
+      existing.addEventListener("load", () => resolve(Boolean(window.Razorpay)), { once: true });
+      existing.addEventListener("error", () => resolve(false), { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
 };
 
 function OrdersLogo({ size = 34 }) {
@@ -74,7 +98,6 @@ const css = `
   padding-bottom:110px;z-index:10}
 .cm *{box-sizing:border-box}
 
-/* Top Orders24 Header */
 .cm-header{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line);
   padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
 .cm-brand{display:flex;align-items:center;gap:10px;flex:none}
@@ -85,6 +108,10 @@ const css = `
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
 .cm-table-pill{display:inline-flex;align-items:center;background:var(--g-light);
   color:var(--g);font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;flex:none}
+.cm-user-btn{display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 10px;
+  border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:var(--ink);
+  font-size:12px;font-weight:700;cursor:pointer;flex:none}
+.cm-user-btn:hover{background:#f1f5f9}
 .cm-cart-btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;
   border-radius:10px;border:1.5px solid var(--g);background:#fff;color:var(--g);
   font-size:13px;font-weight:700;cursor:pointer;flex:none}
@@ -94,7 +121,6 @@ const css = `
 .cm-cart-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;
   padding:0 5px;border-radius:999px;background:#fff;color:var(--g);font-size:11.5px;font-weight:800}
 
-/* Live Order Tracker Banner */
 .cm-track-bar{margin-top:12px;padding:11px 14px;border-radius:12px;background:var(--g-light);
   border:1px solid #a7f3d0;display:flex;align-items:center;justify-content:space-between;gap:10px;
   width:100%;cursor:pointer;text-align:left}
@@ -105,10 +131,7 @@ const css = `
 .cm-track-text{font-size:13.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cm-track-cta{font-size:13px;font-weight:800;color:var(--g);flex:none}
 
-/* Full-screen responsive container */
 .cm-wrap{width:100%;max-width:none;margin:0;padding:0 16px}
-
-/* Sticky Search & Categories */
 .cm-bar{background:#f8fafc;padding:14px 0 6px}
 .cm-bar-inner{display:flex;flex-direction:column;gap:10px}
 .cm-search{width:100%;height:44px;border:1px solid var(--line);border-radius:12px;background:#fff;
@@ -121,7 +144,6 @@ const css = `
   background:#fff;font-size:13.5px;font-weight:600;color:var(--ink);cursor:pointer}
 .cm-chip.on{background:var(--g);border-color:var(--g);color:var(--g-light)}
 
-/* Menu Grid (1-col mobile, 2-col tablet, 3-col laptop, 4-col wide desktop) */
 .cm-list{display:grid;grid-template-columns:1fr;gap:12px;padding:8px 0 16px}
 .cm-item{display:flex;gap:12px;align-items:center;padding:14px;background:#fff;
   border:1px solid var(--line);border-radius:14px;transition:box-shadow .18s ease,border-color .18s ease}
@@ -146,13 +168,15 @@ const css = `
 .cm-empty{padding:48px 16px;text-align:center;color:var(--muted);font-size:14px}
 .cm-err{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:#fef2f2;
   color:#991b1b;border:1px solid #fecaca;font-size:13px;font-weight:600}
+.cm-info-banner{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--g-light);
+  color:var(--g-dark);border:1px solid #a7f3d0;font-size:12.5px;font-weight:600;
+  display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cm-link-btn{border:0;background:none;color:var(--g);font-size:12px;font-weight:800;cursor:pointer;text-decoration:underline}
 
-/* Footer */
 .cm-footer{margin:24px 0 8px;padding-top:16px;border-top:1px solid var(--line);
   display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);
   font-size:12.5px;font-weight:600}
 
-/* Floating Cart Bar */
 .cm-cart{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;width:calc(100% - 28px);
   max-width:520px;background:var(--g);color:var(--g-light);border:0;border-radius:14px;
   padding:14px 18px;display:flex;justify-content:space-between;align-items:center;
@@ -161,7 +185,6 @@ const css = `
 .cm-cart small{display:block;font-size:12px;opacity:.88}
 .cm-cart strong{font-size:17px}
 
-/* Checkout Sheet / Modal */
 .cm-sheet-bg{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;
   align-items:flex-end;justify-content:center;z-index:50}
 .cm-sheet{width:100%;max-width:500px;max-height:90vh;overflow-y:auto;background:#fff;
@@ -197,7 +220,10 @@ const css = `
   background:#fff;color:var(--muted);font-size:14px;font-weight:700;cursor:pointer}
 .cm-btn-ghost:hover{background:#f1f5f9;color:var(--ink)}
 
-/* Order Confirmation Card */
+.cm-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#f1f5f9;padding:4px;border-radius:10px;margin-bottom:12px}
+.cm-tab{height:34px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
+.cm-tab.on{background:#fff;color:var(--g);box-shadow:0 1px 3px rgba(15,23,42,.08)}
+
 .cm-done{margin:32px auto;max-width:460px;background:#fff;border:1px solid var(--line);
   border-radius:16px;padding:24px 20px;text-align:center}
 .cm-done-box{background:#f8fafc;border:1px solid var(--line);border-radius:12px;
@@ -212,7 +238,6 @@ const css = `
 .cm button:focus-visible,.cm a:focus-visible,.cm input:focus-visible,.cm textarea:focus-visible{
   outline:2px solid #2563eb;outline-offset:2px}
 
-/* Mobile Compact View (< 720px) */
 @media (max-width: 719px) {
   .cm{padding-bottom:76px}
   .cm-header{padding:7px 10px;gap:8px}
@@ -223,20 +248,17 @@ const css = `
   .cm-store-right{gap:5px}
   .cm-store-name{font-size:12px;max-width:105px}
   .cm-table-pill{font-size:9.5px;padding:2px 7px}
+  .cm-user-btn{height:30px;padding:0 7px;font-size:11px}
   .cm-cart-btn{height:30px;padding:0 8px;border-radius:8px;font-size:11.5px;gap:4px}
   .cm-cart-badge{min-width:17px;height:17px;font-size:10px}
-
   .cm-track-bar{margin-top:8px;padding:8px 10px;border-radius:10px}
-  .cm-track-text{font-size:11.5px}
-  .cm-track-cta{font-size:11.5px}
-
+  .cm-track-text,.cm-track-cta{font-size:11.5px}
   .cm-wrap{padding:0 10px}
   .cm-bar{padding:8px 0 4px}
   .cm-bar-inner{gap:6px}
   .cm-search{height:34px;border-radius:9px;padding:0 10px;font-size:12.5px}
   .cm-chips{gap:5px;padding:0 0 2px}
   .cm-chip{padding:4px 10px;font-size:11px}
-
   .cm-list{gap:7px;padding:4px 0 10px}
   .cm-item{gap:8px;padding:8px 10px;border-radius:10px}
   .cm-item:hover{box-shadow:none}
@@ -250,16 +272,13 @@ const css = `
   .cm-step{min-width:68px;height:28px;border-radius:7px}
   .cm-step button{font-size:15px;width:23px;height:28px}
   .cm-step span{font-size:11.5px;min-width:14px}
-
   .cm-empty{padding:28px 12px;font-size:12px}
   .cm-err{margin-top:6px;padding:7px 9px;font-size:11.5px;border-radius:8px}
   .cm-footer{margin:14px 0 4px;padding-top:10px;font-size:10.5px;gap:6px}
   .cm-footer svg{width:16px;height:16px}
-
   .cm-cart{bottom:10px;width:calc(100% - 20px);border-radius:11px;padding:9px 13px;font-size:12.5px}
   .cm-cart small{font-size:10px}
   .cm-cart strong{font-size:14px}
-
   .cm-sheet{border-radius:14px 14px 0 0;padding:14px 12px 16px;max-height:88dvh}
   .cm-sheet-head{margin-bottom:8px}
   .cm-sheet-title{font-size:14px}
@@ -271,11 +290,9 @@ const css = `
   .cm-field.area{height:50px;padding:7px 10px}
   .cm-submit{height:38px;border-radius:9px;font-size:13px}
   .cm-btn-ghost{height:36px;border-radius:9px;font-size:12.5px}
-
   .cm-mini-step{height:30px}
   .cm-mini-step button{width:30px;height:30px;font-size:16px}
   .cm-mini-step span{min-width:20px;font-size:13px}
-
   .cm-done{margin:16px auto;border-radius:12px;padding:16px 14px}
   .cm-done-box{border-radius:9px;padding:9px;margin:10px 0 12px;font-size:12px;line-height:1.6}
   .cm-steps{margin-bottom:14px}
@@ -283,13 +300,11 @@ const css = `
   .cm-step-lbl{font-size:9.5px}
 }
 
-/* Narrow Phone Header Polish (<= 430px) */
 @media (max-width: 430px) {
   .cm-cart-btn > span:not(.cm-cart-badge){display:none}
-  .cm-store-name{max-width:140px}
+  .cm-store-name{max-width:120px}
 }
 
-/* Laptop / Desktop Full-Screen View */
 @media (min-width: 720px) {
   .cm-header{padding:12px 28px}
   .cm-store-name{font-size:16px;max-width:380px}
@@ -318,7 +333,16 @@ const isNonVegItem = (item) => {
 const getItemImageUrl = (item) =>
   item?.imageUrl || item?.image_url || item?.photoUrl || item?.photo_url || "";
 
-function TopHeader({ restaurantName, tableName, cartCount, onOpenCart, showCartButton = true }) {
+function TopHeader({
+  restaurantName,
+  tableName,
+  cartCount,
+  onOpenCart,
+  showCartButton = true,
+  isOnlineOrder,
+  loggedInCustomer,
+  onOpenAuth,
+}) {
   return (
     <header className="cm-header">
       <div className="cm-brand">
@@ -329,8 +353,17 @@ function TopHeader({ restaurantName, tableName, cartCount, onOpenCart, showCartB
         </div>
       </div>
       <div className="cm-store-right">
-        {restaurantName && <h1 className="cm-store-name" title={restaurantName}>{restaurantName}</h1>}
+        {restaurantName && (
+          <h1 className="cm-store-name" title={restaurantName}>
+            {restaurantName}
+          </h1>
+        )}
         {tableName && <span className="cm-table-pill">Table {tableName}</span>}
+        {isOnlineOrder && typeof onOpenAuth === "function" && (
+          <button type="button" className="cm-user-btn" onClick={onOpenAuth}>
+            {loggedInCustomer?.name ? `Hi, ${loggedInCustomer.name.split(" ")[0]}` : "Login"}
+          </button>
+        )}
         {showCartButton && typeof onOpenCart === "function" && (
           <button
             type="button"
@@ -368,6 +401,8 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     return (params.get("table") || params.get("tableName") || "").trim();
   }, [tableName]);
 
+  const isOnlineOrder = !resolvedTableName;
+
   const [restaurant, setRestaurant] = useState(null);
   const [items, setItems] = useState([]);
   const [galleryMap, setGalleryMap] = useState({});
@@ -385,12 +420,27 @@ export default function PublicStorefront({ slug, tableName = "" }) {
   const [customerRequest, setCustomerRequest] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  // Online Customer Auth + Razorpay State
+  const [customerToken, setCustomerToken] = useState(() => readStorage(CUSTOMER_TOKEN_KEY, ""));
+  const [loggedInCustomer, setLoggedInCustomer] = useState(() =>
+    readStorage(CUSTOMER_PROFILE_KEY, null)
+  );
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState("login"); // "login" | "register"
+  const [authName, setAuthName] = useState("");
+  const [authIdentifier, setAuthIdentifier] = useState("");
+  const [authPhone, setAuthPhone] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+
   const [activeOrder, setActiveOrder] = useState(() =>
     orderStorageKey ? readStorage(orderStorageKey, null) : null
   );
   const [showStatus, setShowStatus] = useState(false);
 
-  // Sync persisted cart & active order when slug changes
   useEffect(() => {
     if (!slug) return;
     setQty(readStorage(`orders24_cart_${slug}`, {}));
@@ -406,6 +456,30 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     if (orderStorageKey) writeStorage(orderStorageKey, activeOrder);
   }, [orderStorageKey, activeOrder]);
 
+  // Verify saved online customer session & prefill form
+  useEffect(() => {
+    if (!isOnlineOrder || !customerToken) return;
+    fetch(`${API_BASE_URL}/api/v1/customer-auth/me`, {
+      headers: { "X-Customer-Token": customerToken },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.customer) {
+          setLoggedInCustomer(data.customer);
+          writeStorage(CUSTOMER_PROFILE_KEY, data.customer);
+          setCustomerName((prev) => prev || data.customer.name || "");
+          setCustomerPhone((prev) => prev || data.customer.phone || "");
+        } else {
+          setCustomerToken("");
+          setLoggedInCustomer(null);
+          writeStorage(CUSTOMER_TOKEN_KEY, null);
+          writeStorage(CUSTOMER_PROFILE_KEY, null);
+        }
+      })
+      .catch(() => {});
+  }, [isOnlineOrder, customerToken]);
+
+  // Fetch menu & restaurant info
   useEffect(() => {
     if (!slug) {
       setError("Invalid menu link.");
@@ -440,6 +514,17 @@ export default function PublicStorefront({ slug, tableName = "" }) {
       .finally(() => setLoading(false));
   }, [slug]);
 
+  // Check if this restaurant has Razorpay enabled for online orders
+  useEffect(() => {
+    if (!isOnlineOrder || !slug) return;
+    fetch(`${API_BASE_URL}/api/v1/online-orders/payment-status?slug=${encodeURIComponent(slug)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setRazorpayEnabled(Boolean(data.razorpayEnabled));
+      })
+      .catch(() => {});
+  }, [isOnlineOrder, slug]);
+
   // Fetch mapped dish photos from GalleryController
   useEffect(() => {
     const restId = restaurant?.restaurantId;
@@ -452,7 +537,8 @@ export default function PublicStorefront({ slug, tableName = "" }) {
         const map = {};
 
         for (const img of galleryList) {
-          const rawUrl = img.fileUrl || img.file_url || (img.id ? `/api/v1/gallery/image/${img.id}` : "");
+          const rawUrl =
+            img.fileUrl || img.file_url || (img.id ? `/api/v1/gallery/image/${img.id}` : "");
           if (!rawUrl) continue;
           const fullUrl = rawUrl.startsWith("http")
             ? rawUrl
@@ -465,7 +551,8 @@ export default function PublicStorefront({ slug, tableName = "" }) {
             });
           }
 
-          const mapped = img.mappedMenuItems || img.menuItems || img.menuItemNames || img.mappedItems || [];
+          const mapped =
+            img.mappedMenuItems || img.menuItems || img.menuItemNames || img.mappedItems || [];
           if (Array.isArray(mapped)) {
             mapped.forEach((m) => {
               if (typeof m === "object" && m !== null) {
@@ -485,13 +572,11 @@ export default function PublicStorefront({ slug, tableName = "" }) {
       .catch(() => {});
   }, [restaurant?.restaurantId]);
 
-  // Poll active order status even while browsing the menu
+  // Poll active order status
   useEffect(() => {
     if (!activeOrder?.orderId || !slug) return undefined;
     const normalized = String(activeOrder.status || "").trim().toLowerCase();
-    if (TERMINAL_STATUSES.includes(normalized)) {
-      return undefined;
-    }
+    if (TERMINAL_STATUSES.includes(normalized)) return undefined;
 
     const fetchStatus = () => {
       fetch(
@@ -512,16 +597,17 @@ export default function PublicStorefront({ slug, tableName = "" }) {
   }, [activeOrder?.orderId, activeOrder?.status, slug]);
 
   useEffect(() => {
-    if (!showCart) return undefined;
+    if (!showCart && !showAuthModal) return undefined;
     const onKeyDown = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        setShowCart(false);
+        if (showAuthModal) setShowAuthModal(false);
+        else setShowCart(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showCart]);
+  }, [showCart, showAuthModal]);
 
   const categories = useMemo(
     () => ["All", ...new Set(items.map((i) => i.category))],
@@ -533,9 +619,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     return items.filter(
       (i) =>
         (category === "All" || i.category === category) &&
-        (!q ||
-          i.name.toLowerCase().includes(q) ||
-          i.category.toLowerCase().includes(q))
+        (!q || i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q))
     );
   }, [items, category, query]);
 
@@ -572,10 +656,199 @@ export default function PublicStorefront({ slug, tableName = "" }) {
     setShowCart(true);
   };
 
+  const handleCustomerLogout = () => {
+    setCustomerToken("");
+    setLoggedInCustomer(null);
+    writeStorage(CUSTOMER_TOKEN_KEY, null);
+    writeStorage(CUSTOMER_PROFILE_KEY, null);
+  };
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    if (authLoading) return;
+    setAuthError("");
+    setAuthLoading(true);
+
+    try {
+      const endpoint =
+        authMode === "register"
+          ? `${API_BASE_URL}/api/v1/customer-auth/register`
+          : `${API_BASE_URL}/api/v1/customer-auth/login`;
+
+      const payload =
+        authMode === "register"
+          ? {
+              name: authName.trim(),
+              phone: authPhone.trim(),
+              email: authEmail.trim(),
+              password: authPassword,
+            }
+          : {
+              identifier: authIdentifier.trim(),
+              password: authPassword,
+            };
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Authentication failed.");
+
+      setCustomerToken(data.token);
+      setLoggedInCustomer(data.customer);
+      writeStorage(CUSTOMER_TOKEN_KEY, data.token);
+      writeStorage(CUSTOMER_PROFILE_KEY, data.customer);
+
+      if (data.customer?.name) setCustomerName(data.customer.name);
+      if (data.customer?.phone) setCustomerPhone(data.customer.phone);
+
+      setAuthPassword("");
+      setShowAuthModal(false);
+    } catch (err) {
+      setAuthError(err.message || "Could not sign in.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleOnlineRazorpayCheckout = async () => {
+    if (!customerToken || !loggedInCustomer) {
+      setAuthError("");
+      setShowAuthModal(true);
+      return;
+    }
+
+    if (!razorpayEnabled) {
+      setError("Online payment is not enabled for this restaurant yet.");
+      return;
+    }
+
+    setSubmitting(true);
+    setError("");
+
+    try {
+      const sdkLoaded = await loadRazorpayScript();
+      if (!sdkLoaded || !window.Razorpay) {
+        throw new Error("Could not load Razorpay Checkout. Please check your internet connection.");
+      }
+
+      const params = new URLSearchParams();
+      if (slug) params.set("slug", slug);
+      if (restaurant?.restaurantId) params.set("restaurantId", restaurant.restaurantId);
+
+      const checkoutRes = await fetch(
+        `${API_BASE_URL}/api/v1/online-orders/checkout?${params.toString()}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Customer-Token": customerToken,
+          },
+          body: JSON.stringify({
+            customerName: customerName.trim() || loggedInCustomer.name || "",
+            customerPhone: customerPhone.trim() || loggedInCustomer.phone || "",
+            customerEmail: loggedInCustomer.email || "",
+            deliveryAddress: deliveryAddress.trim(),
+            customerRequest: customerRequest.trim(),
+            channel: "WHATSAPP_ONLINE",
+            orderType: "ONLINE",
+            subtotal,
+            totalAmount: total,
+            items: selectedItems.map((i) => ({
+              itemName: i.name,
+              unitPrice: i.price,
+              quantity: i.quantity,
+            })),
+          }),
+        }
+      );
+
+      const checkoutData = await checkoutRes.json().catch(() => ({}));
+      if (checkoutRes.status === 401) {
+        handleCustomerLogout();
+        setShowAuthModal(true);
+        throw new Error("Session expired. Please log in again.");
+      }
+      if (!checkoutRes.ok) {
+        throw new Error(checkoutData.error || "Could not initialize online payment.");
+      }
+
+      const options = {
+        key: checkoutData.keyId,
+        amount: checkoutData.amountInPaise,
+        currency: checkoutData.currency || "INR",
+        name: checkoutData.restaurantName || restaurant?.name || "Orders24",
+        description: `Online Order ${checkoutData.displayId}`,
+        order_id: checkoutData.razorpayOrderId,
+        prefill: {
+          name: customerName.trim() || checkoutData.customer?.name || "",
+          email: checkoutData.customer?.email || "",
+          contact: customerPhone.trim() || checkoutData.customer?.phone || "",
+        },
+        theme: { color: "#0F6E56" },
+        modal: {
+          ondismiss: () => {
+            setSubmitting(false);
+            setError("Payment was cancelled. Your order has not been placed.");
+          },
+        },
+        handler: async (rzpResponse) => {
+          try {
+            const verifyRes = await fetch(`${API_BASE_URL}/api/v1/online-orders/verify`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                razorpay_order_id: rzpResponse.razorpay_order_id,
+                razorpay_payment_id: rzpResponse.razorpay_payment_id,
+                razorpay_signature: rzpResponse.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyRes.json().catch(() => ({}));
+            if (!verifyRes.ok) {
+              throw new Error(verifyData.error || "Payment verification failed.");
+            }
+
+            setActiveOrder(verifyData.order);
+            setShowStatus(true);
+            setQty({});
+            setCustomerRequest("");
+            setShowCart(false);
+          } catch (verifyErr) {
+            setError(
+              verifyErr.message ||
+                "Payment was received, but confirmation is pending. Please check shortly."
+            );
+          } finally {
+            setSubmitting(false);
+          }
+        },
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.on("payment.failed", (resp) => {
+        setSubmitting(false);
+        setError(resp?.error?.description || "Payment failed. Please try again.");
+      });
+      rzp.open();
+    } catch (err) {
+      setSubmitting(false);
+      setError(err.message || "Could not start payment.");
+    }
+  };
+
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
     if (selectedItems.length === 0 || submitting) return;
 
+    // Online QR flow: require customer login + Razorpay payment before confirming order
+    if (isOnlineOrder) {
+      await handleOnlineRazorpayCheckout();
+      return;
+    }
+
+    // Table QR flow (unchanged: direct dine-in order)
     setSubmitting(true);
     setError("");
     try {
@@ -587,9 +860,9 @@ export default function PublicStorefront({ slug, tableName = "" }) {
           body: JSON.stringify({
             customerName: customerName.trim(),
             customerPhone: customerPhone.trim(),
-            deliveryAddress: !resolvedTableName ? deliveryAddress.trim() : "",
+            deliveryAddress: "",
             customerRequest: customerRequest.trim(),
-            orderType: resolvedTableName ? "Dine-In" : "Takeaway",
+            orderType: "Dine-In",
             tableName: resolvedTableName,
             items: selectedItems.map((i) => ({
               itemId: i.id,
@@ -644,7 +917,9 @@ export default function PublicStorefront({ slug, tableName = "" }) {
 
   if (showStatus && activeOrder) {
     const normalizedConfirmStatus = String(activeOrder.status || "New").trim().toLowerCase();
-    const isCompleted = ["completed", "served", "done", "picked up"].includes(normalizedConfirmStatus);
+    const isCompleted = ["completed", "served", "done", "picked up"].includes(
+      normalizedConfirmStatus
+    );
     const activeIdx = isCompleted
       ? STATUS_STEPS.length - 1
       : STATUS_STEPS.findIndex((st) => st.toLowerCase() === normalizedConfirmStatus);
@@ -659,12 +934,19 @@ export default function PublicStorefront({ slug, tableName = "" }) {
           tableName={resolvedTableName}
           cartCount={count}
           onOpenCart={handleOpenCart}
+          isOnlineOrder={isOnlineOrder}
+          loggedInCustomer={loggedInCustomer}
+          onOpenAuth={() => setShowAuthModal(true)}
         />
         <div className="cm-wrap">
           <div className="cm-done">
             <div style={{ fontSize: 40 }}>{rejected ? "❌" : "✅"}</div>
             <h2 style={{ margin: "10px 0 4px", fontSize: 20 }}>
-              {rejected ? "Order Rejected" : isCompleted ? "Order Completed" : "Live Order Status"}
+              {rejected
+                ? "Order Rejected"
+                : isCompleted
+                ? "Order Completed"
+                : "Live Order Status"}
             </h2>
             <p style={{ color: "var(--muted)", fontSize: 13, margin: "2px 0 0" }}>
               {restaurant?.name}
@@ -681,6 +963,14 @@ export default function PublicStorefront({ slug, tableName = "" }) {
                   {activeOrder.status}
                 </span>
               </div>
+              {activeOrder.paymentStatus && (
+                <div>
+                  <strong>Payment:</strong>{" "}
+                  <span style={{ color: "var(--g)", fontWeight: 700 }}>
+                    {activeOrder.paymentStatus}
+                  </span>
+                </div>
+              )}
               <div>
                 <strong>Total:</strong> ₹{Number(activeOrder.totalAmount || 0)}
               </div>
@@ -733,15 +1023,17 @@ export default function PublicStorefront({ slug, tableName = "" }) {
         tableName={resolvedTableName}
         cartCount={count}
         onOpenCart={handleOpenCart}
+        isOnlineOrder={isOnlineOrder}
+        loggedInCustomer={loggedInCustomer}
+        onOpenAuth={() => {
+          setAuthError("");
+          setShowAuthModal(true);
+        }}
       />
 
       <div className="cm-wrap">
         {activeOrder && (
-          <button
-            type="button"
-            className="cm-track-bar"
-            onClick={() => setShowStatus(true)}
-          >
+          <button type="button" className="cm-track-bar" onClick={() => setShowStatus(true)}>
             <span className="cm-track-left">
               <span
                 className={`cm-track-dot ${
@@ -874,11 +1166,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
               </h3>
               <div className="cm-sheet-actions">
                 {count > 0 && (
-                  <button
-                    type="button"
-                    className="cm-clear-btn"
-                    onClick={() => setQty({})}
-                  >
+                  <button type="button" className="cm-clear-btn" onClick={() => setQty({})}>
                     Clear
                   </button>
                 )}
@@ -898,11 +1186,7 @@ export default function PublicStorefront({ slug, tableName = "" }) {
                 <p style={{ color: "var(--muted)", fontSize: 14, margin: "0 0 16px" }}>
                   Your cart is empty. Add dishes from the menu to place an order.
                 </p>
-                <button
-                  type="button"
-                  className="cm-submit"
-                  onClick={() => setShowCart(false)}
-                >
+                <button type="button" className="cm-submit" onClick={() => setShowCart(false)}>
                   Browse Menu
                 </button>
               </div>
@@ -948,6 +1232,21 @@ export default function PublicStorefront({ slug, tableName = "" }) {
                   </div>
                 </div>
 
+                {isOnlineOrder && loggedInCustomer && (
+                  <div className="cm-info-banner">
+                    <span>
+                      Logged in as <strong>{loggedInCustomer.name}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      className="cm-link-btn"
+                      onClick={handleCustomerLogout}
+                    >
+                      Switch account
+                    </button>
+                  </div>
+                )}
+
                 <input
                   className="cm-field"
                   placeholder="Your name *"
@@ -963,10 +1262,10 @@ export default function PublicStorefront({ slug, tableName = "" }) {
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   required
                 />
-                {!resolvedTableName && (
+                {isOnlineOrder && (
                   <textarea
                     className="cm-field area"
-                    placeholder="Address *"
+                    placeholder="Delivery address *"
                     value={deliveryAddress}
                     onChange={(e) => setDeliveryAddress(e.target.value)}
                     required
@@ -986,7 +1285,175 @@ export default function PublicStorefront({ slug, tableName = "" }) {
                 )}
 
                 <button type="submit" className="cm-submit" disabled={submitting}>
-                  {submitting ? "Placing order..." : `Place Order · ₹${total}`}
+                  {submitting
+                    ? isOnlineOrder
+                      ? "Opening Payment..."
+                      : "Placing order..."
+                    : isOnlineOrder
+                    ? loggedInCustomer
+                      ? `Pay ₹${total} with Razorpay`
+                      : `Login & Pay · ₹${total}`
+                    : `Place Order · ₹${total}`}
+                </button>
+              </>
+            )}
+          </form>
+        </div>
+      )}
+
+      {showAuthModal && (
+        <div className="cm-sheet-bg" style={{ zIndex: 60 }} onClick={() => setShowAuthModal(false)}>
+          <form
+            className="cm-sheet"
+            onSubmit={handleAuthSubmit}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="cm-sheet-head">
+              <h3 className="cm-sheet-title">
+                {loggedInCustomer
+                  ? "Your Account"
+                  : authMode === "login"
+                  ? "Login to Continue"
+                  : "Create Customer Account"}
+              </h3>
+              <button
+                type="button"
+                className="cm-x"
+                aria-label="Close login modal"
+                onClick={() => setShowAuthModal(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            {loggedInCustomer ? (
+              <div>
+                <div className="cm-summary">
+                  <div className="cm-row">
+                    <span>Name</span>
+                    <strong>{loggedInCustomer.name}</strong>
+                  </div>
+                  {loggedInCustomer.phone && (
+                    <div className="cm-row">
+                      <span>Phone</span>
+                      <strong>{loggedInCustomer.phone}</strong>
+                    </div>
+                  )}
+                  {loggedInCustomer.email && (
+                    <div className="cm-row">
+                      <span>Email</span>
+                      <strong>{loggedInCustomer.email}</strong>
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="cm-submit"
+                  onClick={() => setShowAuthModal(false)}
+                >
+                  Continue Ordering
+                </button>
+                <button
+                  type="button"
+                  className="cm-btn-ghost"
+                  onClick={() => {
+                    handleCustomerLogout();
+                  }}
+                >
+                  Logout
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="cm-tabs">
+                  <button
+                    type="button"
+                    className={`cm-tab ${authMode === "login" ? "on" : ""}`}
+                    onClick={() => {
+                      setAuthMode("login");
+                      setAuthError("");
+                    }}
+                  >
+                    Login
+                  </button>
+                  <button
+                    type="button"
+                    className={`cm-tab ${authMode === "register" ? "on" : ""}`}
+                    onClick={() => {
+                      setAuthMode("register");
+                      setAuthError("");
+                    }}
+                  >
+                    Sign Up
+                  </button>
+                </div>
+
+                {authMode === "register" ? (
+                  <>
+                    <input
+                      className="cm-field"
+                      placeholder="Full name *"
+                      value={authName}
+                      onChange={(e) => setAuthName(e.target.value)}
+                      required
+                    />
+                    <input
+                      className="cm-field"
+                      type="tel"
+                      placeholder="Phone number *"
+                      value={authPhone}
+                      onChange={(e) => setAuthPhone(e.target.value)}
+                      required
+                    />
+                    <input
+                      className="cm-field"
+                      type="email"
+                      placeholder="Email (optional)"
+                      value={authEmail}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                    />
+                    <input
+                      className="cm-field"
+                      type="password"
+                      placeholder="Password (min 4 chars) *"
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      minLength={4}
+                      required
+                    />
+                  </>
+                ) : (
+                  <>
+                    <input
+                      className="cm-field"
+                      placeholder="Phone number or email *"
+                      value={authIdentifier}
+                      onChange={(e) => setAuthIdentifier(e.target.value)}
+                      required
+                    />
+                    <input
+                      className="cm-field"
+                      type="password"
+                      placeholder="Password *"
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      required
+                    />
+                  </>
+                )}
+
+                {authError && (
+                  <div className="cm-err" style={{ margin: "0 0 10px" }}>
+                    {authError}
+                  </div>
+                )}
+
+                <button type="submit" className="cm-submit" disabled={authLoading}>
+                  {authLoading
+                    ? "Please wait..."
+                    : authMode === "login"
+                    ? "Login & Continue"
+                    : "Create Account & Continue"}
                 </button>
               </>
             )}

@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import AdvancedSettingsTab from './AdvancedSettingsTab';
+import RazorpaySettingsTab from './RazorpaySettingsTab';
 import { useLanguage } from './LanguageContext';
 import { QRCodeCanvas } from 'qrcode.react';
 
@@ -927,6 +928,7 @@ export default function SettingsModule() {
     { id: 'users', label: t('users'), icon: '👥' },
     { id: 'delivery', label: t('delivery'), icon: '🛵' },
     { id: 'billing', label: t('billing'), icon: '💳' },
+    { id: 'payments', label: 'Payments (Razorpay)', icon: '💰' },
     { id: 'printers', label: t('printersReceipts'), icon: '🖨️' },
     { id: 'system', label: t('system'), icon: '⚙️' }
   ];
@@ -1796,7 +1798,16 @@ export default function SettingsModule() {
               </div>
             )}
 
-            {/* TABS 8 & 9 RENDERED VIA ADVANCED SETTINGS COMPONENT */}
+            {/* TAB 8: PAYMENTS (RAZORPAY PER-RESTAURANT) */}
+            {activeTab === 'payments' && (
+              <RazorpaySettingsTab
+                restaurantId={formData.restaurantId}
+                styles={styles}
+                showMsg={showMsg}
+              />
+            )}
+
+            {/* TABS 9 & 10 RENDERED VIA ADVANCED SETTINGS COMPONENT */}
             <AdvancedSettingsTab
               activeTab={activeTab}
               receiptSubTab={receiptSubTab}
